@@ -240,12 +240,25 @@ Aborted (core dumped)
 **現在の Windows はすべて NT カーネル**で、以下の緩和策はこの“刷新された土台”の上に成り立っています
 （裏返せば、DOS 互換に縛られていた時代は強力な緩和策を載せる土台そのものが無かった、とも言えます）。
 
-- **/GS**（スタッククッキー / Visual C++ 2002）… カナリア相当。
-- **DEP**（Data Execution Prevention / XP SP2・2004）… NX ビットを使った実行防止。
-- **ASLR**（Windows Vista・2007）。
-- **SEH overwrite** … Windows 特有の手口。例外ハンドラのポインタがスタック上にあり、リターンアドレスでなく**それ**を書き換えて制御を奪う。対策が **SafeSEH**（VC++ 2003）と **SEHOP**（Vista SP1・Server 2008）。
-- **CFG**（Control Flow Guard / Windows 8.1〜・2014）… 間接呼び出しの行き先を制限（前方エッジ CFI）。さらに **CET**（Hardware-enforced Stack Protection / Windows 10・2020〜）。
-- 当時のワーム: **Code Red**（2001, IIS）/ **SQL Slammer**（2003, SQL Server）/ **Blaster**（2003, RPC）/ **Sasser**（2004, LSASS）。いずれも DEP・ASLR 普及前を突いた。
+バージョンごとに、基本機能と保護が次のように積み上がりました（カッコ内はカーネル世代 / 年）:
+
+| Windows | 基本機能の強化 | 追加された主な保護 |
+| --- | --- | --- |
+| 3.x（DOS 上 / 1990-92） | GUI、386 拡張モードで仮想記憶（ただし協調的マルチタスク） | ほぼ無し |
+| 95 / 98 / Me（9x・DOS ベース / 1995-2000） | 32 ビット Win32 とプリエンプティブ化（16 ビット互換を多く残す） | 実質無し（保護が弱く、1 本のアプリの暴走がシステムを巻き込む） |
+| NT 3.1〜4.0（NT 新規 / 1993-96） | プロセス毎の仮想空間、特権分離（ring 0/3）、プリエンプティブ、NTFS、HAL | アーキテクチャ的な分離（ただし canary/DEP/ASLR はまだ無い） |
+| 2000（NT 5.0 / 2000） | Active Directory など企業向け機能 | 個別の溢れ対策はまだ |
+| **XP**（NT 5.1 / 2001） | **消費者向けも NT に統一**、Windows ファイアウォール（SP2 で既定 ON） | **DEP**（SP2・NX 活用）、コンパイラの **/GS**・**SafeSEH** |
+| **Vista**（NT 6.0 / 2007） | **UAC**（既定権限を下げる）、Integrity Level、64 ビットでドライバ署名強制・PatchGuard | **ASLR**、**SEHOP**（SP1） |
+| 7（NT 6.1 / 2009） | 安定化・最適化が中心 | DEP/ASLR の運用強化 |
+| 8 / 8.1（NT 6.2/6.3 / 2012-13） | **Secure Boot**（UEFI）、AppContainer、高エントロピー ASLR | **CFG**（Control Flow Guard・8.1） |
+| **10**（NT 10.0 / 2015） | 仮想化ベースセキュリティ **VBS/HVCI**、Credential/Device Guard、Exploit Guard（EMET 後継） | **CET / Hardware-enforced Stack Protection**（2020〜） |
+| 11（2021） | **VBS/HVCI 既定 ON**、TPM 2.0・Secure Boot 必須など前提を引き上げ | 上記を標準化、Smart App Control など |
+
+補足として **SEH overwrite** は Windows 特有の手口です。例外ハンドラのポインタがスタック上にあり、
+リターンアドレスでなく**それ**を書き換えて制御を奪います（上表の **SafeSEH / SEHOP** がその対策）。
+当時のワームは **Code Red**（2001, IIS）/ **SQL Slammer**（2003, SQL Server）/ **Blaster**（2003, RPC）/ **Sasser**（2004, LSASS）など、
+いずれも **DEP・ASLR 普及前**を突きました。
 
 **ARM の歩み**（スマホから、近年は PC・サーバでも主流）:
 
