@@ -11,6 +11,9 @@ TARGET = hello
 VULN = hello_vuln
 VULN_CFLAGS = -fno-stack-protector -no-pie -z execstack -O0 -g
 
+# ASLR 有効のまま攻略する検証用: hello.c + gadgets.S(ガジェット供給)
+VULN_ASLR = hello_vuln_aslr
+
 all: $(TARGET)
 
 $(TARGET): hello.c
@@ -19,7 +22,10 @@ $(TARGET): hello.c
 $(VULN): hello.c
 	$(CC) $(VULN_CFLAGS) -o $@ $<
 
+$(VULN_ASLR): hello.c gadgets.S
+	$(CC) $(VULN_CFLAGS) -o $@ hello.c gadgets.S
+
 clean:
-	rm -f $(TARGET) $(VULN)
+	rm -f $(TARGET) $(VULN) $(VULN_ASLR)
 
 .PHONY: all clean

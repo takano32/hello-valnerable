@@ -1,5 +1,6 @@
 /hello
 /hello_vuln
+/hello_vuln_aslr
 /pattern.txt
 /pattern.bin
 __pycache__/
