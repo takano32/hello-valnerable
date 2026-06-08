@@ -222,13 +222,26 @@ Aborted (core dumped)
 | **32 ビット**（i386 / 1985〜 / Linux・WinNT） | **MMU ＋ ページング ＋ 仮想記憶 ＋ 特権分離（ring 0/3）**。プロセスごとに独立空間 | ネットワーク化・多ユーザー化で**溢れが「攻撃」に**。緩和策がこの時代に続々登場（下記） |
 | **64 ビット**（x86-64 / 2003〜） | PTE に**ハードウェア NX ビット**が入り、W^X（書込と実行の排他）が安価に。広大な空間で **ASLR が強力**に | さらに SMEP/SMAP、Intel CET（シャドースタック / IBT）、ARM PAC/BTI など、ROP 対策が CPU 機能として追加 |
 
-32 ビット時代に「攻撃」として広く認識され、対策が積み上がっていきました:
+32 ビット時代に「攻撃」として広く認識されるきっかけになった節目（プラットフォーム共通）:
 
 - **1988 Morris Worm** … `fingerd` の `gets()` スタックオーバーフローを突いた、初期のインターネットワーム。
 - **1996「Smashing the Stack for Fun and Profit」**（Aleph One, Phrack 49）… スタックスマッシュ手法を世に広めた古典。
-- **StackGuard（1998）** … カナリアの元祖。
-- **PaX（2000-2001）** … 32 ビット x86 には当初 NX ビットが無く、セグメント技で実行不可を**エミュレート**（PAGEEXEC / SEGMEXEC）。**ASLR** もここが先駆け（Linux 本体への統合は 2.6.12 / 2005 年）。
-（上記は主に Unix/Linux 系の歩み。）
+
+ここからは OS ごとの歩みを見ていきます。
+
+**Linux の歩み**（最初から保護メモリ。対策はカーネルと toolchain の両輪）:
+
+Linux は 1991 年の登場時から i386 のプロテクトモードを使い、**プロセスごとの仮想空間と特権分離を最初から**備えていました
+（DOS や Classic Mac OS と違い、土台の保護はあった）。その上に、カーネルとコンパイラ／libc の双方で緩和策が積み上がります。
+
+| 時期 | カーネル / 基本機能 | 追加された主な保護（toolchain 含む） |
+| --- | --- | --- |
+| 1991〜 | i386 保護モード、プロセス毎の仮想空間、ring 0/3 | アーキ的分離のみ（canary/NX/ASLR はまだ） |
+| 1998-2003 | — | **StackGuard（1998）→ ProPolice/SSP（2003）** ＝ GCC のスタックカナリア |
+| 2000-2001 | — | **PaX**：NX が無い 32 ビットで実行不可を**エミュレート**、**ASLR の先駆け** |
+| 2003-2005 | **SELinux**（2003 にマージ）、NX ビット対応、**ASLR を本体採用（2.6.12 / 2005）** | NX / ASLR が標準路線に。**FORTIFY_SOURCE**（glibc・2004 頃） |
+| 2010 年代 | **KASLR**（3.14 / 2014）、**seccomp-bpf**（2012）、namespaces/cgroups（コンテナ） | distro が **PIE / Full RELRO / `-fstack-protector-strong` を既定化**（2014-2017 頃） |
+| 近年 | SMEP/SMAP 活用、カーネル CFI（clang）、Shadow Call Stack（ARM）、lockdown | **`_FORTIFY_SOURCE=3`**（glibc 2.34 / 2021〜）など強化が継続 |
 
 **Windows の歩み**（独自の保護が多く、土台そのものの刷新も経た）:
 
@@ -259,6 +272,24 @@ Aborted (core dumped)
 リターンアドレスでなく**それ**を書き換えて制御を奪います（上表の **SafeSEH / SEHOP** がその対策）。
 当時のワームは **Code Red**（2001, IIS）/ **SQL Slammer**（2003, SQL Server）/ **Blaster**（2003, RPC）/ **Sasser**（2004, LSASS）など、
 いずれも **DEP・ASLR 普及前**を突きました。
+
+**macOS の歩み**（Classic から Unix ベースへ、土台を刷新）:
+
+初期の **Classic Mac OS（System 1〜Mac OS 9 / 1984-2001）** は協調的マルチタスクで**メモリ保護が無く**、
+1 本のアプリの暴走がシステム全体を巻き込みました（Windows 9x と似た弱点）。**2001 年の Mac OS X** で、
+NeXTSTEP 由来の **Darwin（XNU ＝ Mach ＋ BSD）** という Unix ベースに**全面刷新**され、保護メモリ・プリエンプティブ・
+特権分離を獲得します（Windows の NT 移行に相当）。CPU も 68k → PowerPC → Intel（2006）→ **Apple Silicon（ARM・2020）** と移りました。
+
+| 時期 / 版 | カーネル / 基本機能 | 追加された主な保護 |
+| --- | --- | --- |
+| Classic（〜Mac OS 9 / 2001） | 協調的マルチタスク、**メモリ保護なし** | ほぼ無し |
+| Mac OS X 10.0〜（2001〜） | **Darwin/XNU（Mach+BSD・Unix ベース）に全面刷新**、保護メモリ・特権分離 | スタックカナリア（コンパイラ）。Intel 移行（2006）で **NX 活用** |
+| 10.5 Leopard（2007） | — | **ASLR（部分的）**、**サンドボックス**（seatbelt） |
+| 10.8 Mountain Lion（2012） | — | **完全な ASLR・KASLR**、**Gatekeeper**（署名・公証で実行を制限） |
+| 10.11 El Capitan（2015） | — | **SIP（System Integrity Protection）**：root でもシステム改変・コード注入を不可に |
+| Apple Silicon（2020〜） | **ARM へ移行**（Rosetta 2 で互換） | **PAC**（ポインタ署名）標準、**厳格な W^X**（JIT は要権限）、Hardened Runtime |
+
+（iOS / iPadOS はさらに厳格で、強制コード署名とサンドボックスが前提です。）
 
 **ARM の歩み**（スマホから、近年は PC・サーバでも主流）:
 
@@ -748,5 +779,6 @@ $ make clean           # 生成物を削除
 - 歴史: [Morris Worm（Wikipedia）](https://en.wikipedia.org/wiki/Morris_worm) / [PaX（Wikipedia）](https://en.wikipedia.org/wiki/PaX)
 - 歴史: [Control-flow integrity（Wikipedia）](https://en.wikipedia.org/wiki/Control-flow_integrity) — Windows CFG/CET・ARM BTI/PAC など近代の制御フロー対策
 - 歴史: [Architecture of Windows NT（Wikipedia）](https://en.wikipedia.org/wiki/Architecture_of_Windows_NT) — DOS 系から独立した NT カーネルの設計
+- 歴史: [Darwin / XNU（Wikipedia）](https://en.wikipedia.org/wiki/XNU) — Classic Mac OS から刷新された macOS の Unix ベース基盤
 
 > ⚠️ **【再掲】** 本リポジトリの手法は、自分が所有・管理する環境での学習・検証に限って使用してください。
