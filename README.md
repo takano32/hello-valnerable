@@ -464,6 +464,93 @@ ASLR はリークで破り、sticky EOF は生 `read` syscall で迂回し、piv
 > 逆に言えば、**ガジェットを枯らす／NX・カナリア・PIE・RELRO を全部有効にする／`scanf("%s")` を
 > `fgets` 等に直す**といった対策を重ねるほど、同じバグでも悪用は段違いに難しくなります。
 
+## デフォルト防御が全部有効なら？（exploit_default.py）
+
+ここまでは検証のために **緩和策を意図的に外した**バイナリ（`-fno-stack-protector` / `-no-pie` / `-z execstack`）や、
+`gadgets.S` でガジェットを補ったバイナリを相手にしてきました。
+では、**何も外さずに `make` で作る素の `hello`** ―― 現代のコンパイラ／OS のデフォルト防御が全部効いた状態 ―― はどうでしょうか。
+
+```console
+$ make
+cc -Wall -o hello hello.c
+$ checksec --file=./hello
+RELRO           STACK CANARY      NX            PIE
+Full RELRO      Canary found      NX enabled    PIE enabled      # 加えて ASLR=2
+```
+
+**Full RELRO / Stack Canary / NX / PIE**、さらにシステムの **ASLR** まで全部有効です。
+これを `exploit_default.py` で突こうとすると、**2 つの独立した壁**にぶつかり、`hello` 単体では RCE に到達できません。
+
+### 壁 1: Canary がオーバーフローを検知して abort する
+
+`main` には `%fs:0x28` のカナリアが入り、リターン直前に検査されます。gdb で見ると配置はこうです。
+
+```
+buf(0x..de20) ... [+264] canary(rbp-8) [+272] saved rbp [+280] saved RIP
+canary = 0xc9399aa4debaa100   ← 最下位バイトは設計上つねに 0x00
+```
+
+`buf` から saved RIP までは 280 バイト。**間にある canary（264 バイト目）を必ず壊すので**、
+リターン時に `__stack_chk_fail` が走って落ちます。
+
+```console
+$ python3 exploit_default.py
+[1] 400 バイト入力の結果:
+    stderr : *** stack smashing detected ***: terminated
+    終了    : signal 6 (6=SIGABRT)
+```
+
+カナリアを正しい値で埋め直せれば検知を回避できますが、それには**カナリアをリークする**必要があります。
+
+### 壁 2: そもそもリークの口が無い（しかも `scanf` の null 終端が効く）
+
+カナリアの最下位バイトは `0x00` です。`puts`/`printf("%s")` は null で止まるので、素直には漏れません。
+古典的な回避は「カナリアの LSB(null) を上書きして上位 7 バイトを後続の出力で漏らす」ですが、
+`hello` の入力は `scanf("%s")` ―― **読み込んだトークンを必ず null 終端する**ため、これも封じられます。
+
+```console
+[2] canary LSB 上書き後の echo:
+    送った本体長: 265        # 'A'*264 + 'B'（B が canary の LSB を上書き）
+    echo 本体長 : 265        # echo は入力と同じ長さ
+    漏れた canary 上位バイト数: 0   # ← scanf が B の直後に null を書くので、puts はそこで止まる
+```
+
+`read(2)` ならトークンを null 終端しないのでこの leak が成立しますが、`scanf("%s")` はしてしまう。
+**入力 API の選択が、そのまま攻撃可能性を左右している**わけです。
+結果として **カナリアも、PIE ベースも、libc ベースも、ただの 1 バイトも漏れません**
+（echo は自分が送った文字列をそのまま返すだけで、書式文字列バグ `printf(buf)` のような真のリーク口もありません）。
+
+### なぜ詰むのか / どうすれば通るのか
+
+リークが取れない以上、防御を 1 枚も剥がせません。
+
+| 防御 | このプログラムでの効き方 |
+| --- | --- |
+| **Canary** | 上書きすれば検知 abort。リークできないので埋め直せない |
+| **PIE** | コードもガジェットも PLT も毎回ランダム。突破口 B/C で使った「固定 `puts@plt`/`jmp rsp`」が**そもそも固定でない** |
+| **ASLR** | libc も毎回ランダム。リーク無しでは ret2libc のアドレスを決められない |
+| **NX** | スタックのシェルコードは実行不可 |
+| **非フォーク** | `hello` は実行のたびに再ランダム化。フォークするサーバなら 1 バイトずつ総当たり（カナリア→PIE→libc）も狙えるが、本プログラムでは entropy が毎回リセットされ非現実的 |
+
+逆に言えば、次のどれか 1 つでもあれば一気に話が変わります。
+
+- **真のリーク口**: `printf(buf)`（書式文字列バグ）があれば `%p` でカナリア・PIE・libc を一度に抜ける。
+- **null 終端しない入力**: `read()` / `fgets` で読んでいれば、カナリア LSB 上書きリークが成立する。
+- **フォークするサーバ**: カナリア/ASLR が接続をまたいで一定なら、バイト単位の総当たりが現実的になる。
+
+`hello` はそのどれも持たないため、**「バグは本物（クラッシュは確実に起こせる）／しかしデフォルト防御の下では RCE に届かない」**――
+これがこのリポジトリの最終的な結論です。
+
+| 構成 | 結果 |
+| --- | --- |
+| 緩和策なし（`hello_vuln`） | `/bin/sh` 起動 ✅ |
+| ASLR 有効・NX 無効（`hello_vuln_aslr`） | `/bin/sh` 起動 ✅（突破口 A） |
+| ASLR 有効・NX 有効（`hello_vuln_nx`、ただし `gadgets.S` 補助） | 対話シェル ✅（突破口 C） |
+| **デフォルト防御フル**（`hello`、補助なし） | **リーク口が無く RCE 不可 ❌（abort 止まり）** |
+
+**同じ 1 個のバグでも、緩和策と入出力の作り込みで「一撃」から「事実上不可能」まで連続的に変わる。**
+『脆弱な `scanf` は本当に脆弱なのか？』への答えは、**「脆弱。ただし“どれだけ”は文脈しだい」**です。
+
 ## ビルドと実行
 
 ```console
@@ -480,15 +567,18 @@ $ python3 exploit_aslr.py --leak # ASLR 有効のまま libc アドレスをリ�
 $ make hello_vuln_nx   # さらに NX も有効にした検証用
 $ python3 exploit_aslr.py --nx   # ★ NX+ASLR 両有効のまま対話シェル（突破口 C）
 
+$ python3 exploit_default.py     # デフォルト防御フルの hello が RCE 不可なことを実証
+
 $ make clean           # 生成物を削除
 ```
 
-- `hello` … 通常ビルド。緩和策が有効で、上記のエクスプロイトは通りません。
+- `hello` … 通常ビルド。Full RELRO/Canary/NX/PIE が有効で、`exploit_default.py` のとおり RCE には届きません。
 - `hello_vuln` … 緩和策を外した検証用。`exploit.py` の標的。
 - `hello_vuln_aslr` … `hello.c` に手を加えず `gadgets.S` をリンクした検証用（NX 無効）。`exploit_aslr.py` の標的。
 - `hello_vuln_nx` … さらに NX も有効にした検証用。`exploit_aslr.py --nx` の標的。
 - `exploit.py` … gdb で特定したオフセット (264) を使い、`jmp rsp` + シェルコードで `/bin/sh -c` を起動します（ASLR 無効）。
 - `exploit_aslr.py` … ASLR 有効のまま攻略。既定=突破口 A（固定 `jmp rsp`）、`--leak`=突破口 B（puts リーク）、`--nx`=突破口 C（NX も有効・リーク→生 read→execve syscall で対話シェル）。
+- `exploit_default.py` … デフォルト防御フルの `hello` に対し、カナリア abort とリーク不能（`scanf` の null 終端）を実測で示します。
 - `gadgets.S` … `hello.c` に無い ROP ガジェット（`pop rdi/rsi/rax/rdx/rsp` / `jmp rsp` / `syscall`）を供給する補助コード。
 
 ## 参考リンク
