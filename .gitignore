@@ -1,6 +1,8 @@
 /hello
 /hello_vuln
 /hello_vuln_aslr
+/hello_vuln_nx
+/sticky
 /pattern.txt
 /pattern.bin
 __pycache__/

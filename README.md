@@ -346,36 +346,78 @@ $ python3 exploit_aslr.py
 
 ASLR を有効にしたまま、同じペイロードで何度でもシェルが取れます。
 
-### 突破口 B（NX も有効な場合）: puts でリークして ret2libc
+### 突破口 B（NX も有効にしたら）: puts でリークして ret2libc ―― そして「最後の壁」
 
-NX まで有効だとスタックのシェルコードは実行できず、**libc アドレスをリークして ret2libc** するしかありません。
-このリポジトリでも、`gadgets.S` の `pop rdi` を足せば、リーク自体は ASLR 有効のまま実際に成功します。
+最後に **NX も有効**にしてみます。スタックのシェルコードは実行できなくなるので、突破口 A は使えません。
+残る道は **libc アドレスをリークして ret2libc** だけです。NX を有効にした検証用バイナリを用意します。
+
+```console
+$ make hello_vuln_nx        # -z execstack を外す(= NX 有効)。それ以外は同じ
+$ checksec --file=./hello_vuln_nx
+... NX enabled ... No canary ... No PIE ...
+```
+
+#### 1 段目: ASLR 有効のまま libc をリークする（成功する）
+
+`gadgets.S` の `pop rdi` を使い、固定アドレスの `puts@plt` で `puts@got`（＝libc 上の `puts` の実アドレス）を出力させます。
 
 ```
 [ 'A'×264 ] [ pop rdi ] [ puts@got ] [ puts@plt ] [ main ]
 ```
 
-`puts(puts@got)` で libc 上の `puts` の実アドレスが標準出力に漏れ、`main` に戻って次の入力を待たせます。
-そこから `libc_base = leak - libc.sym.puts` を計算し、2 段目で `system("/bin/sh")` を組む――という流れです。
-`exploit_aslr.py --leak` で、ASLR 有効のままリークが成立することを確認できます。
+`puts(puts@got)` の出力から `libc_base = leak - libc.sym.puts` を計算できます。
+`exploit_aslr.py --leak` で、**ASLR を有効にしたままリークが毎回成立**することを確認できます（`hello_vuln_aslr` / `hello_vuln_nx` 共通）。
 
 ```console
 $ python3 exploit_aslr.py --leak
-[+] leaked puts = 0xd781a1ba8eb40
-[+] libc base   = 0xd781a1ba00000  (page-aligned: True)
-[*] → ここから system=0xd781a1ba5c560, /bin/sh=0xd781a1bbdb799 を計算できる
+[+] leaked puts = 0x7c94cba8eb40
+[+] libc base   = 0x7c94cb400000  (page-aligned: True)
+[*] → ここから system=0x7c94cb45c560, /bin/sh=0x7c94cb5db799 を計算できる
 ```
 
-ただし `hello.c` 特有の落とし穴が 2 つあります。
+> 余談: ここで PTY の **出力後処理 `OPOST`（`\n`→`\r\n` 変換）を無効化し忘れる**と、リーク値の末尾に
+> `0x0d` が紛れ込み、ベース計算が `0x0d...` のように狂う。実際に一度ハマったので `termios` で `OPOST` を落としている。
+> 真の libc ベースは `0x7f...` 系で、`system`/`/bin/sh` のアドレスに空白バイトは入らず、`scanf("%s")` でも素直に送れる。
 
-- **ループ脱出に EOF が必要**: `while (scanf()==1)` は EOF でしか抜けないが、EOF を送ると標準入力も閉じる。
-  そのため 1 段目と 2 段目の間で入力を継続するには、PTY の「ソフト EOF（Ctrl-D）」と termios の切り替えが要る。
-- **2 段目の libc アドレスが空白で切れる**: リークで得た libc ベースに `0x09/0x0a/0x0b/0x0c/0x0d/0x20` の
-  バイトが含まれると、`scanf("%s")` が 2 段目ペイロードを途中で切ってしまう。ASLR のたびに当たり外れが出るため、
-  「ベースが空白を含まない引きを待つ（リトライする）」必要がある。
+#### 2 段目: しかし「リーク後にもう一度入力させる」ことができない
 
-この煩雑さ自体が、**「リークできても、貧弱な入力プリミティブのせいで悪用が安定しない」**という現実をよく表しています。
-だからこそ突破口 A（NX を無効にしない）の価値が分かります。**NX を有効に戻すだけで攻撃難度は跳ね上がる**のです。
+ret2libc は本質的に **2 ラウンド**（①リーク → ②リーク値で組んだ `system("/bin/sh")` を送る）必要です。
+ところが `hello.c` の `while (scanf("%s", buf) == 1)` には、ここを塞ぐ**致命的な性質**があります。
+
+- ループを抜ける（＝`main` が `ret` して 1 段目チェーンが発火する）には **EOF が必要**。
+- そして **stdio の EOF は sticky** ―― 一度 EOF を踏むと、`clearerr(stdin)` するまで以降の `scanf` は
+  入力があっても**即 EOF を返す**。実際に確認した：
+
+  ```console
+  $ printf 'AAA' | ./repro   # while(scanf) を抜けた直後の状態
+  loop-exit r=-1 feof=1      # feof が立っている = 以降 scanf は EOF を返し続ける
+  ```
+
+つまり 1 段目チェーンが発火した時点で `stdin` は EOF 固定。チェーンの最後で `main` に戻しても、
+再入した `main` の `scanf` は**即 EOF を返してそのまま終了**してしまい、**2 段目を読み込めません**
+（前掲の最小再現でも、`main` 復帰後に送った `HELLO2` は二度とエコーされなかった）。
+
+これを解くには `clearerr(stdin)` を呼んで EOF フラグを落とせばよいのですが、`clearerr` は **libc の関数**で、
+そのアドレスは**リークして初めて分かる**。しかし 1 段目チェーンはリーク前に組むしかない――という**ニワトリと卵**に陥ります
+（`clearerr` も `read` も、このバイナリは PLT に持っていません）。
+
+#### 結論: これこそ「本当に脆弱なのか？」への答え
+
+| 構成 | 結果 |
+| --- | --- |
+| 緩和策なし（`hello_vuln`） | `exploit.py` で一撃。`/bin/sh` 起動 ✅ |
+| ASLR 有効・NX 無効（`hello_vuln_aslr`） | 突破口 A（固定 `jmp rsp`）で安定して `/bin/sh` 起動 ✅ |
+| ASLR 有効・**NX 有効**（`hello_vuln_nx`） | libc リークは成功する ⚠️ が、**sticky EOF で 2 段目を送れず**シェルに到達できない ❌ |
+
+`scanf("%s")` のバッファオーバーフローは確かに存在し、ASLR は実際にリークで破れます。
+それでも、**NX を有効に戻し、かつ `while(scanf)` という入力構造が `clearerr` できない経路を作る**だけで、
+このプログラムは**「脆弱だが（単体では）悪用してシェルを取れない」**状態になります。
+
+- 現実の標的なら、脆弱関数が **ループではなく 1 回だけ**呼ばれる（EOF 問題が起きない）、
+  あるいは `printf(buf)` 等の**真のリーク口**や `read`/`gets` の**素直な入力**がある――といった条件が揃って初めて
+  ret2libc が安定して通ります。`hello` はそのどれも欠いている、というのが今回の学びです。
+- 「脆弱性がある」ことと「実際に悪用できる」ことの間には、**緩和策と実装ディテールの厚い壁**がある。
+  まさにこのリポジトリのタイトル『脆弱な `scanf` は本当に脆弱なのか？』への、実測に基づく回答です。
 
 ## ビルドと実行
 
@@ -386,16 +428,20 @@ $ ./hello              # 標準入力から読み取って echo
 $ make hello_vuln      # 検証用の脆弱バイナリ（カナリア無効・NX無効・PIE無効）
 $ python3 exploit.py   # ASLR 無効化(aslr=False)で hello_vuln を攻略し /bin/sh を起動
 
-$ make hello_vuln_aslr # hello.c + gadgets.S（ガジェット供給）をリンク
+$ make hello_vuln_aslr # hello.c + gadgets.S（ガジェット供給）をリンク（NX 無効）
 $ python3 exploit_aslr.py        # ★ ASLR 有効のまま /bin/sh を起動（突破口 A）
 $ python3 exploit_aslr.py --leak # ASLR 有効のまま libc アドレスをリーク（突破口 B）
+
+$ make hello_vuln_nx   # さらに NX も有効にした検証用
+                       #   → リークは通るが sticky EOF で 2 段目に進めない（本文参照）
 
 $ make clean           # 生成物を削除
 ```
 
 - `hello` … 通常ビルド。緩和策が有効で、上記のエクスプロイトは通りません。
 - `hello_vuln` … 緩和策を外した検証用。`exploit.py` の標的。
-- `hello_vuln_aslr` … `hello.c` に手を加えず `gadgets.S` をリンクした検証用。`exploit_aslr.py` の標的。
+- `hello_vuln_aslr` … `hello.c` に手を加えず `gadgets.S` をリンクした検証用（NX 無効）。`exploit_aslr.py` の標的。
+- `hello_vuln_nx` … さらに NX も有効にした検証用。リークは通るが sticky EOF で 2 段目に進めない（突破口 B 参照）。
 - `exploit.py` … gdb で特定したオフセット (264) を使い、`jmp rsp` + シェルコードで `/bin/sh -c` を起動します（ASLR 無効）。
 - `exploit_aslr.py` … ASLR 有効のまま攻略。既定は突破口 A（固定 `jmp rsp` + シェルコード）、`--leak` で突破口 B（puts リーク）。
 - `gadgets.S` … `hello.c` に無い ROP ガジェット（`pop rdi` / `pop rsi` / `jmp rsp`）を供給する補助コード。
