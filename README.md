@@ -228,7 +228,24 @@ Aborted (core dumped)
 - **1996「Smashing the Stack for Fun and Profit」**（Aleph One, Phrack 49）… スタックスマッシュ手法を世に広めた古典。
 - **StackGuard（1998）** … カナリアの元祖。
 - **PaX（2000-2001）** … 32 ビット x86 には当初 NX ビットが無く、セグメント技で実行不可を**エミュレート**（PAGEEXEC / SEGMEXEC）。**ASLR** もここが先駆け（Linux 本体への統合は 2.6.12 / 2005 年）。
-- **2001 Code Red / 2003 SQL Slammer** … IIS / SQL Server のバッファ溢れを突いたワーム。当時は NX も ASLR も普及しておらず、**固定アドレス・実行可能スタック**が前提だった。
+（上記は主に Unix/Linux 系の歩み。）
+
+**Windows の歩み**（独自の保護も多い）:
+
+- **/GS**（スタッククッキー / Visual C++ 2002）… カナリア相当。
+- **DEP**（Data Execution Prevention / XP SP2・2004）… NX ビットを使った実行防止。
+- **ASLR**（Windows Vista・2007）。
+- **SEH overwrite** … Windows 特有の手口。例外ハンドラのポインタがスタック上にあり、リターンアドレスでなく**それ**を書き換えて制御を奪う。対策が **SafeSEH**（VC++ 2003）と **SEHOP**（Vista SP1・Server 2008）。
+- **CFG**（Control Flow Guard / Windows 8.1〜・2014）… 間接呼び出しの行き先を制限（前方エッジ CFI）。さらに **CET**（Hardware-enforced Stack Protection / Windows 10・2020〜）。
+- 当時のワーム: **Code Red**（2001, IIS）/ **SQL Slammer**（2003, SQL Server）/ **Blaster**（2003, RPC）/ **Sasser**（2004, LSASS）。いずれも DEP・ASLR 普及前を突いた。
+
+**ARM の歩み**（スマホから、近年は PC・サーバでも主流）:
+
+- リターンアドレスは **LR（リンクレジスタ）** に入り、非リーフ関数ではスタックに退避される → そこを溢れで上書きできる点は x86 と同じ。
+- **XN（eXecute Never / ARMv6・2002〜）** … NX 相当の実行禁止ビット。
+- **PAC（Pointer Authentication / ARMv8.3・2016、Apple A12・2018 以降が代表例）** … リターンアドレス等のポインタに暗号署名を付け、改ざんを使用時に検知（強力な ROP/JOP 対策）。
+- **BTI（Branch Target Identification / ARMv8.5）** … 間接分岐の行き先制限（Intel IBT 相当）。
+- **MTE（Memory Tagging / ARMv8.5、Android で採用拡大）** … メモリとポインタにタグを付け、はみ出しや解放後使用を**実行時に検知**。制御フロー対策ではなく「バグ自体を捕まえる」新世代。
 
 **昔の環境で“問題”になった理由**は、要するに本教材で外していく防御が**そもそも存在しなかった**からです:
 
@@ -708,5 +725,6 @@ $ make clean           # 生成物を削除
 - [pwndbg](https://github.com/pwndbg/pwndbg) — GDB 拡張
 - 歴史: [Smashing the Stack for Fun and Profit（Phrack 49, 1996）](http://phrack.org/issues/49/14.html)
 - 歴史: [Morris Worm（Wikipedia）](https://en.wikipedia.org/wiki/Morris_worm) / [PaX（Wikipedia）](https://en.wikipedia.org/wiki/PaX)
+- 歴史: [Control-flow integrity（Wikipedia）](https://en.wikipedia.org/wiki/Control-flow_integrity) — Windows CFG/CET・ARM BTI/PAC など近代の制御フロー対策
 
 > ⚠️ **【再掲】** 本リポジトリの手法は、自分が所有・管理する環境での学習・検証に限って使用してください。
