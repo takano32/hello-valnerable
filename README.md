@@ -227,7 +227,7 @@ Aborted (core dumped)
 - **1988 Morris Worm** … `fingerd` の `gets()` スタックオーバーフローを突いた、初期のインターネットワーム。
 - **1996「Smashing the Stack for Fun and Profit」**（Aleph One, Phrack 49）… スタックスマッシュ手法を世に広めた古典。
 
-ここからは OS ごとの歩みを見ていきます。
+ここからは **OS ごと**（Linux → Windows → macOS）、最後に **CPU（ARM）** の歩みを見ていきます。
 
 **Linux の歩み**（最初から保護メモリ。対策はカーネルと toolchain の両輪）:
 
