@@ -2,6 +2,7 @@
 /hello_vuln
 /hello_vuln_aslr
 /hello_vuln_nx
+/hello_fmt
 /sticky
 /pattern.txt
 /pattern.bin

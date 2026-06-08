@@ -18,6 +18,9 @@ VULN_ASLR = hello_vuln_aslr
 VULN_NX = hello_vuln_nx
 VULN_NX_CFLAGS = -fno-stack-protector -no-pie -O0 -g
 
+# 書式文字列バグ版。デフォルト防御フル(Canary/NX/PIE/Full RELRO)のままビルドする。
+FMT = hello_fmt
+
 all: $(TARGET)
 
 $(TARGET): hello.c
@@ -32,7 +35,10 @@ $(VULN_ASLR): hello.c gadgets.S
 $(VULN_NX): hello.c gadgets.S
 	$(CC) $(VULN_NX_CFLAGS) -o $@ hello.c gadgets.S
 
+$(FMT): hello_fmt.c
+	$(CC) $(CFLAGS) -o $@ $<
+
 clean:
-	rm -f $(TARGET) $(VULN) $(VULN_ASLR) $(VULN_NX)
+	rm -f $(TARGET) $(VULN) $(VULN_ASLR) $(VULN_NX) $(FMT)
 
 .PHONY: all clean

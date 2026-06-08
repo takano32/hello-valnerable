@@ -538,8 +538,8 @@ $ python3 exploit_default.py
 - **null 終端しない入力**: `read()` / `fgets` で読んでいれば、カナリア LSB 上書きリークが成立する。
 - **フォークするサーバ**: カナリア/ASLR が接続をまたいで一定なら、バイト単位の総当たりが現実的になる。
 
-`hello` はそのどれも持たないため、**「バグは本物（クラッシュは確実に起こせる）／しかしデフォルト防御の下では RCE に届かない」**――
-これがこのリポジトリの最終的な結論です。
+`hello` はそのどれも持たないため、**「バグは本物（クラッシュは確実に起こせる）／しかしデフォルト防御の下では RCE に届かない」**。
+ただしこれは「リーク口が無い」ことに強く依存した結論です ―― **次節では、リーク口を 1 つ与えるだけでこの結論が覆ります。**
 
 | 構成 | 結果 |
 | --- | --- |
@@ -550,6 +550,71 @@ $ python3 exploit_default.py
 
 **同じ 1 個のバグでも、緩和策と入出力の作り込みで「一撃」から「事実上不可能」まで連続的に変わる。**
 『脆弱な `scanf` は本当に脆弱なのか？』への答えは、**「脆弱。ただし“どれだけ”は文脈しだい」**です。
+
+## では「リークの口」が 1 つでもあったら？（hello_fmt / exploit_fmt.py）
+
+直前の節の結論は「**リークの口が無いから**詰む」でした。では、たった 1 つでもリーク口があると何が起きるのか。
+`hello.c` の echo を **1 行だけ**書き換えた [`hello_fmt.c`](./hello_fmt.c) で確かめます。
+
+```c
+printf("%s\n", buf);   // 安全版（hello.c）: buf は引数
+printf(buf);           // この版（hello_fmt.c）: buf 自身が書式文字列 ＝ 書式文字列バグ
+```
+
+ビルドは **デフォルトのまま**（`cc -Wall`）。当然 **Full RELRO / Canary / NX / PIE + ASLR** が全部効いています。
+それでも [`exploit_fmt.py`](./exploit_fmt.py) は、この 1 個のリーク口を起点に全部の防御を連鎖的に剥がし、対話シェルまで到達します。
+
+### 手順
+
+1. **書式文字列でリーク**。`%N$p` でスタックを覗き、`while(scanf)` ループのおかげで EOF 無しに何度でも読めます。
+   較正の結果、**カナリアは `%39$`**、**libc 上の戻りアドレスは `%41$`**（libc ベースから固定オフセット `0x2a601`）でした。
+
+   ```
+   送る : %39$p.%41$p
+   返り : 0x<canary>.0x<libc_ret>     → libc_base = libc_ret - 0x2a601
+   ```
+
+   カナリアの最下位バイトは `0x00`、`%41$` はスタックではない libc アドレス、という健全性チェックで取り違えを防ぎます。
+
+2. **カナリアを保ったままオーバーフロー**。`'A'×264 + リークしたカナリア + saved rbp + ROP` を送ります。
+   カナリアを正しい値で埋めるので `__stack_chk_fail` は通過。しかも **カナリア LSB=`0x00` のおかげで `printf(buf)` はそこで止まり**、
+   後続の ROP バイト列（`%` を含み得る）を書式として解釈してしまう事故も起きません。
+
+3. **ret2libc**。libc ベースが分かっているので `system` / `"/bin/sh"` / `pop rdi` を解決し、saved RIP に `system("/bin/sh")` を仕込みます。
+
+4. **PTY のソフト EOF（Ctrl-D）でループを抜けて発火**。`fd 0` は開いたままなので、起動した `/bin/sh` はそのまま対話できます。
+
+```console
+$ cat /proc/sys/kernel/randomize_va_space   # ASLR 有効
+2
+$ make hello_fmt && python3 exploit_fmt.py  # cc -Wall（デフォルト防御フル）
+[+] leaked canary = 0x2e948795c5372b00
+[+] libc base     = 0x7fe22b000000
+[+] デフォルト防御フル(Canary/NX/PIE/Full RELRO/ASLR)を破って得たシェル(try 0):
+    $ uid=1000(takano32) gid=1000(takano32) groups=1000(takano32),4(adm),...
+    atom
+    PWNED_FULL_MITIGATION
+    $
+```
+
+5 回連続で安定して取れます（カナリアや libc アドレスに空白バイトが混じる引きだけ自動リトライ）。
+
+### 教訓
+
+| 防御 | hello（リーク口なし） | hello_fmt（`printf(buf)` 1 個だけ追加） |
+| --- | --- | --- |
+| Canary | 上書き検知で abort、漏らせない | `%39$p` で**リーク**して埋め直し |
+| PIE / ASLR | アドレス不明で手も足も出ない | `%41$p` で libc を**リーク**、ret2libc 成立 |
+| NX / Full RELRO | （そもそも到達不能） | ret2libc なら無関係 / GOT も触らない |
+| 結果 | **RCE 不可 ❌** | **対話シェル ✅** |
+
+**緩和策（Canary/NX/PIE/RELRO/ASLR）は「リークが無いこと」を前提に強い。** たった 1 つの情報漏えい
+（`printf(buf)` のような書式文字列バグ、未初期化メモリの出力、`%s` 用の引数取り違え等）が空くだけで、
+それらは一枚残らず迂回されます。**だから防御側は「メモリ破壊バグ」と同じくらい「情報漏えい」を塞ぐことが重要**――
+というのが、`hello` と `hello_fmt` の対比から得られる最大の学びです。
+
+> 裏を返せば `hello.c` 本体（`printf("%s\n", buf)`）は、オーバーフローこそ残るものの**リーク口を与えていない**点は正しい。
+> 修正すべきは依然として `scanf("%255s", buf)`（または `fgets`）ですが、出力側を `printf(buf)` にしないことも同じくらい大事です。
 
 ## ビルドと実行
 
@@ -569,6 +634,9 @@ $ python3 exploit_aslr.py --nx   # ★ NX+ASLR 両有効のまま対話シェル
 
 $ python3 exploit_default.py     # デフォルト防御フルの hello が RCE 不可なことを実証
 
+$ make hello_fmt       # printf(buf) の書式文字列バグ版（デフォルト防御フル）
+$ python3 exploit_fmt.py         # ★ 防御フルのまま リーク→ret2libc で対話シェル
+
 $ make clean           # 生成物を削除
 ```
 
@@ -576,9 +644,11 @@ $ make clean           # 生成物を削除
 - `hello_vuln` … 緩和策を外した検証用。`exploit.py` の標的。
 - `hello_vuln_aslr` … `hello.c` に手を加えず `gadgets.S` をリンクした検証用（NX 無効）。`exploit_aslr.py` の標的。
 - `hello_vuln_nx` … さらに NX も有効にした検証用。`exploit_aslr.py --nx` の標的。
+- `hello_fmt` … `printf(buf)` の書式文字列バグ版。**デフォルト防御フル**のままビルド。`exploit_fmt.py` の標的。
 - `exploit.py` … gdb で特定したオフセット (264) を使い、`jmp rsp` + シェルコードで `/bin/sh -c` を起動します（ASLR 無効）。
 - `exploit_aslr.py` … ASLR 有効のまま攻略。既定=突破口 A（固定 `jmp rsp`）、`--leak`=突破口 B（puts リーク）、`--nx`=突破口 C（NX も有効・リーク→生 read→execve syscall で対話シェル）。
 - `exploit_default.py` … デフォルト防御フルの `hello` に対し、カナリア abort とリーク不能（`scanf` の null 終端）を実測で示します。
+- `exploit_fmt.py` … デフォルト防御フルの `hello_fmt` を、書式文字列リーク（カナリア+libc）→ ret2libc で攻略し対話シェルを取得。
 - `gadgets.S` … `hello.c` に無い ROP ガジェット（`pop rdi/rsi/rax/rdx/rsp` / `jmp rsp` / `syscall`）を供給する補助コード。
 
 ## 参考リンク
