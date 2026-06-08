@@ -1,1 +1,8 @@
 /hello
+/hello_vuln
+/pattern.txt
+/pattern.bin
+__pycache__/
+*.pyc
+core
+core.*
