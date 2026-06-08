@@ -230,7 +230,15 @@ Aborted (core dumped)
 - **PaX（2000-2001）** … 32 ビット x86 には当初 NX ビットが無く、セグメント技で実行不可を**エミュレート**（PAGEEXEC / SEGMEXEC）。**ASLR** もここが先駆け（Linux 本体への統合は 2.6.12 / 2005 年）。
 （上記は主に Unix/Linux 系の歩み。）
 
-**Windows の歩み**（独自の保護も多い）:
+**Windows の歩み**（独自の保護が多く、土台そのものの刷新も経た）:
+
+まず前提として、初期の Windows（1.x〜3.x、95/98/Me）は **MS-DOS の上で動く／DOS を内蔵する**設計でした。
+互換性のために 16 ビットの作法を引きずり、メモリ保護も緩く（プロセス間の分離が弱く、1 本のアプリの暴走が
+システム全体を道連れにしがち）でした。これに対し **1993 年の Windows NT は、DOS とは無関係に一から設計**された
+別系統で、プロセスごとの仮想空間と特権分離（ring 0/3）を最初から備えます。消費者向けも
+**Windows XP（2001）で NT 系へ統一**され、DOS ベースの 9x 系は幕を閉じました。
+**現在の Windows はすべて NT カーネル**で、以下の緩和策はこの“刷新された土台”の上に成り立っています
+（裏返せば、DOS 互換に縛られていた時代は強力な緩和策を載せる土台そのものが無かった、とも言えます）。
 
 - **/GS**（スタッククッキー / Visual C++ 2002）… カナリア相当。
 - **DEP**（Data Execution Prevention / XP SP2・2004）… NX ビットを使った実行防止。
@@ -726,5 +734,6 @@ $ make clean           # 生成物を削除
 - 歴史: [Smashing the Stack for Fun and Profit（Phrack 49, 1996）](http://phrack.org/issues/49/14.html)
 - 歴史: [Morris Worm（Wikipedia）](https://en.wikipedia.org/wiki/Morris_worm) / [PaX（Wikipedia）](https://en.wikipedia.org/wiki/PaX)
 - 歴史: [Control-flow integrity（Wikipedia）](https://en.wikipedia.org/wiki/Control-flow_integrity) — Windows CFG/CET・ARM BTI/PAC など近代の制御フロー対策
+- 歴史: [Architecture of Windows NT（Wikipedia）](https://en.wikipedia.org/wiki/Architecture_of_Windows_NT) — DOS 系から独立した NT カーネルの設計
 
 > ⚠️ **【再掲】** 本リポジトリの手法は、自分が所有・管理する環境での学習・検証に限って使用してください。
