@@ -21,7 +21,21 @@ VULN_NX_CFLAGS = -fno-stack-protector -no-pie -O0 -g
 # 書式文字列バグ版。デフォルト防御フル(Canary/NX/PIE/Full RELRO)のままビルドする。
 FMT = hello_fmt
 
+# 入力 API 違い: read(2) は NUL 終端しない → 安全な echo でも leak が起きる(デフォルト防御フル)
+READ = hello_read
+# 正しい書き方: scanf("%255s") で溢れない
+SAFE = hello_safe
+# バックドア関数(ret2win)。固定アドレスにしたいので no-canary / no-pie
+WIN = hello_win
+WIN_CFLAGS = -fno-stack-protector -no-pie -O0 -g
+# バッファをグローバル(.bss)に置いた版。カナリアは付かない(スタック専用)
+GLOBAL = hello_global
+
+# 検証で使う全バイナリをまとめてビルド
+VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(FMT) $(READ) $(SAFE) $(WIN) $(GLOBAL)
+
 all: $(TARGET)
+variants: $(VARIANTS)
 
 $(TARGET): hello.c
 	$(CC) $(CFLAGS) -o $@ $<
@@ -38,7 +52,19 @@ $(VULN_NX): hello.c gadgets.S
 $(FMT): hello_fmt.c
 	$(CC) $(CFLAGS) -o $@ $<
 
-clean:
-	rm -f $(TARGET) $(VULN) $(VULN_ASLR) $(VULN_NX) $(FMT)
+$(READ): hello_read.c
+	$(CC) $(CFLAGS) -o $@ $<
 
-.PHONY: all clean
+$(SAFE): hello_safe.c
+	$(CC) $(CFLAGS) -o $@ $<
+
+$(WIN): hello_win.c
+	$(CC) $(WIN_CFLAGS) -o $@ $<
+
+$(GLOBAL): hello_global.c
+	$(CC) $(CFLAGS) -o $@ $<
+
+clean:
+	rm -f $(TARGET) $(VARIANTS)
+
+.PHONY: all variants clean

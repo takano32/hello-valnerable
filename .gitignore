@@ -3,6 +3,10 @@
 /hello_vuln_aslr
 /hello_vuln_nx
 /hello_fmt
+/hello_read
+/hello_safe
+/hello_win
+/hello_global
 /sticky
 /pattern.txt
 /pattern.bin
