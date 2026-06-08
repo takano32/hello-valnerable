@@ -303,6 +303,10 @@ $ ROPgadget --binary hello_vuln | grep ': pop '
 この 3 つが重なるため、**リークして ret2libc という ASLR 突破の王道が、このバイナリ単体では成立しません**。
 「脆弱（バッファオーバーフローは確実にある）」けれども「ASLR 下では簡単には乗っ取れない」――まさに緩和策の綱引きです。
 
+以降、`hello.c` には一切手を加えず、現実の規模のプログラムなら当然持っている ROP ガジェットを `gadgets.S` で補うことで、
+A→B→C と段階的に攻略していきます。**結論を先に言えば、最終的には NX・ASLR を両方有効にしても対話シェルまで到達できます**
+（ただしその道のりは「素朴に 1 行」ではなく、複数の壁を 1 枚ずつ剥がす作業になります）。
+
 ### 突破口 A（堅牢）: NX が無効なら ASLR は無関係にできる
 
 実は今回のビルドは **NX 無効（スタックが実行可能）** です。これを突くと、ASLR があっても **アドレスを 1 つも知らずに** シェルコードを実行できます。
@@ -379,10 +383,10 @@ $ python3 exploit_aslr.py --leak
 > `0x0d` が紛れ込み、ベース計算が `0x0d...` のように狂う。実際に一度ハマったので `termios` で `OPOST` を落としている。
 > 真の libc ベースは `0x7f...` 系で、`system`/`/bin/sh` のアドレスに空白バイトは入らず、`scanf("%s")` でも素直に送れる。
 
-#### 2 段目: しかし「リーク後にもう一度入力させる」ことができない
+#### 2 段目の壁 (1): stdio の EOF は sticky
 
-ret2libc は本質的に **2 ラウンド**（①リーク → ②リーク値で組んだ `system("/bin/sh")` を送る）必要です。
-ところが `hello.c` の `while (scanf("%s", buf) == 1)` には、ここを塞ぐ**致命的な性質**があります。
+ret2libc は本質的に **2 ラウンド**（①リーク → ②リーク値で組んだチェーンを送る）必要です。
+ところが `hello.c` の `while (scanf("%s", buf) == 1)` には厄介な性質があります。
 
 - ループを抜ける（＝`main` が `ret` して 1 段目チェーンが発火する）には **EOF が必要**。
 - そして **stdio の EOF は sticky** ―― 一度 EOF を踏むと、`clearerr(stdin)` するまで以降の `scanf` は
@@ -393,13 +397,47 @@ ret2libc は本質的に **2 ラウンド**（①リーク → ②リーク値�
   loop-exit r=-1 feof=1      # feof が立っている = 以降 scanf は EOF を返し続ける
   ```
 
-つまり 1 段目チェーンが発火した時点で `stdin` は EOF 固定。チェーンの最後で `main` に戻しても、
-再入した `main` の `scanf` は**即 EOF を返してそのまま終了**してしまい、**2 段目を読み込めません**
-（前掲の最小再現でも、`main` 復帰後に送った `HELLO2` は二度とエコーされなかった）。
+つまりチェーンの最後で `main` に戻しても、再入した `main` の `scanf` は即 EOF を返して終了してしまい、
+`scanf` 経由では 2 段目を読み込めません（最小再現でも `main` 復帰後の `HELLO2` はエコーされなかった）。
 
-これを解くには `clearerr(stdin)` を呼んで EOF フラグを落とせばよいのですが、`clearerr` は **libc の関数**で、
-そのアドレスは**リークして初めて分かる**。しかし 1 段目チェーンはリーク前に組むしかない――という**ニワトリと卵**に陥ります
-（`clearerr` も `read` も、このバイナリは PLT に持っていません）。
+**突破**: stdio を捨て、**生の `read(2) syscall` で `fd 0` から直接 2 段目を受信**します。
+raw な fd は EOF が sticky ではなく（tty なら次の `read` でまた入力を待つ）、おまけに `scanf("%s")` のような
+**空白バイト制約も無い**（libc アドレスをそのまま送れる）。`read` を呼ぶには `gadgets.S` の
+`pop rax/rdi/rsi/rdx` と `syscall` を使い、読み込んだ 2 段目へ `pop rsp` でスタックを **pivot** します。
+
+```
+1 段目: [pad] [puts(puts@got) でリーク] [read(0, .bss, 0x200)] [pop rsp → .bss]
+2 段目: read で .bss に届いたチェーンへ pivot して実行
+```
+
+strace で実際に `read(0, …)=32`（2 段目を受信）まで到達していることを確認できました。
+
+#### 2 段目の壁 (2): pivot 先で `system()` がスタックを食い潰す
+
+最初は 2 段目を `system("/bin/sh")` にしましたが **`SIGSEGV`**。原因は、`rsp` を `.bss` に pivot したため、
+`do_system()` が使うスタックが `.bss` の下の **read-only 領域へ伸びて**落ちることでした（`SEGV_ACCERR`）。
+
+**突破**: スタックをほとんど消費しない **`execve("/bin/sh", …)` の直接 syscall** に変更します。
+`execve` はプロセスを置換して戻ってこないため、pivot 先の狭い「スタック」でも問題になりません。
+
+#### そして NX + ASLR 両有効のまま、シェルが取れる
+
+以上を組み合わせた [`exploit_aslr.py --nx`](./exploit_aslr.py) で、**ASLR も NX も有効のまま**対話シェルに到達します。
+
+```console
+$ cat /proc/sys/kernel/randomize_va_space   # ASLR 有効
+2
+$ checksec --file=./hello_vuln_nx | sed -n 2p  # NX enabled / No canary / No PIE
+$ python3 exploit_aslr.py --nx
+[+] libc base = 0x7f127ea00000
+[+] NX+ASLR 両有効のまま取得した /bin/sh の出力(try 0):
+    $ uid=1000(takano32) gid=1000(takano32) groups=1000(takano32),4(adm),...
+    atom
+    PWNED_NX_AND_ASLR
+```
+
+`$` プロンプトが返る本物の対話シェルで、`id` / `hostname` / `echo`（スペース込みのコマンド）が動いています。
+ASLR はリークで破り、sticky EOF は生 `read` syscall で迂回し、pivot 後のスタック問題は `execve` syscall で回避した――という多段の積み重ねです。
 
 #### 結論: これこそ「本当に脆弱なのか？」への答え
 
@@ -407,17 +445,24 @@ ret2libc は本質的に **2 ラウンド**（①リーク → ②リーク値�
 | --- | --- |
 | 緩和策なし（`hello_vuln`） | `exploit.py` で一撃。`/bin/sh` 起動 ✅ |
 | ASLR 有効・NX 無効（`hello_vuln_aslr`） | 突破口 A（固定 `jmp rsp`）で安定して `/bin/sh` 起動 ✅ |
-| ASLR 有効・**NX 有効**（`hello_vuln_nx`） | libc リークは成功する ⚠️ が、**sticky EOF で 2 段目を送れず**シェルに到達できない ❌ |
+| ASLR 有効・**NX 有効**（`hello_vuln_nx`） | 突破口 C（リーク→生 read→execve syscall）で対話シェル ✅ |
 
-`scanf("%s")` のバッファオーバーフローは確かに存在し、ASLR は実際にリークで破れます。
-それでも、**NX を有効に戻し、かつ `while(scanf)` という入力構造が `clearerr` できない経路を作る**だけで、
-このプログラムは**「脆弱だが（単体では）悪用してシェルを取れない」**状態になります。
+`scanf("%s")` のバッファオーバーフローは本物で、緩和策を全部盛りにしても**最終的には乗っ取れました**。
+ただしその道のりは「素朴に 1 行」ではなく、
 
-- 現実の標的なら、脆弱関数が **ループではなく 1 回だけ**呼ばれる（EOF 問題が起きない）、
-  あるいは `printf(buf)` 等の**真のリーク口**や `read`/`gets` の**素直な入力**がある――といった条件が揃って初めて
-  ret2libc が安定して通ります。`hello` はそのどれも欠いている、というのが今回の学びです。
-- 「脆弱性がある」ことと「実際に悪用できる」ことの間には、**緩和策と実装ディテールの厚い壁**がある。
-  まさにこのリポジトリのタイトル『脆弱な `scanf` は本当に脆弱なのか？』への、実測に基づく回答です。
+1. リークの口が無い → コンパイラ最適化で生えた `puts@plt` を ret2plt で利用、
+2. 引数ガジェットが無い → `gadgets.S` で補う（現実の規模のプログラムには元々ある）、
+3. EOF が sticky → stdio を捨てて生 `read` syscall、
+4. `scanf` の空白制約 → 2 段目を `read` で受けて回避、
+5. pivot 先のスタック枯渇 → `system` をやめて `execve` syscall、
+
+と**緩和策と実装ディテールの壁を 1 枚ずつ剥がす**必要がありました。これがタイトル
+『脆弱な `scanf` は本当に脆弱なのか？』への実測に基づく答えです――
+**「確かに脆弱。ただし“どれだけ脆弱か”は緩和策と入出力の作り込み次第で、難度は桁違いに変わる」**。
+
+> 注意: ここでは学習のため `gadgets.S` で `pop`/`syscall` 等のガジェットを供給しています。
+> 逆に言えば、**ガジェットを枯らす／NX・カナリア・PIE・RELRO を全部有効にする／`scanf("%s")` を
+> `fgets` 等に直す**といった対策を重ねるほど、同じバグでも悪用は段違いに難しくなります。
 
 ## ビルドと実行
 
@@ -433,7 +478,7 @@ $ python3 exploit_aslr.py        # ★ ASLR 有効のまま /bin/sh を起動（
 $ python3 exploit_aslr.py --leak # ASLR 有効のまま libc アドレスをリーク（突破口 B）
 
 $ make hello_vuln_nx   # さらに NX も有効にした検証用
-                       #   → リークは通るが sticky EOF で 2 段目に進めない（本文参照）
+$ python3 exploit_aslr.py --nx   # ★ NX+ASLR 両有効のまま対話シェル（突破口 C）
 
 $ make clean           # 生成物を削除
 ```
@@ -441,10 +486,10 @@ $ make clean           # 生成物を削除
 - `hello` … 通常ビルド。緩和策が有効で、上記のエクスプロイトは通りません。
 - `hello_vuln` … 緩和策を外した検証用。`exploit.py` の標的。
 - `hello_vuln_aslr` … `hello.c` に手を加えず `gadgets.S` をリンクした検証用（NX 無効）。`exploit_aslr.py` の標的。
-- `hello_vuln_nx` … さらに NX も有効にした検証用。リークは通るが sticky EOF で 2 段目に進めない（突破口 B 参照）。
+- `hello_vuln_nx` … さらに NX も有効にした検証用。`exploit_aslr.py --nx` の標的。
 - `exploit.py` … gdb で特定したオフセット (264) を使い、`jmp rsp` + シェルコードで `/bin/sh -c` を起動します（ASLR 無効）。
-- `exploit_aslr.py` … ASLR 有効のまま攻略。既定は突破口 A（固定 `jmp rsp` + シェルコード）、`--leak` で突破口 B（puts リーク）。
-- `gadgets.S` … `hello.c` に無い ROP ガジェット（`pop rdi` / `pop rsi` / `jmp rsp`）を供給する補助コード。
+- `exploit_aslr.py` … ASLR 有効のまま攻略。既定=突破口 A（固定 `jmp rsp`）、`--leak`=突破口 B（puts リーク）、`--nx`=突破口 C（NX も有効・リーク→生 read→execve syscall で対話シェル）。
+- `gadgets.S` … `hello.c` に無い ROP ガジェット（`pop rdi/rsi/rax/rdx/rsp` / `jmp rsp` / `syscall`）を供給する補助コード。
 
 ## 参考リンク
 

@@ -27,4 +27,27 @@ gadget_pop_rsi:
 gadget_jmp_rsp:
     jmp     rsp
 
+    /* NX 有効時の 2 段目受信用。stdio(scanf) は一度 EOF を踏むと sticky で
+       読めなくなるので、生の read(2) syscall で fd 0 から直接読み込む。
+       こうすれば stdio の EOF 状態に影響されず、かつ空白バイト制約も無い。 */
+    .globl  gadget_pop_rax
+gadget_pop_rax:
+    pop     rax
+    ret
+
+    .globl  gadget_pop_rdx
+gadget_pop_rdx:
+    pop     rdx
+    ret
+
+    .globl  gadget_pop_rsp
+gadget_pop_rsp:
+    pop     rsp
+    ret
+
+    .globl  gadget_syscall
+gadget_syscall:
+    syscall
+    ret
+
     .section .note.GNU-stack,"",@progbits
