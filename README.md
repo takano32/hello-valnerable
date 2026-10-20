@@ -906,7 +906,21 @@ RESULT: Lv2 PASS
 
 差は `-fPIE -pie` の1点だけ（`-fno-stack-protector -z execstack` は両方に付く）。PIE 版では `gadget_exec_cmd` のオフセットが `0xf44` になり、実行時のアドレスはベース + `0xf44`。ベースは毎回変わるので、固定の `0x400e08` は存在しないアドレスを指して SIGSEGV になる。ASLR そのものではなく **PIE の有無**が固定アドレスを殺している、という切り分けになる。
 
-**14. 段階の対応表（aarch64）**
+**15. Lv8: 「溢れない」を長さで示す**
+
+安全版は「落ちない」だけだと根拠が弱いので、実際に何文字読まれたかを出させている。`scanf("%255s")` は最大 255 文字で切り詰めるので、300 バイト流しても `len=255` で止まり、残りは次の `scanf` が読む。
+
+```console
+$ /usr/bin/python3 exploit_aarch64.py --level 8
+[*] 300 バイト -> exit=0 読み取り ['len=255', 'len=45'] 切り詰め=あり
+[*] 4096 バイト -> exit=0 読み取り ['len=255' ×16, 'len=16'] 切り詰め=あり
+[*] Lv8: scanf("%255s") は必ず 255 文字で止まる
+RESULT: Lv8 PASS
+```
+
+4096 バイトなら 255 × 16 + 16 に分割される。`buf[256]` に対して書かれるのは常に 255 + NUL なので、リターンアドレスにもカナリアにも届かない。ループを抜けたあとの `scanf` の戻り値も出していて、EOF では `-1` になる。
+
+**16. 段階の対応表（aarch64）**
 
 | x86_64 版 | aarch64 版 | 実測結果 |
 | --- | --- | --- |
@@ -917,7 +931,7 @@ RESULT: Lv2 PASS
 | Lv5 書式文字列 | `hello_aarch64_fmt` | PWNED（%p で canary + PIE） |
 | Lv6 `read()` | `hello_aarch64_read` | PWNED（canary 復元 → x30 リーク → 乗っ取り） |
 | 番外 ret2win | `hello_aarch64_win` | PWNED_RET2WIN_AARCH64 |
-| 番外 safe | `hello_aarch64_safe` | 溢れない（exit 0） |
+| 番外 safe | `hello_aarch64_safe` | 溢れない（300/4096 バイトとも 255 文字で切り詰め、exit 0） |
 | 番外 global | `hello_aarch64_global` | 溢れるが **クラッシュしない**（exit 0。x86_64 版は SIGSEGV） |
 | Lv10 ret2libc | `hello_aarch64_read` | PWNED_LIBC_AARCH64（libc を漏らして system） |
 | 番外 `gets` | — | 未移植（C23 ではコンパイル不可。x86_64 版と同じ） |
