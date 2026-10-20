@@ -5,6 +5,9 @@ CFLAGS = -Wall
 # x86_64 ホスト（CI の ubuntu-26.04 など）ではホストの cc をそのまま使える。
 #   make x64 X64CC=cc
 X64CC ?= x86_64-linux-gnu-gcc
+# aarch64 をビルドするコンパイラ。x86_64 ホストでは cross の gcc を入れる
+#   AARCH64_CC=aarch64-linux-gnu-gcc make aarch64
+AARCH64_CC ?= cc
 QUICK ?=
 
 TARGET = hello
@@ -174,52 +177,52 @@ clean:
 	rm -f $(TARGET) $(VARIANTS)
 
 $(AARCH64): hello_aarch64.c gadgets_aarch64.S
-	$(CC) $(VULN_CFLAGS) -o $@ hello_aarch64.c gadgets_aarch64.S
+	$(AARCH64_CC) $(VULN_CFLAGS) -o $@ hello_aarch64.c gadgets_aarch64.S
 
 $(AARCH64_NX): hello_aarch64.c gadgets_aarch64.S
-	$(CC) $(VULN_NX_CFLAGS) -o $@ hello_aarch64.c gadgets_aarch64.S
+	$(AARCH64_CC) $(VULN_NX_CFLAGS) -o $@ hello_aarch64.c gadgets_aarch64.S
 
 $(AARCH64_PIE): hello_aarch64.c gadgets_aarch64.S
-	$(CC) -fno-stack-protector -z execstack -fPIE -pie -O0 -g -o $@ hello_aarch64.c gadgets_aarch64.S
+	$(AARCH64_CC) -fno-stack-protector -z execstack -fPIE -pie -O0 -g -o $@ hello_aarch64.c gadgets_aarch64.S
 
 $(AARCH64_BIG): hello_aarch64_big.c gadgets_aarch64.S
-	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_big.c gadgets_aarch64.S
+	$(AARCH64_CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_big.c gadgets_aarch64.S
 
 $(AARCH64_FORK): hello_aarch64_fork.c
-	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_fork.c
+	$(AARCH64_CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_fork.c
 
 $(AARCH64_PROT): hello_aarch64.c gadgets_aarch64.S
-	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64.c gadgets_aarch64.S
+	$(AARCH64_CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64.c gadgets_aarch64.S
 
 $(AARCH64_FMT): hello_aarch64_fmt.c gadgets_aarch64.S
-	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_fmt.c gadgets_aarch64.S
+	$(AARCH64_CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_fmt.c gadgets_aarch64.S
 
 $(AARCH64_DL): hello_aarch64_dl.c gadgets_aarch64.S
-	$(CC) -Wall -fno-stack-protector -no-pie -O0 -g -Wl,-z,relro,-z,lazy -o $@ hello_aarch64_dl.c gadgets_aarch64.S
+	$(AARCH64_CC) -Wall -fno-stack-protector -no-pie -O0 -g -Wl,-z,relro,-z,lazy -o $@ hello_aarch64_dl.c gadgets_aarch64.S
 
 $(AARCH64_STATIC): hello_aarch64_static.c gadgets_aarch64.S
-	$(CC) -Wall -fno-stack-protector -no-pie -O0 -g -static -o $@ hello_aarch64_static.c gadgets_aarch64.S
+	$(AARCH64_CC) -Wall -fno-stack-protector -no-pie -O0 -g -static -o $@ hello_aarch64_static.c gadgets_aarch64.S
 
 $(AARCH64_PIE_BRUTE): hello_aarch64_piebrute.c gadgets_aarch64.S
-	$(CC) -Wall -fno-stack-protector -O0 -g -o $@ hello_aarch64_piebrute.c gadgets_aarch64.S
+	$(AARCH64_CC) -Wall -fno-stack-protector -O0 -g -o $@ hello_aarch64_piebrute.c gadgets_aarch64.S
 
 $(AARCH64_PIVOT): hello_aarch64_pivot.c gadgets_aarch64.S
-	$(CC) -Wall -fno-stack-protector -no-pie -O0 -g -o $@ hello_aarch64_pivot.c gadgets_aarch64.S
+	$(AARCH64_CC) -Wall -fno-stack-protector -no-pie -O0 -g -o $@ hello_aarch64_pivot.c gadgets_aarch64.S
 
 $(AARCH64_FMT_LAZY): hello_aarch64_fmt.c gadgets_aarch64.S
-	$(CC) -Wall -O0 -g -Wl,-z,relro,-z,lazy -o $@ hello_aarch64_fmt.c gadgets_aarch64.S
+	$(AARCH64_CC) -Wall -O0 -g -Wl,-z,relro,-z,lazy -o $@ hello_aarch64_fmt.c gadgets_aarch64.S
 
 $(AARCH64_READ): hello_aarch64_read.c gadgets_aarch64.S
-	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_read.c gadgets_aarch64.S
+	$(AARCH64_CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_read.c gadgets_aarch64.S
 
 $(AARCH64_SAFE): hello_aarch64_safe.c
-	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_safe.c
+	$(AARCH64_CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_safe.c
 
 $(AARCH64_WIN): hello_aarch64_win.c
-	$(CC) -fno-stack-protector -no-pie -O0 -g -o $@ hello_aarch64_win.c
+	$(AARCH64_CC) -fno-stack-protector -no-pie -O0 -g -o $@ hello_aarch64_win.c
 
 $(AARCH64_GLOBAL): hello_aarch64_global.c
-	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_global.c
+	$(AARCH64_CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_global.c
 
 aarch64: $(AARCH64) $(AARCH64_NX) $(AARCH64_PIE) $(AARCH64_PROT) $(AARCH64_FMT) $(AARCH64_READ) \
           $(AARCH64_FMT_LAZY) $(AARCH64_PIVOT) $(AARCH64_PIE_BRUTE) $(AARCH64_STATIC) $(AARCH64_DL) \
