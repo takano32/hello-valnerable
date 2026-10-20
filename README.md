@@ -1458,6 +1458,9 @@ AArch64 版（5 章）:
 - **SROP で `fpsimd_context` を落とした**。`__reserved` をゼロで埋めれば通ると考えたが、+592 に magic `0x46508001` のレコードが無いとカーネルは不正なフレームとして落とす
 - **Lv10 の判定が嘘だった**。`system` に渡すコマンド文字列を vuln 側が echo するので、`"PWNED_LIBC_AARCH64" in out` は system が走っていなくても真になる。`uid=` を見るように直した。一度「Lv10 通った」と報告したが、あれは根拠が甘かった
 - **Lv5 を別プロセスで撃って 0/10**。リークと本番を分けると、カナリアも PIE も別の値になる。同一プロセスで撃ち直す必要がある
+- **検証スクリプトが失敗しても 0 で終わっていた**。`verify_x64.sh` の末尾が `[ ... ] && echo ALL PASS || echo "FAIL あり"` で、`echo` が最後のコマンドになるため失敗時も exit 0。CI の job は緑、中の検証は `FAIL=2` という「嘘の緑」になった。`exit "$fail"` を足し、失敗した段階のログ末尾をその場で出すようにした
+- **SROP のガジェットを libc から探すのはビルド依存**。`libc.search(b"\x58\xc3")`（`pop rax ; ret`）は手元の cross libc にはあったが、CI の Ubuntu 26.04 の libc には無くて `StopIteration` で即死した。題材は No PIE なので、`gadgets.S` の固定アドレス（`gadget_pop_rax` / `gadget_syscall`）に切り替えてリークも探索も不要にした
+- **対照実験の「落ちる」を例外で表現しない**。Full RELRO に同じペイロードを撃つと書き込みで SIGSEGV するので `recvline` が `EOFError` を上げる。それを握っていなかったため、CI では「対照が失敗した」ではなく「スクリプトが落ちた」形で FAIL していた。`except (EOFError, BrokenPipeError)` で受けて「落ちた＝書けなかった」として数える
 - **配列の長さはオフセットではない**。`char buf[64]` の canary が +64 にあると思って総当たりを書いたら、x64 のビルドでは `sub rsp, 0x60` で `buf` が `rbp-0x50`、canary が `rbp-0x8` になり、あいだに 8 バイトの詰め物が入って **+72** だった。全バイトが「1回目で当たる」という妙な結果になったら、まず `objdump` でフレームを読む
 - **ret2dlresolve は `.plt.sec` があると成立しない**。Ubuntu の gcc は既定で `-fcf-protection` を渡すので、PLT0 が `endbr64` 込みの別物になり `push [got+8] ; jmp [got+16]` にならない。`-fcf-protection=none` を明示し、`objdump` で PLT0 を確認してから撃つ。あわせて pwntools の `ROP` は `Could not satisfy setRegisters({'rdi': ...})` で止まるので、題材に `pop rdi; ret` を供給する（`gadgets.S` をリンクする）
 - **静的リンクの `checksec` は `canary: yes` と言う**。libc.a 側の関数が `__stack_chk_fail` を参照しているためで、`-fno-stack-protector` でビルドした `main` のフレームにはカナリアが無い。Lv20 を「カナリアがあるから無理」と読み違えかけた（`objdump` の prologue に `fs:0x28` が無いことで確定）
@@ -1595,7 +1598,7 @@ $ qemu-arm -L /usr/arm-linux-gnueabihf ./hello_armhf
 
 題材は `hello_srop`（`read(0, buf, 2048)`、`buf` は 256 バイト、NX 有効・No PIE・カナリア無し）。`exploit_srop.py` が通すと終了コードが **42** になる（`exit(42)` が走ったこと自体が、フレームで全レジスタを復元できた証拠）。
 
-チェーンは3手。`pop rax ; ret` で `rax = 15`（`rt_sigreturn`）を入れて `syscall ; ret` を叩き、その直後に sigframe を置く。
+チェーンは3手。`pop rax ; ret` で `rax = 15`（`rt_sigreturn`）を入れて `syscall ; ret` を叩き、その直後に sigframe を置く。ガジェットは題材が No PIE なので **`gadgets.S` が供給するバイナリ内の固定アドレス**（`0x4011ad` / `0x4011b3`）を使う。libc から `syscall ; ret` / `pop rax ; ret` を探すやり方は libc のビルド次第で見つからず、実際に CI の ubuntu-26.04 の libc には `pop rax ; ret` が無くて落ちた（付録C）。
 
 ```
 A*264 | pop rax | 15 | syscall ; ret | sigframe
