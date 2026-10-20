@@ -37,6 +37,8 @@ run "Lv4"  exploit_default.py "シェルには到達できない"
 run "Lv5"  exploit_fmt.py     "PWNED_FULL_MITIGATION"
 run "Lv6"  exploit_read.py    "PWNED_READ_NOFMT"
 run "Lv7"  exploit_win.py     "SHELL_VIA_RET2WIN"
+# Lv1 の代替: NX を残したまま mprotect でスタックを実行可能にする段階（qemu でも見える）
+run "Lv1b" exploit_mprotect.py "PWNED_MPROTECT_X64"
 
 echo
 echo "PASS=$pass FAIL=$fail SKIP=$skip"

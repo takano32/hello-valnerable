@@ -51,3 +51,12 @@ gadget_syscall:
     ret
 
     .section .note.GNU-stack,"",@progbits
+
+/* Lv1-qemu 用: スタックのページを rdi に置く（アドレスを知らなくても mprotect できる）。 */
+    .text
+    .globl  gadget_stack_page
+gadget_stack_page:
+    push    rsp
+    pop     rdi
+    and     rdi, -4096
+    ret

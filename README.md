@@ -1309,6 +1309,19 @@ PASS=6 FAIL=0 SKIP=1
 
 **4. 判定に `PWNED` を使うと偽陽性になる。** Lv1 のペイロードには `PWNED_BY_HELLO_EXPLOIT` がシェルコードの引数として埋まっているので、落ちていても echo にその文字列が出る。`verify_x64.sh` は `uid=` で判定している（aarch64 側で Lv10 を踏んだのと同じ罠）。
 
+
+**5. Lv1 の代替として「mprotect で NX を外す」段階を足した（Lv1b）。** qemu では `-z execstack` が効かないので、NX を残したまま攻撃側が実行時に外す形にした（`hello_mprotect.c` + `exploit_mprotect.py`）。
+
+- `gadget_stack_page`（`push rsp; pop rdi; and rdi, -4096`）で**スタックのページ**を rdi に入れる。スタックのアドレスを知らなくて済む
+- libc の `mprotect(page, 0x3000, RWX)` を呼び、`gadget_jmp_rsp`（`jmp rsp`）でペイロード後方のシェルコードへ渡す
+- libc のベースは qemu プロセスの maps から取る（本来はリークで取るべきところを、qemu 越しの検証用に便宜的に読んでいる）
+- 長さに `0x2000` を使うと 2 バイト目が `0x20`（空白）で scanf に切られる。`0x3000` にしてある。こういう「値の選び方で詰まる」のは aarch64 側の `0x110c` と同じ種類の罠
+
+```console
+$ /usr/bin/python3 exploit_mprotect.py
+PWNED_MPROTECT_X64
+```
+
 ### D.2 x64 ホストで aarch64 を動かす（逆向き）
 
 同じ形で、x86_64 のマシンから AArch64 を動かせる。**こちらはこの箱では実行して確かめていない**（aarch64 ホストから aarch64 を qemu で走らせても意味がないため）。パッケージ名とバージョンは resolute（26.04LTS）に存在することを確認済み。
