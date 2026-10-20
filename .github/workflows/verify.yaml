@@ -65,16 +65,20 @@ jobs:
           make x64
           ./verify_x64.sh $([ "$QUICK" = "1" ] && echo --quick || true)
 
-      # aarch64 を qemu 越しに回す（計測用・ゲートではない）。
-      # qemu-user はスタックの実行可否やゲストの PIE 配置が実機と違うので、落ちる段階が
-      # 出るのが想定。まず「どの段階が落ちるか」を実測し、その一覧を理由つきの SKIP として
-      # 明示してから、本来のゲートに昇格させる。
+      # aarch64 を qemu 越しに回す（計測用・まだゲートではない）。
+      # Lv2 はゲスト PIE のベースが固定なので「PIE なら届かない」という対照が成立しない。
+      # Lv14 (SROP) は qemu 側の rt_sigreturn がホストカーネルと違う扱いをするらしく
+      # 3/3 失敗（機構は未特定）。どちらも理由つきで SKIP にする。
+      # 緑が続くのを確認できたら continue-on-error を外してゲートに昇格する。
       - name: 反対アーキ（aarch64 を qemu 越し・計測用）
         if: matrix.arch == 'x86_64'
         continue-on-error: true
         env:
           AARCH64_CC: aarch64-linux-gnu-gcc
-        run: make aarch64 && ./verify.sh --quick
+          QUICK: "0"
+          SKIP_LEVELS: "2 14"
+          SKIP_REASON: "qemu 越しでは実演できない（Lv2=ゲスト PIE 固定 / Lv14=SROP）"
+        run: make aarch64 && ./verify.sh
 
       - name: 失敗したときのログを上げる
         if: failure()
