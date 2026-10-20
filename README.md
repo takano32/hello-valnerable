@@ -972,7 +972,39 @@ RESULT: Lv13 PASS
 - 判定は親が出す `child exit 0` / `child signal 6`。子の `child ok` は canary 検査より前に出るので使えない
 - サーバ側は `prctl(PR_SET_DUMPABLE, 0)` を入れている。この箱は `core_pattern` が apport へのパイプで、落ちるたびに 1 秒かかり、総当たりが現実的な時間で終わらない（実測 1.14 秒 → 0.002 秒）
 
-**17. SROP（未解決）**
+**17. Lv14: SROP（rt_sigreturn）**
+
+aarch64 は syscall 番号が x8 なので、`x8 = 139`（`__NR_rt_sigreturn`）で `svc #0` すると、カーネルが sp の指す `rt_sigframe` から全レジスタを復元する。1回の `svc` で x0/x1/x2/x8/pc をまとめて設定できるので、ガジェットが1個も無くても execve まで持っていける。
+
+題材は [`hello_aarch64_big.c`](./hello_aarch64_big.c)（`read(0, buf, 8192)`。Lv6 の 512 ではフレームが入らない）、入口は `gadget_sigreturn`（`mov x8, #139 ; svc #0`）。
+
+```console
+$ /usr/bin/python3 exploit_aarch64.py --level 14
+[+] pie=0xb27ed4ab0000 sp=0xffffcb3bbc70 frame=4680 バイト (attempt 1)
+uid=1001(takano32) ...
+aarch64
+PWNED_ROP_AARCH64
+```
+
+ここは2箇所で詰まったので、確定した配置を残しておく。
+
+- **sigcontext はフレーム先頭から 304**。`ucontext` の大きさを 168 と覚えていると全体が 8 バイトずれる。ずれた状態でも「pc だけは合ってしまう」ので、`si_addr` が設定値と一致するのに `SEGV_ACCERR` になる、という紛らわしい壊れ方をする
+- **予約域の先頭付近に `fpsimd_context` が要る**。`__reserved[4096]` をゼロで埋めるだけでは足りず、フレーム先頭から 592 の位置に magic `0x46508001` / size 528 のレコードを置く必要がある。無いとカーネルは不正なフレームとして SIGSEGV にする
+
+確定した配置はこう。
+
+| オフセット | 中身 |
+| --- | --- |
+| +304 | `sigcontext.fault_address` |
+| +312 | `regs[0..30]`（x0 が +312、x30 が +552） |
+| +560 | `sp` |
+| +568 | `pc` |
+| +576 | `pstate` |
+| +584 | `__reserved[4096]` の先頭。+592 に `fpsimd_context`（magic `0x46508001`, size 528） |
+
+この配置は推測ではなく、**カーネルが実際に積んだフレームをダンプして確定した**。[`sigframe_dump.c`](./sigframe_dump.c) が `SIGUSR1` のハンドラで `ucontext` から 128 バイト戻った位置（= フレーム先頭）を 4608 バイト保存し、予約域のレコードを舐められる。`&uc_mcontext - uc = 176` が出るので、`128 + 176 = 304` が sigcontext の位置だと分かる。
+
+
 
 aarch64 は syscall 番号が x8 なので、`x8 = 139`（`__NR_rt_sigreturn`）で `svc #0` すると、カーネルが sp の指す `rt_sigframe` から全レジスタを復元する。これを使えば1回の `svc` で任意のレジスタを設定できる。
 
@@ -1006,10 +1038,26 @@ aarch64 は syscall 番号が x8 なので、`x8 = 139`（`__NR_rt_sigreturn`）
 | 番外 `gets` | — | — | 未移植（C23 ではコンパイル不可。x86_64 版と同じ） |
 | （x64 には無い） | Lv11 | `hello_aarch64` | ROP チェーンで execve を組み立てる |
 | （x64 には無い） | Lv13 | `hello_aarch64_fork` | fork サーバの canary 総当たり（700〜1300 回） |
+| （x64 には無い） | Lv14 | `hello_aarch64_big` | SROP で全レジスタ復元 → execve |
 
 Lv1〜Lv6 と番外は x86_64 版と同じ並び。Lv10 は x86_64 版の Lv3 の後半（libc に落とす）に対応する。Lv11〜Lv13 は aarch64 側だけの拡張で、x86_64 版にはまだ無い。
 
 `global` の差は面白いところで、aarch64 では `buf` の後ろの `.bss` に壊すと困るものが無いためか、300 バイト書いても exit 0 で終わる。x86_64 版の「カナリア対象外 → SIGSEGV」はそのままは成立しない。
+
+**18. 失敗集（踏んだ罠と、その正体）**
+
+通らなかった話も残しておく。同じ穴に落ちる人が減るはず。
+
+- **SROP で 8 バイトずらした**。`ucontext` を 168 バイトと覚えていて sigcontext を 296 に置いた。実際は `&uc_mcontext - uc = 176` で、フレーム先頭から 304。ずれても pc の位置だけは合ってしまい、「`si_addr` が設定した pc と一致するのに `SEGV_ACCERR`」という妙な壊れ方をする。フレームをダンプするまで気づけなかった
+- **SROP で `fpsimd_context` を落とした**。`__reserved` をゼロで埋めれば通ると考えたが、+592 に magic `0x46508001` のレコードが無いとカーネルは不正なフレームとして落とす
+- **Lv10 の判定が嘘だった**。`system` に渡すコマンド文字列を vuln 側が echo するので、`"PWNED_LIBC_AARCH64" in out` は system が走っていなくても真になる。`uid=` を見るように直した。一度「Lv10 通った」と報告したが、あれは根拠が甘かった
+- **Lv5 を別プロセスで撃って 0/10**。リークと本番を分けると、カナリアも PIE も別の値になる。同一プロセスで撃ち直す必要がある
+- **fork 版が `strcpy` では総当たりできない**。`strcpy` は終端 NUL を書くので、カナリアの `0x00` を狙って書けない。「長さ 2 バイト + 本体」のバイナリ入力に変えて解決した
+- **1 クラッシュ 1.14 秒**。この箱の `core_pattern` は apport へのパイプで、落ちるたびに外部プロセスが起動する。900 回総当たりすると 16 分かかるので、サーバ側で `prctl(PR_SET_DUMPABLE, 0)` を入れた（0.002 秒になった）
+- **`br sp` は書けない**。`br` は汎用レジスタしか取れず SP を渡せない。`mov x16, sp ; br x16` の2命令にした
+- **`mov x0, #1` / `mov x8, #93` が `scanf` に食われる**。前者は `0xd2800020` で LSB が `0x20`、後者は `0xd2800ba8` で `0x0b`。`eor` + `add`、`add x8, x8, #29` で回避した
+- **PAC / BTI はこの箱では扱えない**。`-mbranch-protection=pac-ret` は通り `paciasp` も入るが、CPU が未対応（`HWCAP 0x119fff`、PACA ビットなし、`HWCAP2 0x0`）なので命令は NOP になる。「署名が効いて落ちる」様子は見せられない
+- **Lv6 を一度「再現しない」と誤判定した**。送信長を1条件だけ見て結論していた。257 バイトで LSB を潰す条件を試すと 7 バイト漏れる
 
 ## 検証（`make verify`）
 

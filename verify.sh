@@ -17,7 +17,7 @@ if ! make aarch64; then
 fi
 
 echo "== 段階ごとの検証 =="
-for lv in 1 2 3 4 5 6 7 8 9 10 11 12 13; do
+for lv in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
     if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/lv$lv.log" 2>&1; then
         printf 'Lv%s PASS\n' "$lv"
     else
@@ -27,7 +27,7 @@ for lv in 1 2 3 4 5 6 7 8 9 10 11 12 13; do
 done
 
 echo "== 確率要素のある段階の成功率（各10回） =="
-for lv in 5 6 10 12 13; do
+for lv in 5 6 10 12 13 14; do
     ok=0
     i=0
     while [ "$i" -lt 10 ]; do
