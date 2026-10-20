@@ -47,6 +47,8 @@ run "Lv15" exploit_fmt_lazy.py "GOT_OVERWRITE_LV15"
 run "Lv19" exploit_fmt_read.py "ARBITRARY_READ_LV19"
 # Lv20: 静的リンク（libc.so 無し）で execve を syscall 直叩き。判定はシェルの id 出力
 run "Lv20" exploit_static.py  "STATIC_SYSCALL_LV20"
+# Lv16: 保存 rbp を壊して leave; ret で .bss へピボット（保存 RIP には届かない）
+run "Lv16" exploit_pivot.py   "PIVOT_LV16"
 
 echo
 echo "PASS=$pass FAIL=$fail SKIP=$skip"

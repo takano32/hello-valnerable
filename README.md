@@ -29,6 +29,7 @@
 | [7](#レベル-7-部分-relro-の-got-を書き換えるaarch64-の-lv15-と対) | 防御フル ＋ **部分 RELRO** | Canary・NX・PIE・ASLR・RELRO=partial | 難しい | `printf@got` を `system` に | `exploit_fmt_lazy.py` |
 | [8](#レベル-8-s-で任意の場所を読むaarch64-の-lv19-と対) | 防御フル ＋ 書式文字列バグ（読み出し側） | Canary・NX・PIE・ASLR・Full RELRO | 難しい | GOT を読んで libc を特定 | `exploit_fmt_read.py` |
 | [9](#レベル-9-静的リンクlibc-無しで-syscall-を直に組むaarch64-の-lv20-と対) | **静的リンク**（libc.so が無い） | NX・No PIE（libc リーク不可） | 難しい | syscall を直に組んで execve | `exploit_static.py` |
+| [10](#レベル-10-保存-rbp-を壊して-leave-ret-でピボットaarch64-の-lv16-と対) | 保存 RIP に届かない（`read` が 72 バイト） | NX・No PIE | 難しい | rbp を壊して .bss へピボット | `exploit_pivot.py` |
 | [番外](#番外編その他のパターン) | ret2win / 正しい修正 / グローバル変数 / `gets` | さまざま | — | さまざま | `exploit_win.py` ほか |
 
 💡 **「脆弱な `scanf` は本当に脆弱なのか？」への答えを先に**: `scanf` のバッファオーバーフローは確かに本物の脆弱性です。
@@ -43,7 +44,7 @@
 ## いまの状態（aarch64 と x64）
 
 - **AArch64（ネイティブ）**: Lv1〜Lv21 の21段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で 10/10
-- **x86_64（qemu 越し）**: `make x64` で `x64/` にクロスビルドし、`./verify_x64.sh` で Lv2〜Lv7・Lv1b（mprotect 版）・SROP（`exploit_srop.py`、終了コード 42）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）が PASS。Lv1（`-z execstack`）だけは qemu の制約で SKIP
+- **x86_64（qemu 越し）**: `make x64` で `x64/` にクロスビルドし、`./verify_x64.sh` で Lv2〜Lv7・Lv1b（mprotect 版）・SROP（`exploit_srop.py`、終了コード 42）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）・Lv16（`leave; ret` のピボット）が PASS。Lv1（`-z execstack`）だけは qemu の制約で SKIP
 - **まとめて回す**: `make verify-all`
 - qemu 越しの検証をどこまで信用するかは [付録D.5](#d5-qemu-越しの検証をどこまで信用するか) に実測つきでまとめた
 
@@ -53,7 +54,7 @@
 - [1. 題材の `hello.c` とバグ](#1-題材の-helloc-とバグ)
 - [2. 「本当に脆弱？」― 緩和策という綱引き](#2-本当に脆弱--緩和策という綱引き)
 - [3. 環境を準備する](#3-環境を準備する)
-- [4. x86_64 を攻略する（Lv1〜Lv9＋番外）](#4-x86_64-を攻略するlv1lv9番外)
+- [4. x86_64 を攻略する（Lv1〜Lv10＋番外）](#4-x86_64-を攻略するlv1lv10番外)
 - [5. AArch64（ARM64）を攻略する（Lv1〜Lv20）](#5-aarch64arm64を攻略するlv1lv20)
 - [6. まとめ：危険度は文脈しだい](#6-まとめ危険度は文脈しだい)
 - [検証（`make verify`）](#検証make-verify)
@@ -353,7 +354,7 @@ $ cat /proc/sys/kernel/randomize_va_space
 
 ---
 
-## 4. x86_64 を攻略する（Lv1〜Lv9＋番外）
+## 4. x86_64 を攻略する（Lv1〜Lv10＋番外）
 
 ここからが本編です。`hello.c` のソースには一切手を加えず、**ビルドオプションだけ**を変えて防御を 1 段ずつ強くしていきます。
 （一部のレベルでは、現実の規模のプログラムなら必ず持っている ROP ガジェットを、補助ファイル [`gadgets.S`](./gadgets.S) で供給します。）
@@ -762,6 +763,30 @@ STATIC_SYSCALL_LV20
 
 - **`checksec` はこのバイナリを `canary: yes` と報告する。** libc.a 側の関数が `__stack_chk_fail` を参照しているためで、`-fno-stack-protector` でビルドした `main` のフレームにはカナリアが無い（`objdump` の prologue に `fs:0x28` が無いことで確認）。checksec の 1 行を「main にカナリアがある」と読むと、この段階を誤って「無理」と判断してしまう
 - **コマンドはシェルに `-c` で渡す。** 入力が `read(2)` のループなので、ペイロードを送ったあとは EOF にする必要があり、そうすると対話シェルの stdin も閉じている。`execve("/bin/sh", ["/bin/sh", "-c", "id; echo …"], NULL)` にして、シェル自身に1回で仕事をさせる。判定もシェルの出力（`uid=`）で見る — `write(1, buf, n)` がペイロードをそのまま返すので、echo を見ると偽陽性になる
+
+### レベル 10: 保存 rbp を壊して `leave; ret` でピボット（aarch64 の Lv16 と対）
+
+題材は [`hello_pivot.c`](./hello_pivot.c)。`vuln()` は `buf[64]` に **72 バイトしか読まない**ので、保存 RIP（buf+72）には届かず、届くのは buf+64 の**保存 rbp だけ**です。「戻り先は書けない」状況で、rbp を経由して制御を取ります。
+
+```
+vuln の leave   : rbp ← stage（偽の値）。rsp は vuln のフレームのまま
+middle の leave : rsp ← rbp(= stage)。pop rbp で stage[0:8]、ret で stage[8:16]
+以降は .bss の stage 上の ROP チェーン
+```
+
+1回目は `main` の `read(0, stage, 512)` が受けて .bss に2段目を置き、2回目は `vuln` の `read(0, buf, 72)`。
+
+```console
+$ python3 exploit_pivot.py
+stage=0x4040b0 vuln=0x401136 middle=0x401167 syscall=0x4011c4
+uid=1001(takano32) gid=1001(takano32) groups=...
+PIVOT_X64_OK
+PIVOT_LV16
+```
+
+実測 10 回で **10/10**。
+
+**ここで1回空振りした。** `middle()` にローカル変数が無いと、gcc は epilogue を `pop rbp ; ret` にしてしまい（rsp が rbp と等しいままなので `leave` が要らない）、ピボットが起きません。実測ではピボットせず exit 0 で静かに終わり、「チェーンが間違っている」ように見えました。`middle()` に `char pad[32]` を置いて `leave; ret` を出させたら通りました（`objdump` で確認）。aarch64 では `alloca` で `mov sp, x29` を出させたのと同じ話で、**ピボット元の命令を逆アセンブルで確かめる**のが先です。
 
 ### 番外編：その他のパターン
 
@@ -1185,7 +1210,7 @@ reloc_arg = 3 * (&GOT[n] - &GOT[2]) - 24
 | （x64 には無い） | Lv13 | `hello_aarch64_fork` | fork サーバの canary 総当たり（700〜1300 回） |
 | SROP（x64 は[付録D.6](#d6-x64-の-srop-段階qemu-越しに通した)） | Lv14 | `hello_aarch64_big` | SROP で全レジスタ復元 → execve |
 | [Lv7](#レベル-7-部分-relro-の-got-を書き換えるaarch64-の-lv15-と対) | Lv15 | `hello_aarch64_fmt_lazy` / `hello_fmt_lazy` | 部分 RELRO の `printf@got` を `system` に（両アーキで実測） |
-| （x64 には無い） | Lv16 | `hello_aarch64_pivot` | x29 を壊して `mov sp, x29` でピボット |
+| [Lv10](#レベル-10-保存-rbp-を壊して-leave-ret-でピボットaarch64-の-lv16-と対) | Lv16 | `hello_aarch64_pivot` / `hello_pivot` | x29（rbp）を壊して sp をピボット（x64 は `leave; ret`） |
 | （x64 には無い） | Lv17 | `hello_aarch64_read` | `mprotect` で NX を外してスタック実行 |
 | （x64 には無い） | Lv18 | `hello_aarch64_piebrute` | 戻り先の下位 2 バイトだけ書き換える |
 | [Lv8](#レベル-8-s-で任意の場所を読むaarch64-の-lv19-と対) | Lv19 | `hello_aarch64_fmt` / `hello_fmt` | `%17$s`（x64 は `%18$s`）で任意のアドレスを読む |
@@ -1339,6 +1364,7 @@ AArch64 版（5 章）:
 - `exploit_srop.py` … x64 の SROP。自作の sigframe で全レジスタを復元して `exit(42)`（`cs`/`ss` とフレーム位置が要点）。
 - `exploit_fmt_lazy.py` … x64 の Lv15（レベル7）。部分 RELRO の `printf@got` を `system` に差し替える。`hello_fmt_lazy` は `hello_fmt.c` を `-Wl,-z,relro,-z,lazy` でビルドしただけの変種。
 - `exploit_fmt_read.py` … x64 の Lv19（レベル8）。`%s` で GOT を読んで libc のベースを出し、libc 先頭の `\x7fELF` で自己検証する。
+- `hello_pivot.c` / `exploit_pivot.py` … x64 の Lv16（レベル10）。保存 rbp を .bss の stage に向け、`middle` の `leave; ret` で sp を移す（保存 RIP には届かない設定）。
 - `hello_static.c` / `exploit_static.py` … x64 の Lv20（レベル9）。`-static -no-pie` で libc.so を無くし、`gadgets.S` の `pop rdi/rsi/rdx/rax` + `syscall` で `execve("/bin/sh", ["-c", …])` を直に組む。
 - `sigframe_dump_x64.c` … x86_64 の `rt_sigframe` を保存する道具（レイアウトの実測用）。
 - `verify_x64.sh` … x64 の段階を qemu 越しに回す検証（`make x64` のあとに実行）。
@@ -1398,14 +1424,14 @@ $ x86_64-linux-gnu-gcc -static -o hello_x64 hello.c && ./hello_x64   # static �
 **`-L` を忘れると動かない。** ホストに `/lib64/ld-linux-x86-64.so.2` が無いので、`qemu-x86_64 ./hello` は `Could not open '/lib64/ld-linux-x86-64.so.2'` で落ちる。cross の libc は `/usr/x86_64-linux-gnu/` にあるので、そこを教える。ret2libc のオフセットが要るときは `/usr/x86_64-linux-gnu/lib/libc.so.6` を ELF で読む。
 
 
-**x64 の段階を qemu 越しに実際に通した結果（実測）。** 専用の `make x64` を足して、`x64/` にクロスビルドする（ホストの aarch64 バイナリを上書きしない）。`./verify_x64.sh` で Lv2〜Lv7・Lv1b・SROP・Lv15・Lv19・Lv20 が通り、Lv1 だけは qemu の制約で SKIP になる。
+**x64 の段階を qemu 越しに実際に通した結果（実測）。** 専用の `make x64` を足して、`x64/` にクロスビルドする（ホストの aarch64 バイナリを上書きしない）。`./verify_x64.sh` で Lv2〜Lv7・Lv1b・SROP・Lv15・Lv16・Lv19・Lv20 が通り、Lv1 だけは qemu の制約で SKIP になる。
 
 ```console
 $ make x64
 $ ./verify_x64.sh
 SKIP Lv1 (exploit.py): qemu-user はゲストのスタックを rw- でマップするため、-z execstack の段階は実演できない
-PASS Lv2 / Lv3 / Lv4 / Lv5 / Lv6 / Lv7 / Lv1b / SROP / Lv15 / Lv19 / Lv20
-PASS=11 FAIL=0 SKIP=1
+PASS Lv2 / Lv3 / Lv4 / Lv5 / Lv6 / Lv7 / Lv1b / SROP / Lv15 / Lv19 / Lv20 / Lv16
+PASS=12 FAIL=0 SKIP=1
 ```
 
 移植で分かったことを4つ。
