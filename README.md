@@ -806,18 +806,19 @@ libc の `system` は `base + offset` で `0x40000009bf90` のようになり、
 
 **6. Lv5（書式文字列）は x86_64 と同じ流れで通る**
 
-`printf(buf)` 版（[`hello_aarch64_fmt.c`](./hello_aarch64_fmt.c)、デフォルト防御フルのまま）で `%p` を 60 個並べると、実測でこう取れる。
+`printf(buf)` 版（[`hello_aarch64_fmt.c`](./hello_aarch64_fmt.c)、デフォルト防御フルのまま）は、位置指定で必要な 2 個だけ取れる。
 
 ```console
 $ /usr/bin/python3 exploit_aarch64.py --level 5
-[+] canary=0xf75e663a1d7ede00 pie=0xc02272800000 win=0xc02272801084 (attempt 1)
+[+] canary=0x321f9b48bb3b9500 pie=0xc4eeb1500000 win=0xc4eeb1501084 (attempt 1)
 uid=1001(takano32) ...
 PWNED_AARCH64
 ```
 
-- カナリアは 40 個目（`buf+256`）、戻り先は 42 個目（`buf+272` = `main+0xc`）
+- カナリアは `%41$p`（`buf+256`）、戻り先は `%43$p`（`buf+272` = `main+0xc`）。`%42$p` は x29
+- 連番 `%p` を 60 個並べる必要はない。ペイロードは `%41$p.%43$p` の 11 バイトで済む（実測 10/10 成功）
 - そこから PIE ベースを引いて、`gadget_exec_cmd` に飛ばす
-- カナリアもアドレスも `scanf("%s")` を通るので、空白バイトが混ざったら**プロセスごと引き直す**
+- カナリアもアドレスも `scanf("%s")` を通るので、空白バイトが混ざったら**プロセスごと引き直す**。リークと本番は同一プロセスで行う（カナリアも PIE もプロセス固有）
 
 **7. ガジェットのオフセットは 0x0a / 0x0b を避ける**
 
@@ -865,6 +866,31 @@ PIE ベースはページ境界なので、オフセットの下位 2 バイト�
 | 番外 `gets` | — | 未移植（C23 ではコンパイル不可。x86_64 版と同じ） |
 
 `global` の差は面白いところで、aarch64 では `buf` の後ろの `.bss` に壊すと困るものが無いためか、300 バイト書いても exit 0 で終わる。x86_64 版の「カナリア対象外 → SIGSEGV」はそのままは成立しない。
+
+## 検証（`make verify`）
+
+aarch64 の全段階は `make verify` で一括検証できる。clean build してから 9 段階を順に実行し、期待どおりでなければ exit 1 を返す。
+
+```console
+$ make verify
+== clean build ==
+Lv1 PASS
+...
+Lv9 PASS
+== 確率要素のある段階の成功率（各10回） ==
+Lv5 成功率 10/10
+Lv6 成功率 10/10
+ALL PASS
+```
+
+期待値は `exploit_aarch64.py` 側に持たせてある。
+
+- 各段階は実行前に `checksec` で実際の緩和策を確認し、想定と違えば止まる（README の記述と実物がずれないように）
+- Lv4 は「取れない」ことを exit status `-6`（SIGABRT）と `stack smashing detected` の両方で確認する
+- Lv8 / Lv9 は落ちないこと（exit 0）を確認する
+- Lv5 / Lv6 は確率要素があるので 10 回連続で回して成功率も出す
+
+`checksec` が無い環境では緩和策の確認だけスキップして続行する。
 
 ## 参考リンク
 

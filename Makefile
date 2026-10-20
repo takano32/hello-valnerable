@@ -110,4 +110,10 @@ $(AARCH64_GLOBAL): hello_aarch64_global.c
 aarch64: $(AARCH64) $(AARCH64_NX) $(AARCH64_PROT) $(AARCH64_FMT) $(AARCH64_READ) \
           $(AARCH64_SAFE) $(AARCH64_WIN) $(AARCH64_GLOBAL)
 
+# clean build から全段階の期待結果を検証する（要 checksec / python3-pwntools）
+verify:
+	./verify.sh
+
+.PHONY: verify
+
 .PHONY: all variants aarch64 clean

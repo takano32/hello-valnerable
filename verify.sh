@@ -1,0 +1,49 @@
+#!/bin/sh
+# aarch64 の全段階を clean build から検証する。
+# 各段階の期待結果は exploit_aarch64.py 側に持たせてある（exit 0 = 期待どおり）。
+set -u
+cd "$(dirname "$0")" || exit 1
+PY=/usr/bin/python3
+LOGDIR=$(mktemp -d)
+fail=0
+
+echo "== clean build =="
+rm -f hello_aarch64 hello_aarch64_nx hello_aarch64_prot \
+      hello_aarch64_fmt hello_aarch64_read hello_aarch64_safe \
+      hello_aarch64_win hello_aarch64_global
+if ! make aarch64; then
+    echo "build FAIL"
+    exit 1
+fi
+
+echo "== 段階ごとの検証 =="
+for lv in 1 2 3 4 5 6 7 8 9; do
+    if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/lv$lv.log" 2>&1; then
+        printf 'Lv%s PASS\n' "$lv"
+    else
+        printf 'Lv%s FAIL  (%s)\n' "$lv" "$LOGDIR/lv$lv.log"
+        fail=1
+    fi
+done
+
+echo "== 確率要素のある段階の成功率（各10回） =="
+for lv in 5 6; do
+    ok=0
+    i=0
+    while [ "$i" -lt 10 ]; do
+        if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >/dev/null 2>&1; then
+            ok=$((ok + 1))
+        fi
+        i=$((i + 1))
+    done
+    printf 'Lv%s 成功率 %s/10\n' "$lv" "$ok"
+    [ "$ok" -eq 10 ] || fail=1
+done
+
+echo "== 結果 =="
+if [ "$fail" -eq 0 ]; then
+    echo "ALL PASS (ログ: $LOGDIR)"
+else
+    echo "FAIL あり (ログ: $LOGDIR)"
+fi
+exit "$fail"
