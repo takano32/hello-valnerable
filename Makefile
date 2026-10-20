@@ -46,6 +46,8 @@ AARCH64_READ = hello_aarch64_read
 AARCH64_PIE = hello_aarch64_pie
 # Lv16: フレームポインタ経由のピボット（No PIE / canary なし / NX 有効）
 AARCH64_PIVOT = hello_aarch64_pivot
+# Lv18: PIE の下位 16 ビット書き換えを fork で総当たり（canary 無し・PIE 有効）
+AARCH64_PIE_BRUTE = hello_aarch64_piebrute
 # Lv15: 部分 RELRO（GOT が書ける）。他は Lv5 と同じ書式文字列バグ・防御フル。
 AARCH64_FMT_LAZY = hello_aarch64_fmt_lazy
 # Lv14: SROP 用（read の長さだけ 8192）。デフォルト防御フル。
@@ -114,6 +116,9 @@ $(AARCH64_PROT): hello_aarch64.c gadgets_aarch64.S
 $(AARCH64_FMT): hello_aarch64_fmt.c gadgets_aarch64.S
 	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_fmt.c gadgets_aarch64.S
 
+$(AARCH64_PIE_BRUTE): hello_aarch64_piebrute.c gadgets_aarch64.S
+	$(CC) -Wall -fno-stack-protector -O0 -g -o $@ hello_aarch64_piebrute.c gadgets_aarch64.S
+
 $(AARCH64_PIVOT): hello_aarch64_pivot.c gadgets_aarch64.S
 	$(CC) -Wall -fno-stack-protector -no-pie -O0 -g -o $@ hello_aarch64_pivot.c gadgets_aarch64.S
 
@@ -133,7 +138,7 @@ $(AARCH64_GLOBAL): hello_aarch64_global.c
 	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_global.c
 
 aarch64: $(AARCH64) $(AARCH64_NX) $(AARCH64_PIE) $(AARCH64_PROT) $(AARCH64_FMT) $(AARCH64_READ) \
-          $(AARCH64_FMT_LAZY) $(AARCH64_PIVOT) $(AARCH64_BIG) $(AARCH64_FORK) \
+          $(AARCH64_FMT_LAZY) $(AARCH64_PIVOT) $(AARCH64_PIE_BRUTE) $(AARCH64_BIG) $(AARCH64_FORK) \
           $(AARCH64_SAFE) $(AARCH64_WIN) $(AARCH64_GLOBAL)
 
 # clean build から全段階の期待結果を検証する（要 checksec / python3-pwntools）
