@@ -1047,6 +1047,41 @@ $ python3 -c 'print("A"*5000)' | ./hello_global         # SIGSEGV
 $ make clean           # 生成物を削除
 ```
 
+
+### 別アーキで動かす（クロスビルド＋qemu）
+
+この箱は aarch64 なので、素の `make` は aarch64 バイナリを作る。x86_64 や 32bit ARM を触るときは CC を差し替える。実測した手順をそのまま置いておく（Ubuntu 26.04 / qemu-user 10.2.1 / gcc 15.2）。
+
+必要なパッケージ:
+
+```console
+$ sudo apt install -y qemu-user qemu-user-binfmt \
+      gcc-x86-64-linux-gnu libc6-dev-amd64-cross binutils-x86-64-linux-gnu gdb-multiarch \
+      gcc-arm-linux-gnueabihf libc6-dev-armhf-cross binutils-arm-linux-gnueabihf
+```
+
+x86_64 を作って動かす:
+
+```console
+$ make CC=x86_64-linux-gnu-gcc variants          # hello などが x86-64 になる
+$ file hello                                     # ELF 64-bit LSB pie executable, x86-64
+$ qemu-x86_64 -L /usr/x86_64-linux-gnu ./hello   # ← -L が要る
+$ x86_64-linux-gnu-gcc -static -o hello_x64 hello.c && ./hello_x64   # static ならそのまま動く（binfmt）
+```
+
+**`-L` を忘れると動かない。** ホストに `/lib64/ld-linux-x86-64.so.2` が無いので、`qemu-x86_64 ./hello` は `Could not open '/lib64/ld-linux-x86-64.so.2'` で落ちる。cross の libc は `/usr/x86_64-linux-gnu/` にあるので、そこを教える。ret2libc のオフセットが要るときは `/usr/x86_64-linux-gnu/lib/libc.so.6` を ELF で読む。
+
+32bit ARM（armhf）:
+
+```console
+$ arm-linux-gnueabihf-gcc -o hello_armhf hello.c
+$ qemu-arm -L /usr/arm-linux-gnueabihf ./hello_armhf
+```
+
+こちらは**ネイティブでは動かない**。この CPU は AArch32 を持っていないので `./hello_armhf` は `No such file or directory` になる。さらに binfmt に登録されているのは `qemu-x86_64` と `qemu-armeb`（big-endian）だけで、`qemu-arm` は入っていない。だから `qemu-arm` を明示して呼ぶ。
+
+qemu 越しのデバッグは `gdb-multiarch` を使う。`qemu-x86_64 -g 1234 ./hello` で待たせて、別端末から `gdb-multiarch -ex 'target remote :1234' ./hello` で繋ぐ。pwntools から叩くときは `process(["qemu-x86_64", "-L", "/usr/x86_64-linux-gnu", "./hello"])` の形にする。
+
 ## 付録B. ファイル一覧
 
 ソース（`hello.c` は無改変、各変種は 1 点だけ違う）:
