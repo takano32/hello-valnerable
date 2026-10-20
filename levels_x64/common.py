@@ -6,6 +6,7 @@ pty を使う段階（書式文字列・`read` リーク）の対話補助と、
 実行ファイルのベースを取る関数もここに置く（3本のスクリプトに写経されていた）。
 """
 import argparse      # noqa: F401  （段階によっては --leak などのフラグを自前で持つ）
+import json
 import os
 import pty
 import select
@@ -68,3 +69,30 @@ def base_of(pid, name, tries=50):
             return None
         time.sleep(0.02)
     return None
+
+
+def preflight(binary_name: str, expect) -> bool:
+    """checksec で実際の緩和策を確認する（aarch64 側と同じ。`expect` が None なら何もしない）。
+
+    `expect` は registry.py の値で、`x64/` のビルド済みバイナリを checksec で実測したもの。
+    checksec が無い環境では確認をスキップする。
+    """
+    if not expect:
+        return True
+    path = binary(binary_name)
+    try:
+        out = subprocess.run(["checksec", "--file=" + path, "--output=json"],
+                             capture_output=True, text=True, timeout=20).stdout
+        got = json.loads(out)[path]
+    except Exception as e:                     # checksec が無い / 出力が読めない
+        log.warning(f"checksec で確認できなかったのでスキップ: {e}")
+        return True
+
+    bad = {k: (expect[k], got[k]) for k in expect if got[k] != expect[k]}
+    if bad:
+        for k, (want, have) in bad.items():
+            log.failure(f"{binary_name}: {k} は {want} のはずが {have}")
+        log.failure("ビルドオプションが README とずれている。make x64 で作り直すこと")
+        return False
+    log.info(f"{binary_name}: " + " ".join(f"{k}={got[k]}" for k in expect))
+    return True

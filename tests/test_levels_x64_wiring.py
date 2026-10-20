@@ -21,6 +21,9 @@ def test_each_entry_is_complete():
         assert e["binary"], key
         assert e["desc"], key
         assert e["marker"], key
+        # aarch64 側と同じく、起動前の checksec 照合に使う前提が埋まっていること
+        assert isinstance(e["aslr"], bool), key
+        assert set(e["expect"]) == {"relro", "canary", "nx", "pie"}, key
 
 
 def test_marker_is_unique():

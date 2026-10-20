@@ -1417,6 +1417,8 @@ ALL PASS
 
 **SKIP は理由つきで、根拠も毎回取り直す。** `SKIP_LEVELS="14" SKIP_REASON="…" ./verify.sh` のように飛ばす段階を明示し、`--assert-skips` を付けると「SKIP した段階が本当にこの環境では通らない」ことを実際に走って確かめる。通るようになっていたら SKIP を外すべき合図として FAIL にする（黙って腐らせない）。
 
+**起動前の緩和策チェックは両アーキで同じ。** どの段階も、題材を起動する前に `checksec --output=json` で実際の緩和策を見て、台帳（`levels_*/registry.py` の `expect`）と突き合わせる。ビルドオプションが README とずれていたら段階を実行せずに FAIL にする（x64 は `x64/` のバイナリを測るので `make x64` が前提）。
+
 **静的な自己点検は `make lint`。** `shellcheck`（2つの検証スクリプト）、Python の構文（`compileall`）、この README の内部リンク（[`tools/check_readme.py`](./tools/check_readme.py)）を見る。CI でも各ジョブの最初に回している。
 
 ### CI（`.github/workflows/verify.yaml`）
@@ -1592,6 +1594,7 @@ AArch64 版（5 章）:
 - **`br sp` は書けない**。`br` は汎用レジスタしか取れず SP を渡せない。`mov x16, sp ; br x16` の2命令にした
 - **`mov x0, #1` / `mov x8, #93` が `scanf` に食われる**。前者は `0xd2800020` で LSB が `0x20`、後者は `0xd2800ba8` で `0x0b`。`eor` + `add`、`add x8, x8, #29` で回避した
 - **PAC / BTI はこの箱では扱えない**。`-mbranch-protection=pac-ret` は通り `paciasp` も入るが、CPU が未対応（`HWCAP 0x119fff`、PACA ビットなし、`HWCAP2 0x0`）なので命令は NOP になる。「署名が効いて落ちる」様子は見せられない
+- **pwntools は全大文字の引数を勝手に食べる。** `pwnlib.args` は `sys.argv` から「大文字と数字だけの識別子」を取り除く（`LOG_LEVEL=debug` のような設定を想定している）。段階名 `SROP` を `--level SROP` と渡すと、argparse に届く前に消えて `error: argument --level: expected one argument` になる。`--level=SROP` のように `=` で繋ぐか、小文字（`srop`）で渡す。`normalize()` は大文字小文字を吸収するので `--level=srop` で通る
 - **Intel CET（シャドースタック / IBT）も CI の x64 runner では実演できない**（実測、run 39458834296）。`cet_probe.c` で測ると、CPU は SHSTK を持っている（`cpuid` の CET_SS=1）のに、カーネルが公開していない（`AT_HWCAP2 = 0x2` で SHSTK ビットが無い）。`arch_prctl(ARCH_SHSTK_STATUS)` は成功するが `status=0` で、shadow stack は有効にならない。`-fcf-protection=full` を付けたバイナリには `GNU_PROPERTY` の `IBT, SHSTK` と `endbr64` 22 個が入るのに、実行時に守られない — 「バイナリ側の準備」と「実際に守られるか」は別物だという良い例。IBT は CPU 側も 0
 - **Lv6 を一度「再現しない」と誤判定した**。送信長を1条件だけ見て結論していた。257 バイトで LSB を潰す条件を試すと 7 バイト漏れる
 

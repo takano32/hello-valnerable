@@ -24,7 +24,7 @@ pass=0; fail=0; skip=0
 # 1段階を回して、終了コードと判定マーカーの両方を見る。
 run() {
     local name="$1" marker="$2" log="/tmp/x64_$1.log"
-    if timeout 120 "$PY" "$CLI" --level "$name" > "$log" 2>&1 && grep -q "$marker" "$log"; then
+    if timeout 120 "$PY" "$CLI" --level="$name" > "$log" 2>&1 && grep -q "$marker" "$log"; then
         echo "PASS $name"
         pass=$((pass + 1))
     else
@@ -41,7 +41,7 @@ echo "== x86_64 の段階（ネイティブ、または qemu-user 越し）=="
 # スタックを常に rw- でマップし、PT_GNU_STACK の exec ビットを見ないので実演できない
 # （実測: ゲストのスタックは rw-p、実行すると SIGSEGV）。判定は "uid=" で見る
 # （ペイロード自身の echo に拾われると偽陽性になるため）。
-if timeout 120 "$PY" "$CLI" --level Lv1 > /tmp/x64_Lv1.log 2>&1 && grep -q "uid=" /tmp/x64_Lv1.log; then
+if timeout 120 "$PY" "$CLI" --level=Lv1 > /tmp/x64_Lv1.log 2>&1 && grep -q "uid=" /tmp/x64_Lv1.log; then
     echo "PASS Lv1"
     pass=$((pass + 1))
 else
@@ -82,7 +82,7 @@ if [ "$quick" -eq 0 ]; then
     run10() {
         local name="$1" marker="$2" ok=0 i=1
         while [ "$i" -le 10 ]; do
-            if timeout 120 "$PY" "$CLI" --level "$name" > "/tmp/x64_${name}_$i.log" 2>&1 &&
+            if timeout 120 "$PY" "$CLI" --level="$name" > "/tmp/x64_${name}_$i.log" 2>&1 &&
                grep -q "$marker" "/tmp/x64_${name}_$i.log"; then
                 ok=$((ok + 1))
             fi

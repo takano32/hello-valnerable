@@ -238,7 +238,7 @@ lv:
 	/usr/bin/python3 exploit_aarch64.py --level $(LV)
 
 x64lv:
-	/usr/bin/python3 exploit_x64.py --level $(LV)
+	/usr/bin/python3 exploit_x64.py --level="$(LV)"
 
 # 静的な自己点検: シェル・Python の構文、README の内部リンク、C の警告
 lint:

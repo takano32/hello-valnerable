@@ -10,13 +10,23 @@ from .registry import LEVELS, ORDER
 
 
 def normalize(level) -> str:
-    """12 / "12" / "Lv12" を "Lv12" に揃える（CLI と verify_x64.sh の両方から来る）。"""
+    """`12` / `"12"` / `"Lv12"` / `"lv12"` を表示名に揃える。
+
+    大文字小文字も吸収するのは、pwntools が **全大文字の argv を pwnlib の設定として
+    食う**（`pwnlib.args` が `SROP` を sys.argv から取り除く）ため、シェルからは
+    `--level=srop` と小文字で渡したくなるから。CLI 側は `--level=` の形で渡す。
+    """
     if isinstance(level, int):
         return f"Lv{level}"
-    level = str(level).strip()
-    if level.isdigit():
-        return f"Lv{level}"
-    return level
+    s = str(level).strip()
+    if s.isdigit():
+        return f"Lv{s}"
+    if s in LEVELS:
+        return s
+    for key in LEVELS:                      # 大文字小文字を無視して寄せる
+        if key.lower() == s.lower():
+            return key
+    return s
 
 
 def load(level):
