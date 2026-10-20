@@ -120,7 +120,7 @@ x64:
 	rm -rf .x64build
 	@echo "built: $$(ls x64 | tr '\n' ' ')"
 
-.PHONY: x64 verify-all verify-native test lv x64lv
+.PHONY: x64 verify-all verify-native test lint lv x64lv
 
 $(TARGET): hello.c
 	$(CC) $(CFLAGS) -o $@ $<
@@ -174,7 +174,8 @@ $(GLOBAL): hello_global.c
 	$(CC) $(CFLAGS) -o $@ $<
 
 clean:
-	rm -f $(TARGET) $(VARIANTS)
+	rm -f $(TARGET) $(VARIANTS) $(AARCH64_BINS)
+	rm -rf x64
 
 $(AARCH64): hello_aarch64.c gadgets_aarch64.S
 	$(AARCH64_CC) $(VULN_CFLAGS) -o $@ hello_aarch64.c gadgets_aarch64.S
@@ -224,10 +225,13 @@ $(AARCH64_WIN): hello_aarch64_win.c
 $(AARCH64_GLOBAL): hello_aarch64_global.c
 	$(AARCH64_CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_global.c
 
-aarch64: $(AARCH64) $(AARCH64_NX) $(AARCH64_PIE) $(AARCH64_PROT) $(AARCH64_FMT) $(AARCH64_READ) \
-          $(AARCH64_FMT_LAZY) $(AARCH64_PIVOT) $(AARCH64_PIE_BRUTE) $(AARCH64_STATIC) $(AARCH64_DL) \
-          $(AARCH64_BIG) $(AARCH64_FORK) \
-          $(AARCH64_SAFE) $(AARCH64_WIN) $(AARCH64_GLOBAL)
+# aarch64 の生成物（clean が漏れないよう1か所にまとめる）
+AARCH64_BINS = $(AARCH64) $(AARCH64_NX) $(AARCH64_PIE) $(AARCH64_PROT) $(AARCH64_FMT) \
+               $(AARCH64_READ) $(AARCH64_FMT_LAZY) $(AARCH64_PIVOT) $(AARCH64_PIE_BRUTE) \
+               $(AARCH64_STATIC) $(AARCH64_DL) $(AARCH64_BIG) $(AARCH64_FORK) \
+               $(AARCH64_SAFE) $(AARCH64_WIN) $(AARCH64_GLOBAL)
+
+aarch64: $(AARCH64_BINS)
 
 # 単段階だけ回す。aarch64: make lv LV=12 / x64: make x64lv S=exploit_pie.py
 lv:
@@ -235,6 +239,16 @@ lv:
 
 x64lv:
 	/usr/bin/python3 $(S)
+
+# 静的な自己点検: シェル・Python の構文、README の内部リンク、C の警告
+lint:
+	@if command -v shellcheck >/dev/null 2>&1; then \
+	    shellcheck -S warning verify.sh verify_x64.sh; \
+	else \
+	    echo "shellcheck が無いのでシェル検査はスキップ"; \
+	fi
+	/usr/bin/python3 -m compileall -q *.py tests/ tools/
+	/usr/bin/python3 tools/check_readme.py
 
 # fmtpayload など、段階から切り出した部品の単体テスト（要 python3-pytest）
 test:

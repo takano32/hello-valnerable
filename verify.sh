@@ -10,8 +10,12 @@ fail=0
 # --quick（または QUICK=1）: 確率要素のある段階の10回集計を省く。
 # push/PR の快速ゲート用。夜間のフルは既定のまま（各10回）。
 quick=0
+assert_skips=0
 for a in "$@"; do
-    [ "$a" = "--quick" ] && quick=1
+    case "$a" in
+    --quick) quick=1 ;;
+    --assert-skips) assert_skips=1 ;;
+    esac
 done
 [ "${QUICK:-0}" = "1" ] && quick=1
 
@@ -68,6 +72,20 @@ for lv in 5 6 10 12 13 14 15 17 19; do
     printf 'Lv%s 成功率 %s/10\n' "$lv" "$ok"
     [ "$ok" -eq 10 ] || fail=1
 done
+fi
+
+# SKIP は「この環境では通らない」という主張なので、毎回その裏を取り直す。
+# 通るようになっていたら SKIP を外すべき合図（黙って腐らせない）。
+if [ "$assert_skips" -eq 1 ] && [ -n "$SKIP_LEVELS" ]; then
+    echo "== SKIP の根拠を確認（通ったら SKIP を外す） =="
+    for lv in $SKIP_LEVELS; do
+        if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/skip$lv.log" 2>&1; then
+            printf 'Lv%s は SKIP 指定なのに通った → SKIP を外せる（理由: %s）\n' "$lv" "$SKIP_REASON"
+            fail=1
+        else
+            printf 'Lv%s は期待どおり失敗（SKIP の根拠）\n' "$lv"
+        fi
+    done
 fi
 
 echo "== 結果 =="

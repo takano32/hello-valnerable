@@ -53,6 +53,9 @@ jobs:
           checksec --version | head -1
           qemu-x86_64 --version | head -1 || true
 
+      - name: 静的な自己点検（shellcheck・Python の構文・README のリンク）
+        run: make lint
+
       - name: 部品の単体テスト（fmtpayload など）
         run: make test
 
@@ -76,9 +79,9 @@ jobs:
         env:
           AARCH64_CC: aarch64-linux-gnu-gcc
           QUICK: "0"
-          SKIP_LEVELS: "2 14"
-          SKIP_REASON: "qemu 越しでは実演できない（Lv2=ゲスト PIE 固定 / Lv14=SROP）"
-        run: make aarch64 && ./verify.sh
+          SKIP_LEVELS: "14"
+          SKIP_REASON: "qemu 越しでは実演できない（Lv14=SROP: qemu の rt_sigreturn がホストと違う扱いで 3/3 失敗）"
+        run: make aarch64 && ./verify.sh --assert-skips
 
       # CET（Intel の SHSTK / IBT）を段階にできるかを測る。Ubuntu は -fcf-protection を
       # 既定で付けるので題材としては自然だが、CPU・カーネル・glibc のどれかが欠けると

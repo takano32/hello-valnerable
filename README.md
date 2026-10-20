@@ -60,7 +60,7 @@
 - [2. 「本当に脆弱？」― 緩和策という綱引き](#2-本当に脆弱--緩和策という綱引き)
 - [3. 環境を準備する](#3-環境を準備する)
 - [4. x86_64 を攻略する（Lv1〜Lv13＋番外）](#4-x86_64-を攻略するlv1lv13番外)
-- [5. AArch64（ARM64）を攻略する（Lv1〜Lv20）](#5-aarch64arm64を攻略するlv1lv20)
+- [5. AArch64（ARM64）を攻略する（Lv1〜Lv21）](#5-aarch64arm64版を攻略する)
 - [6. まとめ：危険度は文脈しだい](#6-まとめ危険度は文脈しだい)
 - [検証（`make verify`）](#検証make-verify)
 - [付録A. ビルドと実行コマンド一覧](#付録a-ビルドと実行コマンド一覧)
@@ -1413,6 +1413,10 @@ ALL PASS
 
 `--quick` の意味は両方の検証スクリプトで同じ（確率要素のある段階の10回集計を省く）。x64 側で10回回すのは Lv5 / Lv6 / Lv15 / Lv19 / Lv18 / Lv13 で、1回の成功では根拠にならない段階（canary・ASLR・ベースが毎回変わる）をここで押さえる。
 
+**SKIP は理由つきで、根拠も毎回取り直す。** `SKIP_LEVELS="14" SKIP_REASON="…" ./verify.sh` のように飛ばす段階を明示し、`--assert-skips` を付けると「SKIP した段階が本当にこの環境では通らない」ことを実際に走って確かめる。通るようになっていたら SKIP を外すべき合図として FAIL にする（黙って腐らせない）。
+
+**静的な自己点検は `make lint`。** `shellcheck`（2つの検証スクリプト）、Python の構文（`compileall`）、この README の内部リンク（[`tools/check_readme.py`](./tools/check_readme.py)）を見る。CI でも各ジョブの最初に回している。
+
 ### CI（`.github/workflows/verify.yaml`）
 
 狙いは「**全段階が、少なくとも1回はそのアーキのホストでネイティブに走る**」こと。qemu 越しの検証はスタックの実行可否・ゲスト PIE の固定など制約が多いので、qemu だけで回すと一番怪しい経路だけを見ることになる。
@@ -1453,7 +1457,21 @@ $ make variants                                         # 検証用を一括ビ�
 $ python3 -c 'print("A"*5000)' | ./hello_safe           # 溢れない（正常終了）
 $ python3 -c 'print("A"*5000)' | ./hello_global         # SIGSEGV
 
-$ make clean           # 生成物を削除
+$ make clean           # 生成物を削除（aarch64 のビルドと x64/ も消す）
+```
+
+検証・点検まわりの入口:
+
+```console
+$ make verify-native                    # ホストのアーキをネイティブに（手元と CI の共通入口）
+$ QUICK=1 make verify-native            # 確率系の10回集計を省く（約1分半）
+$ make verify-all                       # aarch64 ネイティブ＋x64（この箱では qemu 越し）
+$ make test                             # 切り出した部品の pytest（fmtpayload など）
+$ make lint                             # shellcheck・Python 構文・README の内部リンク
+$ make lv LV=12                         # aarch64 の単段階
+$ make x64lv S=exploit_pie.py           # x64 の単段階
+$ /usr/bin/python3 exploit_aarch64.py --list     # 段階と題材・緩和策の一覧
+$ /usr/bin/python3 entropy.py --arch x64 --n 50  # ベースの下位16ビットが何通りか
 ```
 
 
@@ -1486,7 +1504,7 @@ AArch64 版（5 章）:
 - `hello_aarch64_fork.c` … Lv13。fork サーバ（長さ 2 バイト + 本体のバイナリ入力）。
 - `hello_aarch64_big.c` … Lv14。`read(0, buf, 8192)` で SROP のフレームを入れる。
 - `gadgets_aarch64.S` … `gadget_exec_cmd` / `gadget_jmp_sp` / `gadget_set_x0` (＋`_aligned`) / `gadget_set_x1,x2,x8` / `gadget_syscall` / `gadget_sigreturn`。
-- `exploit_aarch64.py` … `--level 1..14`。各段階の前に `checksec` で緩和策を確認する。
+- `exploit_aarch64.py` … `--level 1..21`（`--list` で一覧、`--all` で全部）。各段階の前に `checksec` で緩和策を確認する。`process()` は `aarch64qemu.py` 経由なので、x86_64 ホストでは qemu 越しに走る。
 - `sigframe_dump.c` … カーネルが積む `rt_sigframe` を保存する道具（Lv14 の調査用）。
 - `verify.sh` … `make verify` の実体。clean build から全段階を検証する。
 - `x64qemu.py` … x86_64 の題材を qemu-user 越しに起動するヘルパー（`setarch -R`、ゲスト libc のベース取得）。
@@ -1502,7 +1520,13 @@ AArch64 版（5 章）:
 - `sigframe_dump_x64.c` … x86_64 の `rt_sigframe` を保存する道具（レイアウトの実測用）。
 - `verify_x64.sh` … x64 の段階を qemu 越しに回す検証（`make x64` のあとに実行）。
 
-ビルドは `Makefile` 参照（`make variants` で x86_64 用、`make aarch64` で ARM 用を一括ビルド）。
+- `fmtpayload.py` … `%hn` ラダーの組み立て（`halves_of` / `ladder` / `build_payload` / `written_values`）。x64 Lv15 と aarch64 Lv12・Lv15 が使う。テストは `tests/test_fmtpayload.py`（`make test`）。
+- `aarch64qemu.py` … aarch64 の題材を起動するヘルパー。aarch64 ホストでは素で、それ以外では `qemu-aarch64 -L …` 越しに起動する（`HELLO_QEMU=1` で強制）。
+- `entropy.py` … ASLR と canary のエントロピー測定（`--arch aarch64|x64`）。ベースの下位16ビットが何通りかを出す。`entropy_aarch64.py` は互換の入口。
+- `cet_probe.c` … CET（SHSTK/IBT）が CPU・カーネル・実行ファイルのどこまで有効かを測る道具（段階にする前の前提確認）。
+- `tools/check_readme.py` … この README の内部リンク切れを見る自己点検（`make lint`）。
+
+ビルドは `Makefile` 参照（`make variants` で x86_64 用、`make aarch64` で ARM 用を一括ビルド）。`make clean` は両アーキの生成物と `x64/` を消す。
 
 ---
 
