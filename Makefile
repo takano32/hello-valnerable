@@ -28,6 +28,9 @@ SAFE = hello_safe
 # Lv1 の qemu 用: NX を有効にしたまま、攻撃側が mprotect で実行時に外す段階。
 # -z execstack を付けないので、スタックのシェルコードはそのままでは動かない。
 MPROTECT = hello_mprotect
+# x64 の SROP 段階: 2048 バイト読むのでフレーム込みのチェーンが入る
+SROP = hello_srop
+SROP_CFLAGS = -fno-stack-protector -no-pie -O0 -g
 MPROTECT_CFLAGS = -fno-stack-protector -no-pie -O0 -g
 
 # バックドア関数(ret2win)。固定アドレスにしたいので no-canary / no-pie
@@ -69,15 +72,15 @@ AARCH64_WIN = hello_aarch64_win
 AARCH64_GLOBAL = hello_aarch64_global
 
 # 検証で使う全バイナリをまとめてビルド
-VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(MPROTECT) $(FMT) $(READ) $(SAFE) $(WIN) $(GLOBAL)
+VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(MPROTECT) $(SROP) $(FMT) $(READ) $(SAFE) $(WIN) $(GLOBAL)
 
 all: $(TARGET)
 variants: $(VARIANTS)
 
 # x86_64 版を `x64/` にクロスビルドする（ホストの aarch64 版を壊さないように別ディレクトリ）。
 # aarch64 ホストでは qemu-x86_64 -L /usr/x86_64-linux-gnu で実行する。verify_x64.sh 参照。
-X64BINS = hello hello_vuln hello_vuln_aslr hello_vuln_nx hello_mprotect hello_fmt \
-          hello_read hello_safe hello_win hello_global
+X64BINS = hello hello_vuln hello_vuln_aslr hello_vuln_nx hello_mprotect hello_srop \
+          hello_fmt hello_read hello_safe hello_win hello_global
 
 x64:
 	rm -rf .x64build && mkdir -p .x64build x64
@@ -98,6 +101,9 @@ $(VULN): hello.c
 
 $(VULN_ASLR): hello.c gadgets.S
 	$(CC) $(VULN_CFLAGS) -o $@ hello.c gadgets.S
+
+$(SROP): hello_srop.c gadgets.S
+	$(CC) $(SROP_CFLAGS) -o $@ hello_srop.c gadgets.S
 
 $(MPROTECT): hello_mprotect.c gadgets.S
 	$(CC) $(MPROTECT_CFLAGS) -o $@ hello_mprotect.c gadgets.S

@@ -1263,6 +1263,8 @@ AArch64 版（5 章）:
 - **1 クラッシュ 1.14 秒**。この箱の `core_pattern` は apport へのパイプで、落ちるたびに外部プロセスが起動する。900 回総当たりすると 16 分かかるので、サーバ側で `prctl(PR_SET_DUMPABLE, 0)` を入れた（0.002 秒になった）
 - **SP を 8 だけ進めると `SIGBUS`**。`ldr x30, [sp], #8` のガジェットを挟んだら次の `ldp` で `BUS_ADRALN`。aarch64 は SP ベースのアクセスに 16 バイト境界を要求するので、ガジェットは 16 バイト単位で SP を動かす
 - **aarch64 の relocation index はバイト数**。`reloc_arg = 3*(&GOT[n]-&GOT[2])-24` を「エントリ番号」と思い込んで 24 で割った値を渡したら、`_dl_fixup` の `Assertion 'JUMP_SLOT' failed` で止まった。`&GOT[3]` を渡すと 0 になるのが確認の決め手
+- **qemu-user は自分で組んだ `rt_sigframe` での `rt_sigreturn` で落ちる**。SROP を qemu 越しに検証しようとすると `accel/tcg/cpu-exec.c:515: assertion failed: (cpu == current_cpu)` で qemu 本体が abort する（10.2.1）。実フレーム（ハンドラからの通常 return）は通るので、qemu の合成フレーム復帰だけのバグ。qemu 越しの検証範囲を決めるときの実例になった
+- **`libc.search()` はリベース済みの絶対アドレスを返す**。`libc.address` を設定したあとに `libc.address + next(libc.search(...))` とすると二重に足して 47 ビットを超え、`0x1ffff...` のような不正なアドレスになる。SROP の検証でこれを踏んで、まず「フレームが悪い」と誤診した
 - **`_dl_fixup` の `DT_VERSYM` 参照がセグメントの隙間を踏む**。偽シンボルの index が大きいと `vernum + 2*index` が未マップ（`0x402ee4`）を指して `SEGV_MAPERR`。`mmap(MAP_FIXED)` でそのページを埋めると版なしで解決される
 - **`recvline` はバイナリのリークに使えない**。漏れたアドレスに 0x0a が入ると行が切れ、残りがバッファに溜まって以降のパースが全部ずれる。stdout を無バッファにして PIPE で受け、届きが止まるまで読んで末尾の改行だけ落とす形に変えた
 - **戻り先を `main+0xC` と決め打ちしていた**。`setvbuf` を1行足しただけで main の形が変わって `bl vuln` の位置がずれ、全部の PIE 計算が壊れた。ページ番号はバイナリの main、ページ内オフセットはリークの下位12ビットから取る（`pie_from_ret`）と決め打ちが消える
@@ -1380,7 +1382,7 @@ $ qemu-arm -L /usr/arm-linux-gnueabihf ./hello_armhf
 
 - **スタックの実行可否。** qemu は `PT_GNU_STACK` の exec ビットを見ず、ゲストの `[stack]` を `rw-p` でマップする。`-z execstack` の Lv1 は実演できない（実行すると SIGSEGV）。代わりに `mprotect` で外す Lv1b を置いた
 - **ASLR のエントロピー。** qemu の配置規則であってカーネルの ASLR ではない。有効時は上位ビットだけ動き、下位 16 ビットは 3 例とも同じだった。ここから「総当たりの難しさ」を論じてはいけない
-- **シグナルフレーム（SROP など）。** qemu がゲスト用のフレームを合成するので、カーネルが積む `rt_sigframe` と同一とは限らない。**未検証。** x64 側で SROP をやるなら、まず実フレームをダンプして確かめること（aarch64 側は `sigframe_dump.c` で `&uc_mcontext - uc = 176` を確定させた）
+- **SROP は qemu 越しでは検証できない（実測）。** `sigframe_dump_x64.c` で実フレームをダンプすると、レイアウト自体はカーネルと同じだった（`pretcode` の直後が `ucontext`、`mcontext` は uc+40、`RIP` はフレーム+176、`RSP` は +168、`fpstate` ポインタは +232）。ところが**自分で組んだフレームで `rt_sigreturn` を呼ぶと qemu 本体が落ちる**（`accel/tcg/cpu-exec.c:515: assertion failed: (cpu == current_cpu)`、qemu 10.2.1）。ハンドラから普通に return する（= カーネルが積んだ実フレームでの復帰）のは通るので、**合成フレームの復帰だけが qemu のバグを踏む**。SROP の教材はネイティブ（aarch64 の Lv14）でしか作れない
 - **core ダンプ。** qemu は `qemu_*.core` を吐く（誤ってコミットしたので `.gitignore` に `*.core` を足した）。ネイティブの core 解析手順とは別物として扱う
 - **性能・タイミング依存の攻撃。** qemu は遅いので、競合に依存する手法は挙動が変わりうる。**未検証**
 
