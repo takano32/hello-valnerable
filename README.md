@@ -1421,16 +1421,19 @@ ALL PASS
 
 狙いは「**全段階が、少なくとも1回はそのアーキのホストでネイティブに走る**」こと。qemu 越しの検証はスタックの実行可否・ゲスト PIE の固定など制約が多いので、qemu だけで回すと一番怪しい経路だけを見ることになる。
 
-- `ubuntu-26.04`（x86_64 ネイティブ）… x64 の段階をネイティブで、aarch64 はビルド確認まで
-- `ubuntu-26.04-arm`（aarch64 ネイティブ）… aarch64 の段階をネイティブで、x64 は qemu 越し（この箱と同じ経路）
-- push / PR は `QUICK=1`（各段階1回）、夜間（UTC 18:00）は確率系を10回ずつ
-- 失敗したら `/tmp` のログを artifact で上げる
+各ジョブの段階は「依存を入れる → 静的な自己点検（`make lint`）→ 単体テスト（`make test`）→ `make verify-native` → 交差（qemu）→ 失敗時に `/tmp/*.log` を artifact」。
 
-**実測（2026-10-20 の初回〜2回目）**: `ubuntu-26.04`（x64 ネイティブ）は
-`PASS=15 FAIL=0 SKIP=0`、`ubuntu-26.04-arm`（aarch64 ネイティブ）は aarch64 が
-ALL PASS で x64 の qemu 越しが `PASS=14 FAIL=0 SKIP=1`。ネイティブでは **Lv1
+- `ubuntu-26.04`（x86_64 ネイティブ）… x64 の段階をネイティブで＋aarch64 を qemu 越しに（`SKIP_LEVELS="14"`）
+- `ubuntu-26.04-arm`（aarch64 ネイティブ）… aarch64 の段階をネイティブで＋x64 を qemu 越しに（この箱と同じ経路）
+- push / PR は `QUICK=1`（各段階1回）、夜間（UTC 18:00）は確率系を10回ずつ
+- 交差のステップは `--assert-skips` 付きで、SKIP した段階が本当に通らないことも毎回確かめる
+
+**実測（2026-10-20 時点の最新回）**: `ubuntu-26.04`（x64 ネイティブ）は
+`PASS=16 FAIL=0 SKIP=0`、`ubuntu-26.04-arm`（aarch64 ネイティブ）は aarch64 が
+ALL PASS で x64 の qemu 越しが `PASS=15 FAIL=0 SKIP=1`。ネイティブでは **Lv1
 （`-z execstack`）も通る**（SKIP が消える）ので、qemu の SKIP は段階の欠陥ではなく
-*qemu の制約*だと、この2ジョブの数字で言い切れる。
+*qemu の制約*だと、この2ジョブの数字で言い切れる。逆向き（x86_64 ホストで aarch64 を
+qemu 越し）は 20/21 で、SKIP は Lv14（SROP）の1つだけ。
 
 **期待値には環境依存の定数が残っている**（libc の戻り先オフセット、フレームのオフセット、`-fcf-protection` の有無で変わる PLT0）。イメージが違えば落ちうるので、落ちた段階は「定数を実行時に導出する」か「イメージごとの期待値表に分ける」で直す。実際、x64 の libc 戻り先オフセットは定数（cross の libc 用の `0x2a601`）をやめて、実行時に1回だけ較正する形（`x64qemu.libc_ret_offset()`）に変えた。
 
@@ -1622,21 +1625,23 @@ PWNED_MPROTECT_X64
 
 ### D.2 x64 ホストで aarch64 を動かす（逆向き）
 
-同じ形で、x86_64 のマシンから AArch64 を動かせる。**こちらはこの箱では実行して確かめていない**（aarch64 ホストから aarch64 を qemu で走らせても意味がないため）。パッケージ名とバージョンは resolute（26.04LTS）に存在することを確認済み。
+逆向きも同じ形で通る。CI の `ubuntu-26.04`（x86_64）ジョブが毎回この経路を回していて、実測は **20 段階 PASS + SKIP 1**（SKIP は Lv14 の SROP。理由は 付録D.5）。
 
 ```console
-$ sudo apt install -y qemu-user qemu-user-binfmt \
-      gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu gdb-multiarch
+$ sudo apt install -y qemu-user gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
+      binutils-aarch64-linux-gnu
 
-$ aarch64-linux-gnu-gcc -O0 -o hello_aarch64 hello_aarch64.c gadgets_aarch64.S
-$ file hello_aarch64                              # ELF 64-bit LSB pie executable, ARM aarch64
+$ AARCH64_CC=aarch64-linux-gnu-gcc make aarch64      # README のビルドはこの変数を使う
+$ file hello_aarch64                                 # ELF 64-bit LSB pie executable, ARM aarch64
 $ qemu-aarch64 -L /usr/aarch64-linux-gnu ./hello_aarch64
 ```
 
+- 段階ごとの検証はスクリプト側が qemu を前置する（[`aarch64qemu.py`](./aarch64qemu.py)）。`make verify-native` はホストのアーキを判定するので、x86_64 ホストではこれがそのまま逆向きの検証になる
+- `SKIP_LEVELS="14" SKIP_REASON="…" ./verify.sh --assert-skips` のように、飛ばす段階と根拠を明示する（根拠は毎回走らせて確かめる）
+- **aarch64 ホストでも qemu 経路を試せる**（`HELLO_QEMU=1 ./verify.sh --quick`）。ホストが aarch64 のままだと素で走ってしまうので、ラッパの挙動を確かめるのに使う
+- ret2libc のオフセットに使う libc は `aarch64qemu.LIBC_PATH` が候補（`/lib/aarch64-linux-gnu` → `/usr/lib/…` → cross の sysroot）から選ぶ
 - `gcc-aarch64-linux-gnu` は resolute に `4:15.2.0-5ubuntu1`、`libc6-dev-arm64-cross` も同リリースに存在する（[packages.ubuntu.com/resolute/gcc-aarch64-linux-gnu](https://packages.ubuntu.com/resolute/gcc-aarch64-linux-gnu)）
-- 動的リンクは同じ理由で `-L /usr/aarch64-linux-gnu` が要る（x64 ホストに `/lib/ld-linux-aarch64.so.1` は無い）。binfmt に `qemu-aarch64` は登録されるが、`-L` を渡せないぶん動的リンクは落ちやすいので、明示的に `qemu-aarch64` を呼ぶほうが確実
-- ret2libc のオフセットは `/usr/aarch64-linux-gnu/lib/libc.so.6` を読む
-- この箱の apt ソースは `Architectures: arm64` だけなので、amd64 側の候補版はここでは `apt-cache` で確認できなかった（上記は packages.ubuntu.com での確認）
+- 動的リンクは `-L /usr/aarch64-linux-gnu` が要る（x64 ホストに `/lib/ld-linux-aarch64.so.1` は無い）。binfmt に `qemu-aarch64` は登録されるが `-L` を渡せないので、明示的に呼ぶほうが確実
 
 ### D.3 32bit ARM（armhf）
 
@@ -1670,7 +1675,7 @@ $ qemu-arm -L /usr/arm-linux-gnueabihf ./hello_armhf
 
 - **スタックの実行可否。** qemu は `PT_GNU_STACK` の exec ビットを見ず、ゲストの `[stack]` を `rw-p` でマップする。`-z execstack` の Lv1 は実演できない（実行すると SIGSEGV）。代わりに `mprotect` で外す Lv1b を置いた
 - **ASLR のエントロピー。** qemu の配置規則であってカーネルの ASLR ではない。有効時は上位ビットだけ動き、下位 16 ビットは 3 例とも同じだった。ここから「総当たりの難しさ」を論じてはいけない
-- **逆向き（aarch64 を x86_64 ホストで）は 19/21（SKIP 2）。** CI の実測（run 39451847475、ubuntu-26.04）では 19 段階が PASS、確率系は各 10/10。 `qemu-aarch64` 越しに aarch64 の段階を回すと、Lv2（PIE の対照）と Lv14（SROP）が落ちる。Lv2 はゲストの PIE ベースが固定なので「PIE なら届かない」という対照が成立しないため。Lv14 は qemu 側の `rt_sigreturn` がホストカーネルと違う扱いをするらしく 3/3 失敗（機構は未特定）。どちらも `SKIP_LEVELS` で理由つきの SKIP にしてある（理由なしの SKIP を作らない仕掛け）。
+- **逆向き（aarch64 を x86_64 ホストで）は 20/21（SKIP 1）。** CI の実測（ubuntu-26.04）では 20 段階が PASS、確率系は各 10/10。落ちるのは Lv14（SROP）だけで、qemu 側の `rt_sigreturn` がホストカーネルと違う扱いをするらしく 3/3 失敗（機構は未特定）。`SKIP_LEVELS="14"` で理由つきの SKIP にしてある。Lv2（PIE の対照）は一時期 SKIP にしていたが、原因はゲスト PIE の固定ではなく **qemu が遅くて pwntools のタイムアウト殺し（`-9`）になること**だった。`recvall(timeout=10)` と「`-9` は判定しない・最大3回」に直したら 3/3 通ったので SKIP を外した — SKIP の根拠は `--assert-skips` で毎回取り直している。
 - **ゲストの PIE のベースは固定。** `qemu-x86_64` は PIE のゲストを `0x555555556000` に置き、ASLR を有効にしても動かない（実測 5/5 で同一、`/proc/<pid>/maps` とも一致）。ホストの libc・ld.so・スタックは動くので、**ゲストの実行ファイルだけが固定**という状態になる。影響は2つ。(1) Lv15 はリークを書いてあるが値が毎回同じになる（スクリプトは固定値を使わずリークから引く形にしてある）。(2) Lv18（戻り先の下位 2 バイトを書き換える段階）は、qemu ではベースが固定なので **候補 1 つで当たる**。ネイティブではベースが動くので 16 通り必要で、そこでは fork サーバが効く（実測: ネイティブ 20 回で 11 通りのベース）
 - **SROP は qemu 越しでも通る（実測、ただし条件つき）。** `sigframe_dump_x64.c` で実フレームをダンプすると、レイアウトはカーネルと同じだった（`pretcode` の直後が `ucontext`、`mcontext` は uc+40、`RIP` はフレーム+176、`RSP` は +168、`fpstate` ポインタは +232）。自作フレームで `exit(42)` まで通した（[D.6](#d6-x64-の-srop-段階qemu-越しに通した)）。条件は2つで、**フレームの `cs`/`ss` に `0x33`/`0x2b` を入れる**ことと、**フレームを `rsp-8` の位置に置く**こと。どちらも外すと qemu 本体が `assertion failed: (cpu == current_cpu)` で落ちる（qemu 10.2.1 のバグ。`linux-user/i386/signal.c` の `restore_sigcontext` がセグメントセレクタを検証せず `#GP` → `longjmp` するため。手元では「不正セレクタは badframe = SIGSEGV」に直すパッチを当てて確認した）
 - **core ダンプ。** qemu は `qemu_*.core` を吐く（誤ってコミットしたので `.gitignore` に `*.core` を足した）。ネイティブの core 解析手順とは別物として扱う
