@@ -49,6 +49,7 @@
 - [付録A. ビルドと実行コマンド一覧](#付録a-ビルドと実行コマンド一覧)
 - [付録B. ファイル一覧](#付録b-ファイル一覧)
 - [付録C. 失敗集（踏んだ罠と、その正体）](#付録c-失敗集踏んだ罠とその正体)
+- [付録D. 実行環境をまたぐ（クロスビルド＋qemu）](#付録d-実行環境をまたぐクロスビルドqemu)
 - [参考リンク](#参考リンク)
 
 ## 0. 前提知識：スタックオーバーフローと用語
@@ -1048,40 +1049,6 @@ $ make clean           # 生成物を削除
 ```
 
 
-### 別アーキで動かす（クロスビルド＋qemu）
-
-この箱は aarch64 なので、素の `make` は aarch64 バイナリを作る。x86_64 や 32bit ARM を触るときは CC を差し替える。実測した手順をそのまま置いておく（Ubuntu 26.04 / qemu-user 10.2.1 / gcc 15.2）。
-
-必要なパッケージ:
-
-```console
-$ sudo apt install -y qemu-user qemu-user-binfmt \
-      gcc-x86-64-linux-gnu libc6-dev-amd64-cross binutils-x86-64-linux-gnu gdb-multiarch \
-      gcc-arm-linux-gnueabihf libc6-dev-armhf-cross binutils-arm-linux-gnueabihf
-```
-
-x86_64 を作って動かす:
-
-```console
-$ make CC=x86_64-linux-gnu-gcc variants          # hello などが x86-64 になる
-$ file hello                                     # ELF 64-bit LSB pie executable, x86-64
-$ qemu-x86_64 -L /usr/x86_64-linux-gnu ./hello   # ← -L が要る
-$ x86_64-linux-gnu-gcc -static -o hello_x64 hello.c && ./hello_x64   # static ならそのまま動く（binfmt）
-```
-
-**`-L` を忘れると動かない。** ホストに `/lib64/ld-linux-x86-64.so.2` が無いので、`qemu-x86_64 ./hello` は `Could not open '/lib64/ld-linux-x86-64.so.2'` で落ちる。cross の libc は `/usr/x86_64-linux-gnu/` にあるので、そこを教える。ret2libc のオフセットが要るときは `/usr/x86_64-linux-gnu/lib/libc.so.6` を ELF で読む。
-
-32bit ARM（armhf）:
-
-```console
-$ arm-linux-gnueabihf-gcc -o hello_armhf hello.c
-$ qemu-arm -L /usr/arm-linux-gnueabihf ./hello_armhf
-```
-
-こちらは**ネイティブでは動かない**。この CPU は AArch32 を持っていないので `./hello_armhf` は `No such file or directory` になる。さらに binfmt に登録されているのは `qemu-x86_64` と `qemu-armeb`（big-endian）だけで、`qemu-arm` は入っていない。だから `qemu-arm` を明示して呼ぶ。
-
-qemu 越しのデバッグは `gdb-multiarch` を使う。`qemu-x86_64 -g 1234 ./hello` で待たせて、別端末から `gdb-multiarch -ex 'target remote :1234' ./hello` で繋ぐ。pwntools から叩くときは `process(["qemu-x86_64", "-L", "/usr/x86_64-linux-gnu", "./hello"])` の形にする。
-
 ## 付録B. ファイル一覧
 
 ソース（`hello.c` は無改変、各変種は 1 点だけ違う）:
@@ -1133,6 +1100,55 @@ AArch64 版（5 章）:
 - **`mov x0, #1` / `mov x8, #93` が `scanf` に食われる**。前者は `0xd2800020` で LSB が `0x20`、後者は `0xd2800ba8` で `0x0b`。`eor` + `add`、`add x8, x8, #29` で回避した
 - **PAC / BTI はこの箱では扱えない**。`-mbranch-protection=pac-ret` は通り `paciasp` も入るが、CPU が未対応（`HWCAP 0x119fff`、PACA ビットなし、`HWCAP2 0x0`）なので命令は NOP になる。「署名が効いて落ちる」様子は見せられない
 - **Lv6 を一度「再現しない」と誤判定した**。送信長を1条件だけ見て結論していた。257 バイトで LSB を潰す条件を試すと 7 バイト漏れる
+
+## 付録D. 実行環境をまたぐ（クロスビルド＋qemu）
+
+この教材は同じソースを x86_64 と AArch64 の両方で動かすので、手元のアーキと違うバイナリを作って走らせる場面が出る。実測した手順を、向きごとに分けて置いておく。
+
+### D.1 この箱（aarch64）で x86_64 を動かす
+
+```console
+$ sudo apt install -y qemu-user qemu-user-binfmt \
+      gcc-x86-64-linux-gnu libc6-dev-amd64-cross binutils-x86-64-linux-gnu gdb-multiarch
+
+$ make CC=x86_64-linux-gnu-gcc variants          # hello などが x86-64 になる
+$ file hello                                     # ELF 64-bit LSB pie executable, x86-64
+$ qemu-x86_64 -L /usr/x86_64-linux-gnu ./hello   # ← -L が要る
+$ x86_64-linux-gnu-gcc -static -o hello_x64 hello.c && ./hello_x64   # static なら binfmt で直接動く
+```
+
+**`-L` を忘れると動かない。** ホストに `/lib64/ld-linux-x86-64.so.2` が無いので、`qemu-x86_64 ./hello` は `Could not open '/lib64/ld-linux-x86-64.so.2'` で落ちる。cross の libc は `/usr/x86_64-linux-gnu/` にあるので、そこを教える。ret2libc のオフセットが要るときは `/usr/x86_64-linux-gnu/lib/libc.so.6` を ELF で読む。
+
+### D.2 x64 ホストで aarch64 を動かす（逆向き）
+
+同じ形で、x86_64 のマシンから AArch64 を動かせる。**こちらはこの箱では実行して確かめていない**（aarch64 ホストから aarch64 を qemu で走らせても意味がないため）。パッケージ名とバージョンは resolute（26.04LTS）に存在することを確認済み。
+
+```console
+$ sudo apt install -y qemu-user qemu-user-binfmt \
+      gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu gdb-multiarch
+
+$ aarch64-linux-gnu-gcc -O0 -o hello_aarch64 hello_aarch64.c gadgets_aarch64.S
+$ file hello_aarch64                              # ELF 64-bit LSB pie executable, ARM aarch64
+$ qemu-aarch64 -L /usr/aarch64-linux-gnu ./hello_aarch64
+```
+
+- `gcc-aarch64-linux-gnu` は resolute に `4:15.2.0-5ubuntu1`、`libc6-dev-arm64-cross` も同リリースに存在する（[packages.ubuntu.com/resolute/gcc-aarch64-linux-gnu](https://packages.ubuntu.com/resolute/gcc-aarch64-linux-gnu)）
+- 動的リンクは同じ理由で `-L /usr/aarch64-linux-gnu` が要る（x64 ホストに `/lib/ld-linux-aarch64.so.1` は無い）。binfmt に `qemu-aarch64` は登録されるが、`-L` を渡せないぶん動的リンクは落ちやすいので、明示的に `qemu-aarch64` を呼ぶほうが確実
+- ret2libc のオフセットは `/usr/aarch64-linux-gnu/lib/libc.so.6` を読む
+- この箱の apt ソースは `Architectures: arm64` だけなので、amd64 側の候補版はここでは `apt-cache` で確認できなかった（上記は packages.ubuntu.com での確認）
+
+### D.3 32bit ARM（armhf）
+
+```console
+$ arm-linux-gnueabihf-gcc -o hello_armhf hello.c
+$ qemu-arm -L /usr/arm-linux-gnueabihf ./hello_armhf
+```
+
+この箱では**ネイティブで動かない**。CPU が AArch32 を持っていないので `./hello_armhf` は `No such file or directory` になる。さらに binfmt に登録されているのは `qemu-x86_64` と `qemu-armeb`（big-endian）だけで、`qemu-arm` は入っていない。だから `qemu-arm` を明示して呼ぶ。
+
+### D.4 qemu 越しのデバッグ
+
+`gdb-multiarch` を使う。`qemu-x86_64 -g 1234 ./hello` で待たせて、別端末から `gdb-multiarch -ex 'target remote :1234' ./hello` で繋ぐ。pwntools から叩くときは `process(["qemu-x86_64", "-L", "/usr/x86_64-linux-gnu", "./hello"])` の形にする。
 
 ## 参考リンク
 
