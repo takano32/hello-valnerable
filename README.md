@@ -44,6 +44,8 @@
 - [5. まとめ：危険度は文脈しだい](#5-まとめ危険度は文脈しだい)
 - [付録A. ビルドと実行コマンド一覧](#付録a-ビルドと実行コマンド一覧)
 - [付録B. ファイル一覧](#付録b-ファイル一覧)
+- [付録C. AArch64（ARM64）版](#付録c-aarch64arm64版)
+- [付録D. 失敗集（踏んだ罠と、その正体）](#付録d-失敗集踏んだ罠とその正体)
 - [参考リンク](#参考リンク)
 
 ---
@@ -764,7 +766,19 @@ $ make clean           # 生成物を削除
 - `exploit_read.py` … L6。`read` の非 NUL 終端リーク（カナリア+libc）→ ret2libc。
 - `exploit_win.py` … バックドア `win()` への ret2win（16B 整列の `ret` 付き）。
 
-ビルドは `Makefile` 参照（`make variants` で検証用バイナリを一括ビルド）。
+AArch64 版（付録C）:
+
+- `hello_aarch64.c` … Lv1〜Lv4 の題材（`main` → `vuln` の2段）。
+- `hello_aarch64_fmt.c` / `hello_aarch64_read.c` … Lv5 / Lv6。
+- `hello_aarch64_safe.c` / `hello_aarch64_win.c` / `hello_aarch64_global.c` … 番外（Lv8 / Lv7 / Lv9）。
+- `hello_aarch64_fork.c` … Lv13。fork サーバ（長さ 2 バイト + 本体のバイナリ入力）。
+- `hello_aarch64_big.c` … Lv14。`read(0, buf, 8192)` で SROP のフレームを入れる。
+- `gadgets_aarch64.S` … `gadget_exec_cmd` / `gadget_jmp_sp` / `gadget_set_x0` (＋`_aligned`) / `gadget_set_x1,x2,x8` / `gadget_syscall` / `gadget_sigreturn`。
+- `exploit_aarch64.py` … `--level 1..14`。各段階の前に `checksec` で緩和策を確認する。
+- `sigframe_dump.c` … カーネルが積む `rt_sigframe` を保存する道具（Lv14 の調査用）。
+- `verify.sh` … `make verify` の実体。clean build から全段階を検証する。
+
+ビルドは `Makefile` 参照（`make variants` で x86_64 用、`make aarch64` で ARM 用を一括ビルド）。
 
 ---
 
@@ -1044,21 +1058,6 @@ Lv1〜Lv6 と番外は x86_64 版と同じ並び。Lv10 は x86_64 版の Lv3 �
 
 `global` の差は面白いところで、aarch64 では `buf` の後ろの `.bss` に壊すと困るものが無いためか、300 バイト書いても exit 0 で終わる。x86_64 版の「カナリア対象外 → SIGSEGV」はそのままは成立しない。
 
-**18. 失敗集（踏んだ罠と、その正体）**
-
-通らなかった話も残しておく。同じ穴に落ちる人が減るはず。
-
-- **SROP で 8 バイトずらした**。`ucontext` を 168 バイトと覚えていて sigcontext を 296 に置いた。実際は `&uc_mcontext - uc = 176` で、フレーム先頭から 304。ずれても pc の位置だけは合ってしまい、「`si_addr` が設定した pc と一致するのに `SEGV_ACCERR`」という妙な壊れ方をする。フレームをダンプするまで気づけなかった
-- **SROP で `fpsimd_context` を落とした**。`__reserved` をゼロで埋めれば通ると考えたが、+592 に magic `0x46508001` のレコードが無いとカーネルは不正なフレームとして落とす
-- **Lv10 の判定が嘘だった**。`system` に渡すコマンド文字列を vuln 側が echo するので、`"PWNED_LIBC_AARCH64" in out` は system が走っていなくても真になる。`uid=` を見るように直した。一度「Lv10 通った」と報告したが、あれは根拠が甘かった
-- **Lv5 を別プロセスで撃って 0/10**。リークと本番を分けると、カナリアも PIE も別の値になる。同一プロセスで撃ち直す必要がある
-- **fork 版が `strcpy` では総当たりできない**。`strcpy` は終端 NUL を書くので、カナリアの `0x00` を狙って書けない。「長さ 2 バイト + 本体」のバイナリ入力に変えて解決した
-- **1 クラッシュ 1.14 秒**。この箱の `core_pattern` は apport へのパイプで、落ちるたびに外部プロセスが起動する。900 回総当たりすると 16 分かかるので、サーバ側で `prctl(PR_SET_DUMPABLE, 0)` を入れた（0.002 秒になった）
-- **`br sp` は書けない**。`br` は汎用レジスタしか取れず SP を渡せない。`mov x16, sp ; br x16` の2命令にした
-- **`mov x0, #1` / `mov x8, #93` が `scanf` に食われる**。前者は `0xd2800020` で LSB が `0x20`、後者は `0xd2800ba8` で `0x0b`。`eor` + `add`、`add x8, x8, #29` で回避した
-- **PAC / BTI はこの箱では扱えない**。`-mbranch-protection=pac-ret` は通り `paciasp` も入るが、CPU が未対応（`HWCAP 0x119fff`、PACA ビットなし、`HWCAP2 0x0`）なので命令は NOP になる。「署名が効いて落ちる」様子は見せられない
-- **Lv6 を一度「再現しない」と誤判定した**。送信長を1条件だけ見て結論していた。257 バイトで LSB を潰す条件を試すと 7 バイト漏れる
-
 ## 検証（`make verify`）
 
 aarch64 の全段階は `make verify` で一括検証できる。clean build してから 13 段階を順に実行し、期待どおりでなければ exit 1 を返す。
@@ -1083,6 +1082,21 @@ ALL PASS
 - Lv5 / Lv6 は確率要素があるので 10 回連続で回して成功率も出す
 
 `checksec` が無い環境では緩和策の確認だけスキップして続行する。
+
+## 付録D. 失敗集（踏んだ罠と、その正体）
+
+通らなかった話も残しておく。同じ穴に落ちる人が減るはず。
+
+- **SROP で 8 バイトずらした**。`ucontext` を 168 バイトと覚えていて sigcontext を 296 に置いた。実際は `&uc_mcontext - uc = 176` で、フレーム先頭から 304。ずれても pc の位置だけは合ってしまい、「`si_addr` が設定した pc と一致するのに `SEGV_ACCERR`」という妙な壊れ方をする。フレームをダンプするまで気づけなかった
+- **SROP で `fpsimd_context` を落とした**。`__reserved` をゼロで埋めれば通ると考えたが、+592 に magic `0x46508001` のレコードが無いとカーネルは不正なフレームとして落とす
+- **Lv10 の判定が嘘だった**。`system` に渡すコマンド文字列を vuln 側が echo するので、`"PWNED_LIBC_AARCH64" in out` は system が走っていなくても真になる。`uid=` を見るように直した。一度「Lv10 通った」と報告したが、あれは根拠が甘かった
+- **Lv5 を別プロセスで撃って 0/10**。リークと本番を分けると、カナリアも PIE も別の値になる。同一プロセスで撃ち直す必要がある
+- **fork 版が `strcpy` では総当たりできない**。`strcpy` は終端 NUL を書くので、カナリアの `0x00` を狙って書けない。「長さ 2 バイト + 本体」のバイナリ入力に変えて解決した
+- **1 クラッシュ 1.14 秒**。この箱の `core_pattern` は apport へのパイプで、落ちるたびに外部プロセスが起動する。900 回総当たりすると 16 分かかるので、サーバ側で `prctl(PR_SET_DUMPABLE, 0)` を入れた（0.002 秒になった）
+- **`br sp` は書けない**。`br` は汎用レジスタしか取れず SP を渡せない。`mov x16, sp ; br x16` の2命令にした
+- **`mov x0, #1` / `mov x8, #93` が `scanf` に食われる**。前者は `0xd2800020` で LSB が `0x20`、後者は `0xd2800ba8` で `0x0b`。`eor` + `add`、`add x8, x8, #29` で回避した
+- **PAC / BTI はこの箱では扱えない**。`-mbranch-protection=pac-ret` は通り `paciasp` も入るが、CPU が未対応（`HWCAP 0x119fff`、PACA ビットなし、`HWCAP2 0x0`）なので命令は NOP になる。「署名が効いて落ちる」様子は見せられない
+- **Lv6 を一度「再現しない」と誤判定した**。送信長を1条件だけ見て結論していた。257 バイトで LSB を潰す条件を試すと 7 バイト漏れる
 
 ## 参考リンク
 
