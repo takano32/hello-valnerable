@@ -850,7 +850,24 @@ PIE ベースはページ境界なので、オフセットの下位 2 バイト�
 
 `read()` は空白文字の制約が無いので、`scanf("%s")` 版のようにアドレスの引き直しは要らない。実測は1回目で決まり、`py=0xc21479f70000` から `PWNED_AARCH64` が出て exit 0。Lv6 も x86_64 版と同じく「リークして乗っ取る」段階として成立する。
 
-**9. 段階の対応表（aarch64）**
+**9. Lv3 の対照実験: NX が止めるのは「スタック上のコード」**
+
+Lv3 は「NX 有効でも .text のガジェットなら通る」だけでは、NX が何を止めるのかが見えない。そこで同じペイロードをスタック上のコードに向けて撃ち、`-z execstack` 版と `_nx` 版を並べる。
+
+`gadgets_aarch64.S` に `gadget_jmp_sp`（`mov x16, sp ; br x16`）を置いた。`main` の epilogue 直後の sp は `buf+272` なので、ペイロードの 272 バイト目からコードを置けばアドレスを一切知らなくても飛べる。
+
+```console
+$ /usr/bin/python3 exploit_aarch64.py --level 3
+[*] gadget_jmp_sp = 0x400784  shellcode = 47 バイト
+[*] execstack: exit=0 マーカー=あり
+[*] nx: exit=-11 マーカー=なし
+[*] Lv3 対照: execstack は実行できて、NX は SIGSEGV で止める
+RESULT: Lv3 PASS
+```
+
+シェルコードは `write(1, "PWNED_STACK_AARCH64", 19)` して `exit(0)` するだけの 47 バイト。ここにも aarch64 らしい制約が出ていて、`scanf("%s")` は空白文字で入力を切るので、命令のバイトに `0x09`-`0x0d` / `0x20` を含められない。`mov x0, #1` は `0xd2800020` で LSB が `0x20`、`mov x8, #93`（exit）は `0xd2800ba8` で `0x0b` を含むため、そのままでは書けない。そこで `eor x0, x0, x0` + `add x0, x0, #1` で 1 を作り、exit は write で使った `x8=64` に `add x8, x8, #29` して 93 にしている。
+
+**10. 段階の対応表（aarch64）**
 
 | x86_64 版 | aarch64 版 | 実測結果 |
 | --- | --- | --- |

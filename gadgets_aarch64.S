@@ -5,6 +5,9 @@
  *   gadget_exec_cmd: execve("/bin/sh", {"/bin/sh","-c",cmd,NULL}, NULL)
  *       libc のアドレスを知らなくても、固定アドレスだけでコマンドを実行できる。
  *
+ *   gadget_jmp_sp: mov x16, sp ; br x16
+ *       スタック上に置いたコードへ飛ぶ。NX の有無だけを切り分けるための対照実験に使う。
+ *
  *   binsh / cmd: 文字列。PIE 無効なのでアドレスは固定。
  *
  * 注意: scanf("%s") は空白文字（0x09-0x0d, 0x20）で入力を切る。
@@ -13,8 +16,15 @@
  */
 
 .text
+.global gadget_jmp_sp
+.type gadget_jmp_sp, %function
+gadget_jmp_sp:
+    add x16, sp, #0        /* mov x16, sp */
+    br  x16
+.size gadget_jmp_sp, . - gadget_jmp_sp
+
 /*
- * 0x684 バイトの詰め物。
+ * 0x67c バイトの詰め物。
  * scanf("%s") は空白文字で入力を切るので、飛び先アドレスの下位バイトに
  * 0x09-0x0d / 0x20 が入ると届かない。
  * ベースはページ境界なので、オフセットの下位 2 バイトがそのままアドレスに出る。
@@ -23,7 +33,7 @@
  * 非 PIE 版 0xe08 / PIE 版 0x1084 に置いている。
  * x86 で 0x0a を含むアドレスを避けるのと同じ理由（ARM は 0x0b も食らう）。
  */
-.space 0x684
+.space 0x67c
 
 .global gadget_exec_cmd
 .type gadget_exec_cmd, %function
