@@ -41,6 +41,8 @@ run "Lv7"  exploit_win.py     "SHELL_VIA_RET2WIN"
 run "Lv1b" exploit_mprotect.py "PWNED_MPROTECT_X64"
 # SROP: 自作の sigframe で全レジスタを復元する。成功は終了コード 42（exit(42) が走った証拠）
 run "SROP" exploit_srop.py    "SROP_EXIT_42"
+# Lv15: 部分 RELRO の printf@got を system に差し替える（aarch64 の Lv15 と対）
+run "Lv15" exploit_fmt_lazy.py "GOT_OVERWRITE_LV15"
 
 echo
 echo "PASS=$pass FAIL=$fail SKIP=$skip"

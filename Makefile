@@ -20,6 +20,9 @@ VULN_NX_CFLAGS = -fno-stack-protector -no-pie -O0 -g
 
 # 書式文字列バグ版。デフォルト防御フル(Canary/NX/PIE/Full RELRO)のままビルドする。
 FMT = hello_fmt
+# Lv15 相当: 部分 RELRO（GOT が書ける）。Ubuntu/Debian の gcc は既定で -z relro を
+# 渡すので、-z lazy を明示して初めて GOT が書き込み可能なまま残る。
+FMT_LAZY = hello_fmt_lazy
 
 # 入力 API 違い: read(2) は NUL 終端しない → 安全な echo でも leak が起きる(デフォルト防御フル)
 READ = hello_read
@@ -72,7 +75,7 @@ AARCH64_WIN = hello_aarch64_win
 AARCH64_GLOBAL = hello_aarch64_global
 
 # 検証で使う全バイナリをまとめてビルド
-VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(MPROTECT) $(SROP) $(FMT) $(READ) $(SAFE) $(WIN) $(GLOBAL)
+VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(MPROTECT) $(SROP) $(FMT) $(FMT_LAZY) $(READ) $(SAFE) $(WIN) $(GLOBAL)
 
 all: $(TARGET)
 variants: $(VARIANTS)
@@ -80,7 +83,7 @@ variants: $(VARIANTS)
 # x86_64 版を `x64/` にクロスビルドする（ホストの aarch64 版を壊さないように別ディレクトリ）。
 # aarch64 ホストでは qemu-x86_64 -L /usr/x86_64-linux-gnu で実行する。verify_x64.sh 参照。
 X64BINS = hello hello_vuln hello_vuln_aslr hello_vuln_nx hello_mprotect hello_srop \
-          hello_fmt hello_read hello_safe hello_win hello_global
+          hello_fmt hello_fmt_lazy hello_read hello_safe hello_win hello_global
 
 x64:
 	rm -rf .x64build && mkdir -p .x64build x64
@@ -113,6 +116,9 @@ $(VULN_NX): hello.c gadgets.S
 
 $(FMT): hello_fmt.c
 	$(CC) $(CFLAGS) -o $@ $<
+
+$(FMT_LAZY): hello_fmt.c
+	$(CC) $(CFLAGS) -Wl,-z,relro,-z,lazy -o $@ $<
 
 $(READ): hello_read.c
 	$(CC) $(CFLAGS) -o $@ $<
