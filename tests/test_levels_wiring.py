@@ -1,62 +1,62 @@
 #!/usr/bin/python3
 # -*- coding: utf-8 -*-
-"""`levels/` の配線が壊れていないかだけを見る（中身は verify.sh の仕事）。
+"""`levels_aarch64/` の配線が壊れていないかだけを見る（中身は verify.sh の仕事）。
 
-段階の中身（実際に exploit が通るか）は CI のラダーが見る。ここでは
-「21段階が登録され、段階ごとのモジュールが存在し、`run()` を持つか」に絞る。
-リファクタで import が外れた・段階を足して台帳を忘れた、を即座に捕まえる。
+両アーキで同じ形（キーは表示名・1段階1モジュール・`run()`）を保つための門番。
 """
 import pytest
 
-import levels
-from levels import LEVELS, load, marker
+from levels_aarch64 import LEVELS, load, marker, normalize, run_level
 
-EXPECT_KEYS = {"relro", "canary", "nx", "pie"}
+KEYS = {"mod", "binary", "aslr", "expect", "marker", "desc"}
+ORDER = sorted(LEVELS, key=lambda k: int(k[2:]))
 
 
 def test_all_levels_registered():
-    assert sorted(LEVELS) == list(range(1, 22))
+    assert ORDER == [f"Lv{i}" for i in range(1, 22)]
 
 
 def test_each_entry_is_complete():
-    for lv, e in LEVELS.items():
-        assert set(e) == {"mod", "binary", "aslr", "expect", "marker", "desc"}, lv
-        assert e["binary"].startswith("hello_aarch64"), lv
-        assert isinstance(e["aslr"], bool), lv
-        assert set(e["expect"]) == EXPECT_KEYS, lv
-        assert e["desc"], lv
+    for key, e in LEVELS.items():
+        assert set(e) == KEYS, key
+        assert e["mod"].startswith("lv"), key
+        assert e["binary"].startswith("hello_aarch64"), key
+        assert isinstance(e["aslr"], bool), key
+        assert set(e["expect"]) == {"relro", "canary", "nx", "pie"}, key
+        assert e["desc"], key
 
 
 def test_markers_are_documented():
-    """marker は「段階が内部で探す文字列」の記録（重複はあり得る）。
-
-    同じ題材を使う段階は同じマーカーになるのが自然なので、一意性は要求しない。
-    落ちないこと・溢れないことを見る段階だけが None。
-    """
-    assert [lv for lv, e in LEVELS.items() if e["marker"] is None] == [4, 8, 9, 13]
-    for lv, e in LEVELS.items():
+    """marker は「段階が内部で探す文字列」の記録（重複はあり得る）。"""
+    assert [k for k, e in LEVELS.items() if e["marker"] is None] == ["Lv4", "Lv8", "Lv9", "Lv13"]
+    for key, e in LEVELS.items():
         if e["marker"] is not None:
-            assert e["marker"].strip(), lv
+            assert e["marker"].strip(), key
 
 
-@pytest.mark.parametrize("lv", range(1, 22))
-def test_module_exists_and_exposes_run(lv):
-    mod = load(lv)
-    assert mod.__name__.startswith(f"levels.lv{lv:02d}_")
+@pytest.mark.parametrize("key", ORDER)
+def test_module_exists_and_exposes_run(key):
+    mod = load(key)
+    assert mod.__name__ == f"levels_aarch64.{LEVELS[key]['mod']}"
     assert callable(getattr(mod, "run", None))
 
 
-def test_marker_helper_matches_registry():
-    for lv in LEVELS:
-        assert marker(lv) == LEVELS[lv]["marker"]
+def test_normalize_accepts_int_and_str():
+    assert normalize(12) == normalize("12") == normalize("Lv12") == "Lv12"
+
+
+def test_marker_matches_registry():
+    for key in LEVELS:
+        assert marker(key) == LEVELS[key]["marker"]
 
 
 def test_unknown_level_is_rejected():
     with pytest.raises(KeyError):
-        load(99)
+        load("Lv99")
 
 
-def test_cli_exposes_the_same_levels():
+def test_cli_exposes_main():
     import exploit_aarch64 as cli
 
     assert hasattr(cli, "main")
+    assert callable(run_level)

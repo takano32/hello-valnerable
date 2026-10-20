@@ -4,11 +4,12 @@
 """
 from .common import *
 
+from . import normalize
 from .registry import LEVELS
 
 
 def run_simple(level: int) -> bool:
-    e = LEVELS[level]
+    e = LEVELS[normalize(level)]
     binary, use_aslr = e["binary"], e["aslr"]
     elf = ELF(f"./{binary}", checksec=False)
 
