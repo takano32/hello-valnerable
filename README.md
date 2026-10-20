@@ -867,7 +867,7 @@ RESULT: Lv3 PASS
 
 シェルコードは `write(1, "PWNED_STACK_AARCH64", 19)` して `exit(0)` するだけの 47 バイト。ここにも aarch64 らしい制約が出ていて、`scanf("%s")` は空白文字で入力を切るので、命令のバイトに `0x09`-`0x0d` / `0x20` を含められない。`mov x0, #1` は `0xd2800020` で LSB が `0x20`、`mov x8, #93`（exit）は `0xd2800ba8` で `0x0b` を含むため、そのままでは書けない。そこで `eor x0, x0, x0` + `add x0, x0, #1` で 1 を作り、exit は write で使った `x8=64` に `add x8, x8, #29` して 93 にしている。
 
-**11. Lv10: libc を漏らして ret2libc**
+**10. Lv10: libc を漏らして ret2libc**
 
 x86_64 版の Lv3 は「NX があるので libc に落とす」だった。aarch64 版でも同じところまで行ける。`hello_aarch64_read`（防御フル）から 3 種類のリークを取って、`system("...")` を呼ぶ。
 
@@ -891,7 +891,7 @@ PWNED_LIBC_AARCH64
 
 `system` から戻る先は用意していないので、コマンド実行後にプロセスは SIGBUS で落ちる。マーカーが出たことで乗っ取りを判定している。
 
-**13. Lv2 の対照実験: ASLR が効くのは PIE のときだけ**
+**11. Lv2 の対照実験: ASLR が効くのは PIE のときだけ**
 
 Lv2 は「ASLR 有効でも同じペイロードで通る」だが、それだけだと ASLR が何に効くのか分からない。PIE だけを有効化した `hello_aarch64_pie` を足して、同じ固定アドレスを撃ち比べる。
 
@@ -906,7 +906,7 @@ RESULT: Lv2 PASS
 
 差は `-fPIE -pie` の1点だけ（`-fno-stack-protector -z execstack` は両方に付く）。PIE 版では `gadget_exec_cmd` のオフセットが `0xf44` になり、実行時のアドレスはベース + `0xf44`。ベースは毎回変わるので、固定の `0x400e08` は存在しないアドレスを指して SIGSEGV になる。ASLR そのものではなく **PIE の有無**が固定アドレスを殺している、という切り分けになる。
 
-**15. Lv8: 「溢れない」を長さで示す**
+**12. Lv8: 「溢れない」を長さで示す**
 
 安全版は「落ちない」だけだと根拠が弱いので、実際に何文字読まれたかを出させている。`scanf("%255s")` は最大 255 文字で切り詰めるので、300 バイト流しても `len=255` で止まり、残りは次の `scanf` が読む。
 
@@ -920,27 +920,84 @@ RESULT: Lv8 PASS
 
 4096 バイトなら 255 × 16 + 16 に分割される。`buf[256]` に対して書かれるのは常に 255 + NUL なので、リターンアドレスにもカナリアにも届かない。ループを抜けたあとの `scanf` の戻り値も出していて、EOF では `-1` になる。
 
+**13. Lv11: ROP チェーン**
+
+Lv1〜Lv6 は「全部やってくれる固定ガジェット」に飛ばしているだけだった。ここではガジェットを繋いで `execve("/bin/sh", argv, NULL)` を自分で組み立てる。
+
+```console
+$ /usr/bin/python3 exploit_aarch64.py --level 11
+[*] chain = 336 バイト / ガジェット 0x40078c 0x40079c 0x4007ac 0x4007bc 0x4007c4
+uid=1001(takano32) ...
+aarch64
+PWNED_ROP_AARCH64
+```
+
+**aarch64 の ROP は x86 と形が違う。** `ret` は `x30` に飛ぶので、各ガジェットは「設定したいレジスタ」と「次に飛ぶ先（x30）」の 2 ワードをスタックから取る形になる。`ldp x0, x30, [sp], #16 ; ret` を並べるだけで、x86 の `pop rdi ; ret` を並べるのと同じことができるが、x30 を更新し忘れると1個目で止まる。チェーンはこうなる。
+
+- `gadget_set_x0` → x0 = `/bin/sh`
+- `gadget_set_x1` → x1 = argv（`.data` の `argv_rop`）
+- `gadget_set_x2` → x2 = NULL
+- `gadget_set_x8` → x8 = 221（`__NR_execve`）
+- `gadget_syscall` → `svc #0`
+
+**14. Lv12: 書式文字列の書き込み（`%hn`）**
+
+Lv5 はリークだけだった。こちらは書く側で、`%hn` を使って戻り先（vuln の保存 x30）を `gadget_exec_cmd` に書き換える。
+
+```console
+$ /usr/bin/python3 exploit_aarch64.py --level 12
+[+] buf=0xffffe7a0c708 pie=0xb1dda6df0000 tgt=0xb1dda6df10c4 fmt=b'%4292c%17$hn%38427c%18$hn%2814c%19$hn' (attempt 1)
+uid=1001(takano32) ...
+PWNED_AARCH64
+```
+
+- `%42$p` が x29、`%43$p` が戻り先。**buf = x29 - 280**（gdb で確認）
+- buf+0 が arg 9 なので、buf+64 に置いたポインタは arg 17。戻り先 `buf+272` を 2 バイトずつ 3 回書く
+- **Full RELRO なので GOT は狙えない**。書けるのはスタック上の戻り先だけ、という制約がそのまま出る
+- 書く値は昇順に並べないと `%c` の幅が負になる。上位 2 バイトは `0x0000` のままなので触らない
+
+**15. Lv13: fork サーバの canary 総当たり**
+
+`fork()` するサーバを1つ足した（[`hello_aarch64_fork.c`](./hello_aarch64_fork.c)、デフォルト防御フル）。子は fork で作られるので **canary が毎回同じ値**になり、「間違えると落ちる／当たれば落ちない」だけで 1 バイトずつ確定できる。
+
+```console
+$ /usr/bin/python3 exploit_aarch64.py --level 13
+[+] canary=005e5b4299b75760 試行=[95, 92, 67, 154, 184, 88, 97] 合計=777
+[*] 回収した値で通す=True / 誤った値で落ちる=True
+RESULT: Lv13 PASS
+```
+
+- LSB は `0x00` と分かっているので 7 バイト、平均 128 回/バイト。実測は 700〜1300 回で、1 秒かからない
+- 入力は「長さ 2 バイト + 本体」のバイナリ。テキスト行にすると `strcpy` / `fgets` が NUL で切れて、canary の `0x00` を書けないため
+- 判定は親が出す `child exit 0` / `child signal 6`。子の `child ok` は canary 検査より前に出るので使えない
+- サーバ側は `prctl(PR_SET_DUMPABLE, 0)` を入れている。この箱は `core_pattern` が apport へのパイプで、落ちるたびに 1 秒かかり、総当たりが現実的な時間で終わらない（実測 1.14 秒 → 0.002 秒）
+
 **16. 段階の対応表（aarch64）**
 
-| x86_64 版 | aarch64 版 | 実測結果 |
-| --- | --- | --- |
-| Lv1 `hello_vuln` | `hello_aarch64`（ASLR 無効） | PWNED |
-| Lv2 ASLR | `hello_aarch64`（ASLR 有効） | PWNED（可変アドレスを含まない）。対照の `hello_aarch64_pie` は SIGSEGV |
-| Lv3 NX | `hello_aarch64_nx` | PWNED（.text ガジェットなので NX 無関係） |
-| Lv4 防御フル | `hello_aarch64_prot` | 不可（canary で abort） |
-| Lv5 書式文字列 | `hello_aarch64_fmt` | PWNED（%p で canary + PIE） |
-| Lv6 `read()` | `hello_aarch64_read` | PWNED（canary 復元 → x30 リーク → 乗っ取り） |
-| 番外 ret2win | `hello_aarch64_win` | PWNED_RET2WIN_AARCH64 |
-| 番外 safe | `hello_aarch64_safe` | 溢れない（300/4096 バイトとも 255 文字で切り詰め、exit 0） |
-| 番外 global | `hello_aarch64_global` | 溢れるが **クラッシュしない**（exit 0。x86_64 版は SIGSEGV） |
-| Lv10 ret2libc | `hello_aarch64_read` | PWNED_LIBC_AARCH64（libc を漏らして system） |
-| 番外 `gets` | — | 未移植（C23 ではコンパイル不可。x86_64 版と同じ） |
+| x86_64 版の段階 | aarch64 版 | バイナリ | 実測結果 |
+| --- | --- | --- | --- |
+| Lv1 緩和なし | Lv1 | `hello_aarch64`（ASLR 無効） | PWNED |
+| Lv2 ASLR | Lv2 | `hello_aarch64`（ASLR 有効） | PWNED（可変アドレスを含まない）。対照の `hello_aarch64_pie` は SIGSEGV |
+| Lv3 NX | Lv3 | `hello_aarch64_nx` | PWNED（.text ガジェットなので NX 無関係）。スタック上のコードは SIGSEGV |
+| Lv3 の後半（libc に落とす） | Lv10 | `hello_aarch64_read` | PWNED（libc を漏らして system。`uid=` で確認） |
+| Lv4 防御フル | Lv4 | `hello_aarch64_prot` | 不可（canary で abort） |
+| Lv5 書式文字列（リーク） | Lv5 | `hello_aarch64_fmt` | PWNED（`%41$p`/`%43$p` で canary + PIE） |
+| Lv5 の書き込み側 | Lv12 | `hello_aarch64_fmt` | PWNED（`%hn` で戻り先を書き換え） |
+| Lv6 `read()` | Lv6 | `hello_aarch64_read` | PWNED（canary 復元 → x30 リーク → 乗っ取り） |
+| 番外 ret2win | Lv7 | `hello_aarch64_win` | PWNED_RET2WIN_AARCH64 |
+| 番外 safe | Lv8 | `hello_aarch64_safe` | 溢れない（300/4096 バイトとも 255 文字で切り詰め、exit 0） |
+| 番外 global | Lv9 | `hello_aarch64_global` | 溢れるが **クラッシュしない**（exit 0。x86_64 版は SIGSEGV） |
+| 番外 `gets` | — | — | 未移植（C23 ではコンパイル不可。x86_64 版と同じ） |
+| （x64 には無い） | Lv11 | `hello_aarch64` | ROP チェーンで execve を組み立てる |
+| （x64 には無い） | Lv13 | `hello_aarch64_fork` | fork サーバの canary 総当たり（700〜1300 回） |
+
+Lv1〜Lv6 と番外は x86_64 版と同じ並び。Lv10 は x86_64 版の Lv3 の後半（libc に落とす）に対応する。Lv11〜Lv13 は aarch64 側だけの拡張で、x86_64 版にはまだ無い。
 
 `global` の差は面白いところで、aarch64 では `buf` の後ろの `.bss` に壊すと困るものが無いためか、300 バイト書いても exit 0 で終わる。x86_64 版の「カナリア対象外 → SIGSEGV」はそのままは成立しない。
 
 ## 検証（`make verify`）
 
-aarch64 の全段階は `make verify` で一括検証できる。clean build してから 9 段階を順に実行し、期待どおりでなければ exit 1 を返す。
+aarch64 の全段階は `make verify` で一括検証できる。clean build してから 13 段階を順に実行し、期待どおりでなければ exit 1 を返す。
 
 ```console
 $ make verify
