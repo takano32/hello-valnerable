@@ -38,6 +38,10 @@ AARCH64 = hello_aarch64
 AARCH64_NX = hello_aarch64_nx
 # Lv4: デフォルト防御フル（Canary / PIE / NX / RELRO）。素のビルド。
 AARCH64_PROT = hello_aarch64_prot
+# Lv5: 書式文字列バグ（デフォルト防御フル）
+AARCH64_FMT = hello_aarch64_fmt
+# Lv6: 入力が read(0, buf, 512)（デフォルト防御フル）
+AARCH64_READ = hello_aarch64_read
 
 # 検証で使う全バイナリをまとめてビルド
 VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(FMT) $(READ) $(SAFE) $(WIN) $(GLOBAL)
@@ -84,6 +88,12 @@ $(AARCH64_NX): hello_aarch64.c gadgets_aarch64.S
 $(AARCH64_PROT): hello_aarch64.c gadgets_aarch64.S
 	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64.c gadgets_aarch64.S
 
-aarch64: $(AARCH64) $(AARCH64_NX) $(AARCH64_PROT)
+$(AARCH64_FMT): hello_aarch64_fmt.c gadgets_aarch64.S
+	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_fmt.c gadgets_aarch64.S
+
+$(AARCH64_READ): hello_aarch64_read.c gadgets_aarch64.S
+	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_read.c gadgets_aarch64.S
+
+aarch64: $(AARCH64) $(AARCH64_NX) $(AARCH64_PROT) $(AARCH64_FMT) $(AARCH64_READ)
 
 .PHONY: all variants aarch64 clean

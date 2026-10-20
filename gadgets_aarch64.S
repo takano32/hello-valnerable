@@ -24,6 +24,18 @@ gadget_set_x0:
     ret
 .size gadget_set_x0, . - gadget_set_x0
 
+/*
+ * 0x67c バイトの詰め物。
+ * scanf("%s") は空白文字で入力を切るので、飛び先アドレスの下位バイトに
+ * 0x09-0x0d / 0x20 が入ると届かない。
+ * ベースはページ境界なので、オフセットの下位 2 バイトがそのままアドレスに出る。
+ * 詰め物なしだと 0xa08（2 バイト目が 0x0a）、0x100 ずらすと 0xb08（0x0b）で
+ * どちらも空白文字になるため、ここで 0x67c ずらして
+ * 非 PIE 版 0xe08 / PIE 版 0x1084 に置いている。
+ * x86 で 0x0a を含むアドレスを避けるのと同じ理由（ARM は 0x0b も食らう）。
+ */
+.space 0x67c
+
 .global gadget_exec_cmd
 .type gadget_exec_cmd, %function
 gadget_exec_cmd:

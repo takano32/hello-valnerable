@@ -1,0 +1,28 @@
+#include <stdio.h>
+#include <unistd.h>
+
+/*
+ * AArch64 版 Lv6: 入力 API が read(2)。
+ * x86_64 版 hello_read.c と同じく read(0, buf, 512) で buf[256] を越えて読む。
+ *   - scanf("%s") は読み込んだトークンを必ず NUL 終端する
+ *   - read は NUL 終端しない（生バイトをそのまま置く）
+ * そのため「安全な echo」のままでも、buf の先（カナリア・保存レジスタ）まで
+ * printf("%s") が読み出してリークする。入力 API の選択だけで漏れる例。
+ * デフォルト防御（Canary / PIE / NX / RELRO）のままビルドする。
+ */
+
+static void vuln(void)
+{
+    char buf[256];
+    ssize_t n;
+
+    while ((n = read(0, buf, 512)) > 0) {
+        printf("%s\n", buf);
+    }
+}
+
+int main(void)
+{
+    vuln();
+    return 0;
+}

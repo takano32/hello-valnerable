@@ -804,6 +804,34 @@ libc の `system` は `base + offset` で `0x40000009bf90` のようになり、
 
 `make aarch64` は Canary / NX / PIE を外した版。デフォルト防御のままでは x86_64 版と同じくリーク口が無いと詰まる。PAC（ARMv8.3）や BTI が有効な環境では、さらに別の壁が増える。
 
+**6. Lv5（書式文字列）は x86_64 と同じ流れで通る**
+
+`printf(buf)` 版（[`hello_aarch64_fmt.c`](./hello_aarch64_fmt.c)、デフォルト防御フルのまま）で `%p` を 60 個並べると、実測でこう取れる。
+
+```console
+$ /usr/bin/python3 exploit_aarch64.py --level 5
+[+] canary=0xf75e663a1d7ede00 pie=0xc02272800000 win=0xc02272801084 (attempt 1)
+uid=1001(takano32) ...
+PWNED_AARCH64
+```
+
+- カナリアは 40 個目（`buf+256`）、戻り先は 42 個目（`buf+272` = `main+0xc`）
+- そこから PIE ベースを引いて、`gadget_exec_cmd` に飛ばす
+- カナリアもアドレスも `scanf("%s")` を通るので、空白バイトが混ざったら**プロセスごと引き直す**
+
+**7. ガジェットのオフセットは 0x0a / 0x0b を避ける**
+
+PIE ベースはページ境界なので、オフセットの下位 2 バイトがそのままアドレスに出る。`0xa08` は 2 バイト目が `0x0a`、`0xb08` は `0x0b` で、どちらも空白文字。`gadgets_aarch64.S` では `.space 0x67c` を挟んで、非 PIE 版 `0xe08` / PIE 版 `0x1084` に置いてある。x86 で `0x0a` を避けるのと同じ話だが、ARM は `0x0b`（VT）も食らう。
+
+**8. Lv6（`read(0, buf, 512)`）は aarch64 では再現しなかった**
+
+x86_64 版は「NUL 終端しない → `printf("%s")` が隣を読む」でリークする。aarch64 で同じ構成を実測すると、
+
+- 短く読ませた場合の echo は**送ったバイト数ちょうど**（10 バイト送って 10 バイト）
+- 512 バイト流すとカナリアを壊して `*** stack smashing detected ***` で abort
+
+つまりリーク口として機能せず、溢れはカナリアで止まる。`read` の非 NUL 終端という性質だけでは aarch64 では穴にならない、というのが実測の結論。x86_64 版の主張をそのまま持ち込めない例として残しておく。
+
 ## 参考リンク
 
 - [CWE-787: Out-of-bounds Write](https://cwe.mitre.org/data/definitions/787.html)
