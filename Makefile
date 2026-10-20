@@ -39,6 +39,11 @@ STATIC_CFLAGS = -static -fno-stack-protector -no-pie -O0 -g
 # Lv16: 保存 rbp を壊して leave; ret で .bss へピボットする
 PIVOT = hello_pivot
 PIVOT_CFLAGS = -fno-stack-protector -no-pie -O0 -g
+# Lv21: ret2dlresolve（部分 RELRO + lazy binding + No PIE が前提）
+DL = hello_dl
+# -fcf-protection=none: IBT を切る。既定だと `.plt.sec` ができて PLT0 の形が変わり、
+# ret2dlresolve が前提にする「PLT0 = push [got+8]; jmp [got+16]」が読みにくくなる。
+DL_CFLAGS = -fno-stack-protector -no-pie -O0 -g -fcf-protection=none -Wl,-z,relro,-z,lazy
 SROP_CFLAGS = -fno-stack-protector -no-pie -O0 -g
 MPROTECT_CFLAGS = -fno-stack-protector -no-pie -O0 -g
 
@@ -81,7 +86,7 @@ AARCH64_WIN = hello_aarch64_win
 AARCH64_GLOBAL = hello_aarch64_global
 
 # 検証で使う全バイナリをまとめてビルド
-VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(MPROTECT) $(SROP) $(STATIC) $(PIVOT) $(FMT) $(FMT_LAZY) $(READ) $(SAFE) $(WIN) $(GLOBAL)
+VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(MPROTECT) $(SROP) $(STATIC) $(PIVOT) $(DL) $(FMT) $(FMT_LAZY) $(READ) $(SAFE) $(WIN) $(GLOBAL)
 
 all: $(TARGET)
 variants: $(VARIANTS)
@@ -89,7 +94,7 @@ variants: $(VARIANTS)
 # x86_64 版を `x64/` にクロスビルドする（ホストの aarch64 版を壊さないように別ディレクトリ）。
 # aarch64 ホストでは qemu-x86_64 -L /usr/x86_64-linux-gnu で実行する。verify_x64.sh 参照。
 X64BINS = hello hello_vuln hello_vuln_aslr hello_vuln_nx hello_mprotect hello_srop hello_static \
-          hello_pivot hello_fmt hello_fmt_lazy hello_read hello_safe hello_win hello_global
+          hello_pivot hello_dl hello_fmt hello_fmt_lazy hello_read hello_safe hello_win hello_global
 
 x64:
 	rm -rf .x64build && mkdir -p .x64build x64
@@ -119,6 +124,9 @@ $(STATIC): hello_static.c gadgets.S
 
 $(PIVOT): hello_pivot.c gadgets.S
 	$(CC) $(PIVOT_CFLAGS) -o $@ hello_pivot.c gadgets.S
+
+$(DL): hello_dl.c gadgets.S
+	$(CC) $(DL_CFLAGS) -o $@ hello_dl.c gadgets.S
 
 $(MPROTECT): hello_mprotect.c gadgets.S
 	$(CC) $(MPROTECT_CFLAGS) -o $@ hello_mprotect.c gadgets.S

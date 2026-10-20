@@ -49,6 +49,8 @@ run "Lv19" exploit_fmt_read.py "ARBITRARY_READ_LV19"
 run "Lv20" exploit_static.py  "STATIC_SYSCALL_LV20"
 # Lv16: 保存 rbp を壊して leave; ret で .bss へピボット（保存 RIP には届かない）
 run "Lv16" exploit_pivot.py   "PIVOT_LV16"
+# Lv21: ret2dlresolve（libc を1つも漏らさずに system を解決させる）
+run "Lv21" exploit_dl.py      "DLRESOLVE_LV21"
 
 echo
 echo "PASS=$pass FAIL=$fail SKIP=$skip"
