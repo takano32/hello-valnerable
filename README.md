@@ -1672,12 +1672,22 @@ $ qemu-aarch64 -L /usr/aarch64-linux-gnu ./hello_aarch64
 
 ### D.3 32bit ARM（armhf）
 
+この箱（Ampere Altra / aarch64）で実測した手順:
+
 ```console
-$ arm-linux-gnueabihf-gcc -o hello_armhf hello.c
-$ qemu-arm -L /usr/arm-linux-gnueabihf ./hello_armhf
+$ arm-linux-gnueabihf-gcc -fno-stack-protector -no-pie -z execstack -O0 -g \
+      -o /tmp/hello_armhf hello.c
+$ file /tmp/hello_armhf
+/tmp/hello_armhf: ELF 32-bit LSB executable, ARM, EABI5 ...
+$ /tmp/hello_armhf                       # ネイティブでは動かない
+bash: /tmp/hello_armhf: cannot execute: required file not found   (rc=127)
+$ echo hello | qemu-arm -L /usr/arm-linux-gnueabihf /tmp/hello_armhf
+hello                                    (rc=0)
 ```
 
-この箱では**ネイティブで動かない**。CPU が AArch32 を持っていないので `./hello_armhf` は `No such file or directory` になる。さらに binfmt に登録されているのは `qemu-x86_64` と `qemu-armeb`（big-endian）だけで、`qemu-arm` は入っていない。だから `qemu-arm` を明示して呼ぶ。
+- **ネイティブでは動かない。** CPU が AArch32 を持たないので exec 自体が失敗する（観測したメッセージは `required file not found`。`file` は正しく 32bit ARM と判定しているのに実行できない、という形で出る）
+- **`qemu-arm` は入っているが、binfmt には登録されていない。** この箱の `binfmt_misc` にあるのは `qemu-armeb`（big-endian）などで、little-endian の `qemu-arm` は登録されていない。だから `./hello_armhf` を直接叩くのではなく、`qemu-arm -L /usr/arm-linux-gnueabihf` を明示して呼ぶ
+- **攻撃側の段階は armhf には移植していない。** `gadgets.S` もシェルコードも 32bit ARM 用には書いておらず、フレームの形（x29/x30 が 32bit の r11/r14 相当）も別物になる。ここで確かめたのは「題材がビルドできて、qemu 越しに動く」ところまで
 
 ### D.4 qemu 越しのデバッグ
 
