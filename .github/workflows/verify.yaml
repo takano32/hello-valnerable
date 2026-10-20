@@ -80,6 +80,21 @@ jobs:
           SKIP_REASON: "qemu 越しでは実演できない（Lv2=ゲスト PIE 固定 / Lv14=SROP）"
         run: make aarch64 && ./verify.sh
 
+      # CET（Intel の SHSTK / IBT）を段階にできるかを測る。Ubuntu は -fcf-protection を
+      # 既定で付けるので題材としては自然だが、CPU・カーネル・glibc のどれかが欠けると
+      # 「有効になっていない緩和策」を段階にしてしまう。まず実測だけ置く。
+      - name: CET の対応状況（計測用）
+        if: matrix.arch == 'x86_64'
+        continue-on-error: true
+        run: |
+          echo '--- cpuinfo'; grep -oE 'shstk|ibt' /proc/cpuinfo | sort -u || echo 'cpuinfo に無し'
+          gcc -Wall -O0 -o /tmp/cet_probe cet_probe.c
+          gcc -Wall -O0 -fcf-protection=full -o /tmp/cet_probe_full cet_probe.c
+          echo '--- 既定ビルド'; /tmp/cet_probe
+          echo '--- -fcf-protection=full'; /tmp/cet_probe_full
+          echo '--- GNU_PROPERTY'; readelf -n /tmp/cet_probe_full | grep -iA2 property || echo 'notes なし'
+          echo "--- endbr64 の数: $(objdump -d /tmp/cet_probe_full | grep -c endbr64 || true)"
+
       - name: 失敗したときのログを上げる
         if: failure()
         uses: actions/upload-artifact@v7
