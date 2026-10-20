@@ -1296,13 +1296,13 @@ reloc_arg = 3 * (&GOT[n] - &GOT[2]) - 24
 | SROP（x64 は[付録D.6](#d6-x64-の-srop-段階qemu-越しに通した)） | Lv14 | `hello_aarch64_big` | SROP で全レジスタ復元 → execve |
 | [Lv7](#レベル-7-部分-relro-の-got-を書き換えるaarch64-の-lv15-と対) | Lv15 | `hello_aarch64_fmt_lazy` / `hello_fmt_lazy` | 部分 RELRO の `printf@got` を `system` に（両アーキで実測） |
 | [Lv10](#レベル-10-保存-rbp-を壊して-leave-ret-でピボットaarch64-の-lv16-と対) | Lv16 | `hello_aarch64_pivot` / `hello_pivot` | x29（rbp）を壊して sp をピボット（x64 は `leave; ret`） |
-| （x64 には無い） | Lv17 | `hello_aarch64_read` | `mprotect` で NX を外してスタック実行 |
-| [Lv13](#レベル-13-pie-の下位2バイトだけ書き換えるaarch64-の-lv18-と対) | Lv18 | `hello_aarch64_piebrute` / `hello_pie` | 戻り先の下位 2 バイトだけ書き換える（x64 は fork 無しで 16 通りまで。qemu はベース固定なので毎回同じ候補で当たる） |
+| 番外（Lv1b `exploit_mprotect.py`） | Lv17 | `hello_aarch64_read` | `mprotect` で NX を外してスタック実行（qemu 越しでも見えるので Lv1 の代替にした段階） |
+| [Lv13](#レベル-13-pie-の下位2バイトだけ書き換えるaarch64-の-lv18-と対) | Lv18 | `hello_aarch64_piebrute` / `hello_pie` | 戻り先の下位 2 バイトだけ書き換える（両アーキとも fork サーバで同一ベースのまま総当たり。qemu はベース固定なので 1 通りで当たる） |
 | [Lv8](#レベル-8-s-で任意の場所を読むaarch64-の-lv19-と対) | Lv19 | `hello_aarch64_fmt` / `hello_fmt` | `%17$s`（x64 は `%18$s`）で任意のアドレスを読む |
 | [Lv9](#レベル-9-静的リンクlibc-無しで-syscall-を直に組むaarch64-の-lv20-と対) | Lv20 | `hello_aarch64_static` / `hello_static` | 静的リンクで libc 無し・syscall 直叩き（両アーキで実測） |
 | [Lv11](#レベル-11-ret2dlresolve-で-libc-を漏らさず-system-を呼ぶaarch64-の-lv21-と対) | Lv21 | `hello_aarch64_dl` / `hello_dl` | ret2dlresolve（libc のリーク無し・両アーキで実測） |
 
-Lv1〜Lv6 と番外は x86_64 版と同じ並び。Lv10 は x86_64 版の Lv3 の後半（libc に落とす）に対応する。aarch64 側だけの拡張だった Lv11〜Lv13・Lv14〜Lv21 は、x64 側にも対応する段階を足してある（Lv14 → 付録D.6、Lv15 → レベル7、Lv16 → レベル10、Lv19 → レベル8、Lv20 → レベル9、Lv21 → レベル11、Lv13 → レベル12）。残りは Lv11（Lv20 と同じ手順なので独立段階を作らない）と Lv18（qemu がゲスト PIE を固定するため実演できない）の2つで、どちらも理由つきで上表に残している。
+Lv1〜Lv6 と番外は x86_64 版と同じ並び。Lv10 は x86_64 版の Lv3 の後半（libc に落とす）に対応する。aarch64 側だけの拡張だった Lv11〜Lv13・Lv14〜Lv21 は、x64 側にも対応する段階を足してある（Lv14 → 付録D.6、Lv15 → レベル7、Lv16 → レベル10、Lv19 → レベル8、Lv20 → レベル9、Lv21 → レベル11、Lv13 → レベル12）。x64 側に独立段階を作っていないのは Lv11 だけで、これは Lv20 のチェーンが同じことを `.text` ガジェットだけで示しているため。Lv18 は題材を fork サーバにして、ネイティブの ASLR でも実測で通した（ネイティブのベースは 4KB 境界までしか揃わず、20 回で 11 通り）。
 
 `global` の差は面白いところで、aarch64 では `buf` の後ろの `.bss` に壊すと困るものが無いためか、300 バイト書いても exit 0 で終わる。x86_64 版の「カナリア対象外 → SIGSEGV」はそのままは成立しない。
 
