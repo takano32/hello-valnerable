@@ -21,6 +21,9 @@ static void vuln(void)
 
 int main(void)
 {
+    /* リークを生バイトのまま受け取りたいので、stdout を無バッファにする。
+     * バッファが溜まると届くのが遅れ、PTY 経由だと 0x0a が \r\n に化ける。 */
+    setvbuf(stdout, NULL, _IONBF, 0);
     vuln();
     return 0;
 }

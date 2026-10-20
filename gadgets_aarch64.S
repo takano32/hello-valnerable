@@ -22,6 +22,10 @@
  */
 
 .text
+/* 4 バイトの詰め物。scanf("%s") は空白文字で切るので、ペイロードに埋める
+ * ガジェットのアドレスの下位バイトが 0x09-0x0d / 0x20 だと送れない。
+ * ここで全体を 4 バイトずらして、gadget_exec_cmd の下位バイトを 0x10 系に逃がす。 */
+.space 4
 .global gadget_jmp_sp
 .type gadget_jmp_sp, %function
 gadget_jmp_sp:
@@ -186,3 +190,22 @@ gadget_svc_next:
     ldp x30, xzr, [sp], #16    /* SP は 16 バイト境界を保つ（8 だけ動かすと SIGBUS） */
     ret
 .size gadget_svc_next, . - gadget_svc_next
+
+/* Lv20（静的リンク）用: 独自マーカーを出すコマンド */
+.section .data
+.balign 8
+.global cmd_static
+.type cmd_static, %object
+cmd_static:
+    .asciz "id; uname -m; echo PWNED_STATIC_AARCH64"
+.size cmd_static, . - cmd_static
+
+.balign 8
+.global argv_static
+.type argv_static, %object
+argv_static:
+    .quad binsh
+    .quad dashc
+    .quad cmd_static
+    .quad 0
+.size argv_static, . - argv_static

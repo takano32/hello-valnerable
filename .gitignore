@@ -22,6 +22,7 @@ core.*
 /hello_aarch64_fmt_lazy
 /hello_aarch64_pivot
 /hello_aarch64_piebrute
+/hello_aarch64_static
 /hello_aarch64_read
 /hello_aarch64_fork
 /hello_aarch64_big

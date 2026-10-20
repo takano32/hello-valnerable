@@ -32,7 +32,7 @@
 ただし **「どれだけ危険か」** は、緩和策（カナリア / NX / PIE / ASLR / RELRO）と入出力の作り込み次第で**桁違いに変わります**。
 「いつでも乗っ取れる」でも「いつも安全」でもない――それを以下のレベル 1〜6 で実際に見ていきます。
 
-**AArch64（ARM64）も同じ扱い**で、第5章に Lv1〜Lv14 を置いています。Lv1〜Lv6 と番外（ret2win / safe / global）は x86_64 と同じ並びで、そこに ARM だけの拡張（Lv10 ret2libc / Lv11 ROP チェーン / Lv12 `%hn` 書き込み / Lv13 fork サーバの canary 総当たり / Lv14 SROP）を足してあります。ビルドは `make aarch64`、検証は `make verify` が14段階ぶん通します。
+**AArch64（ARM64）も同じ扱い**で、第5章に Lv1〜Lv20 を置いています。Lv1〜Lv6 と番外（ret2win / safe / global）は x86_64 と同じ並びで、そこに ARM だけの拡張（Lv10 ret2libc / Lv11 ROP チェーン / Lv12 `%hn` 書き込み / Lv13 fork サーバの canary 総当たり / Lv14 SROP / Lv15 部分 RELRO の GOT 書き換え / Lv16 フレームポインタ経由のピボット / Lv17 `mprotect` で NX 解除 / Lv18 PIE の部分書き換え / Lv19 `%s` の任意読み出し / Lv20 静的リンクで syscall 直叩き）を足してあります。ビルドは `make aarch64`、検証は `make verify` が20段階ぶん通します。
 
 ---
 
@@ -43,7 +43,7 @@
 - [2. 「本当に脆弱？」― 緩和策という綱引き](#2-本当に脆弱--緩和策という綱引き)
 - [3. 環境を準備する](#3-環境を準備する)
 - [4. x86_64 を攻略する（Lv1〜Lv6＋番外）](#4-x86_64-を攻略するlv1lv6番外)
-- [5. AArch64（ARM64）を攻略する（Lv1〜Lv14）](#5-aarch64arm64を攻略するlv1lv14)
+- [5. AArch64（ARM64）を攻略する（Lv1〜Lv20）](#5-aarch64arm64を攻略するlv1lv20)
 - [6. まとめ：危険度は文脈しだい](#6-まとめ危険度は文脈しだい)
 - [検証（`make verify`）](#検証make-verify)
 - [付録A. ビルドと実行コマンド一覧](#付録a-ビルドと実行コマンド一覧)
@@ -688,7 +688,7 @@ $ python3 -c 'print("A"*5000)' | ./hello_global    # → Segmentation fault（�
 
 ## 5. AArch64（ARM64）版を攻略する
 
-ARM のサーバ・Apple Silicon・スマホは AArch64 なので、同じ題材を ARM で動かすと**攻撃の形が変わる**。ここは付録ではなく本文として扱う。x86_64 と同じ並びで Lv1〜Lv6 と番外を揃え、そのうえで ARM だけの拡張（Lv11〜Lv14）を足してある。段階の対応は 5.17 の表を見てほしい。実測環境は Ubuntu 26.04 / gcc 15.2 / aarch64。
+ARM のサーバ・Apple Silicon・スマホは AArch64 なので、同じ題材を ARM で動かすと**攻撃の形が変わる**。ここは付録ではなく本文として扱う。x86_64 と同じ並びで Lv1〜Lv6 と番外を揃え、そのうえで ARM だけの拡張（Lv10〜Lv20）を足してある。段階の対応は 5.23 の表を見てほしい。実測環境は Ubuntu 26.04 / gcc 15.2 / aarch64。
 
 ```console
 $ make aarch64                      # hello_aarch64 をビルド（x86_64 ホストでは不可）
@@ -1023,7 +1023,25 @@ libc 先頭 4 バイト: b'\x7fELF'
 
 詰めの `A` を `\x00` にしたのが小技で、scanf は NUL も普通のバイトとして書くので、printf は書式文字列の直後で止まる。`A` で埋めると、その A とポインタのバイト列が出力に混ざってリークの切り分けが面倒になる。
 
-**5.22. 段階の対応表（aarch64）**
+**5.22. Lv20: 静的リンク（libc 無し）で syscall を直に組む**
+
+`hello_aarch64_static` は `-static -no-pie -fno-stack-protector` でビルドした 715KB のバイナリ（[`hello_aarch64_static.c`](./hello_aarch64_static.c)）。**libc.so が無いので、ret2libc も GOT 書き換えも `%s` のリークも使えない**。その代わり libc.a のコードがバイナリ内に入っているので、`svc #0` は 130 個ある。
+
+```console
+$ /usr/bin/python3 exploit_aarch64.py --level 20
+[+] execve via libc.a の svc=0x40b388（PIE 無し・libc.so 無し）
+uid=1001(takano32) ...
+aarch64
+PWNED_STATIC_AARCH64
+```
+
+- No PIE なのでリークは要らない。canary は `-fno-stack-protector` で切ってある
+- `svc #0 ; ret` は `__getpid` の中（`0x40b388`）のを借りた。自前のガジェットを置かなくても syscall は打てる、というのが静的リンクの面白いところ
+- チェーンは `set_x0=/bin/sh`、`set_x1=argv_static`、`set_x2=NULL`、`set_x8=221`、`svc` の5手
+
+`checksec` はこのバイナリを canary **yes** と報告するが、これは libc.a の `__stack_chk_fail` 参照を拾っているだけで、`vuln` 自体にはカナリアが付いていない。静的リンクでは checksec の判定を鵜呑みにできない例になっている。
+
+**5.23. 段階の対応表（aarch64）**
 
 | x86_64 版の段階 | aarch64 版 | バイナリ | 実測結果 |
 | --- | --- | --- | --- |
@@ -1047,12 +1065,13 @@ libc 先頭 4 バイト: b'\x7fELF'
 | （x64 には無い） | Lv17 | `hello_aarch64_read` | `mprotect` で NX を外してスタック実行 |
 | （x64 には無い） | Lv18 | `hello_aarch64_piebrute` | 戻り先の下位 2 バイトだけ書き換える |
 | （x64 には無い） | Lv19 | `hello_aarch64_fmt` | `%17$s` で任意のアドレスを読む |
+| （x64 には無い） | Lv20 | `hello_aarch64_static` | 静的リンクで libc 無し・syscall 直叩き |
 
 Lv1〜Lv6 と番外は x86_64 版と同じ並び。Lv10 は x86_64 版の Lv3 の後半（libc に落とす）に対応する。Lv11〜Lv13 は aarch64 側だけの拡張で、x86_64 版にはまだ無い。
 
 `global` の差は面白いところで、aarch64 では `buf` の後ろの `.bss` に壊すと困るものが無いためか、300 バイト書いても exit 0 で終わる。x86_64 版の「カナリア対象外 → SIGSEGV」はそのままは成立しない。
 
-**5.23. 測定: ASLR と canary のエントロピー**
+**5.24. 測定: ASLR と canary のエントロピー**
 
 「総当たりできるか」を勘で決めないために、実際に測る道具を置いた（[`entropy_aarch64.py`](./entropy_aarch64.py)）。200 回サンプルした実測値はこう。
 
@@ -1206,6 +1225,10 @@ AArch64 版（5 章）:
 - **fork 版が `strcpy` では総当たりできない**。`strcpy` は終端 NUL を書くので、カナリアの `0x00` を狙って書けない。「長さ 2 バイト + 本体」のバイナリ入力に変えて解決した
 - **1 クラッシュ 1.14 秒**。この箱の `core_pattern` は apport へのパイプで、落ちるたびに外部プロセスが起動する。900 回総当たりすると 16 分かかるので、サーバ側で `prctl(PR_SET_DUMPABLE, 0)` を入れた（0.002 秒になった）
 - **SP を 8 だけ進めると `SIGBUS`**。`ldr x30, [sp], #8` のガジェットを挟んだら次の `ldp` で `BUS_ADRALN`。aarch64 は SP ベースのアクセスに 16 バイト境界を要求するので、ガジェットは 16 バイト単位で SP を動かす
+- **`recvline` はバイナリのリークに使えない**。漏れたアドレスに 0x0a が入ると行が切れ、残りがバッファに溜まって以降のパースが全部ずれる。stdout を無バッファにして PIPE で受け、届きが止まるまで読んで末尾の改行だけ落とす形に変えた
+- **戻り先を `main+0xC` と決め打ちしていた**。`setvbuf` を1行足しただけで main の形が変わって `bl vuln` の位置がずれ、全部の PIE 計算が壊れた。ページ番号はバイナリの main、ページ内オフセットはリークの下位12ビットから取る（`pie_from_ret`）と決め打ちが消える
+- **scanf 段階のガジェットの下位バイトが 0x0c になっていた**。`gadget_exec_cmd` が `0x110c` に動いて、書式文字列段階のペイロードが全部「空白バイト混入」で捨てられていた。`.space 4` で `.text` をずらして `0x1110` に逃がした
+- **静的真バイナリの `checksec` は canary yes と言う**。libc.a の `__stack_chk_fail` 参照を拾うためで、`vuln` にはカナリアが付いていない。判定を鵜呑みにせず `objdump` で自分のフレームを見る
 - **`scanf` は NUL を書ける**。書式文字列の後ろを `A` で埋めると、その A と置いたポインタのバイト列が `%s` の出力に混ざる。埋めを `\x00` にすると printf がそこで止まり、リークだけを取り出せる
 - **PIE ベースは 64KB 境界だった**。Lv18 を「16 通り総当たり」として作ったが、この箱は 20/20 で下位 16 ビットが 0。2 バイトの部分書き換えは一発で決まる。仮説を測って直した
 - **`ret` は `br x30` で pop しない**。`svc #0 ; ret` のガジェットを ROP から呼ぶと、`svc` が x30 を保つので同じガジェットに戻って無限ループになる（strace で `mprotect` が 22 万回）。`svc #0 ; mov x16, sp ; br x16` のガジェットを足して解決した
