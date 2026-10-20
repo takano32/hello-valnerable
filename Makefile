@@ -31,6 +31,10 @@ WIN_CFLAGS = -fno-stack-protector -no-pie -O0 -g
 # バッファをグローバル(.bss)に置いた版。カナリアは付かない(スタック専用)
 GLOBAL = hello_global
 
+# AArch64 ネイティブ検証用。x86_64 版の gadgets.S は AArch64 では組めないので専用ガジェットを使う。
+# x86_64 ホストではビルドできないため、variants には含めず `make aarch64` で個別に叩く。
+AARCH64 = hello_aarch64
+
 # 検証で使う全バイナリをまとめてビルド
 VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(FMT) $(READ) $(SAFE) $(WIN) $(GLOBAL)
 
@@ -67,4 +71,9 @@ $(GLOBAL): hello_global.c
 clean:
 	rm -f $(TARGET) $(VARIANTS)
 
-.PHONY: all variants clean
+$(AARCH64): hello_aarch64.c gadgets_aarch64.S
+	$(CC) $(VULN_CFLAGS) -o $@ hello_aarch64.c gadgets_aarch64.S
+
+aarch64: $(AARCH64)
+
+.PHONY: all variants aarch64 clean

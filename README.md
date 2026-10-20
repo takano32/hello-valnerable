@@ -768,6 +768,42 @@ $ make clean           # 生成物を削除
 
 ---
 
+## 付録C. AArch64（ARM64）版
+
+ARM のサーバ・Apple Silicon・スマホは AArch64 なので、同じ題材を ARM で動かすと**攻撃の形が変わる**。実測で分かった差分だけ置いておく（Ubuntu 26.04 / gcc 15.2 / aarch64）。
+
+```console
+$ make aarch64                      # hello_aarch64 をビルド（x86_64 ホストでは不可）
+$ /usr/bin/python3 exploit_aarch64.py
+uid=1001(takano32) ...
+aarch64
+PWNED_AARCH64
+```
+
+**1. `main` 単体では取れない**
+
+gcc は `main` の保存 x29/x30 を `[sp]`, `[sp+8]` に置き、`buf` を `sp+0x10` から上に取る（`stp x29, x30, [sp, #-272]!`）。上方向に溢れる `scanf` では、まず**呼び出し元**の保存ペアに届く。`main` の呼び出し元は libc の `__libc_start_call_main` で、そこは戻らず `exit()` するため、x30 を潰しても PC は取れない。
+
+実測: `hello_vuln` に 300 / 600 / 5000 バイトを食わせても正常終了し、**20000 バイトで初めて SIGSEGV**。
+
+**2. だから 1 段かます**
+
+`main` から `vuln()` を呼ぶ形（[`hello_aarch64.c`](./hello_aarch64.c)）にすると、`vuln` の溢れが `main` の保存 x30 を書き換え、`vuln → main` と戻った後の `ret` で PC を奪える。オフセットは **264**（`buf` 256 + `main` の保存 x29 8）で、数字は x86_64 と同じ。
+
+**3. `ret` は x30 を見る**
+
+x86 の `ret` はスタックから飛び先を pop するが、AArch64 の `ret` は **x30（LR）** へ分岐する。ROP を繋ぐには x30 を更新するガジェットが要る。教材では [`gadgets_aarch64.S`](./gadgets_aarch64.S) に `ldp x0, x30, [sp], #16 ; ret` を置き、1 個で「引数 + 飛び先」を同時に設定できるようにした。
+
+**4. `scanf("%s")` は空白で切る（実測で踏んだ罠）**
+
+libc の `system` は `base + offset` で `0x40000009bf90` のようになり、**3 バイト目が `0x09`（タブ）**。`scanf("%s")` はここで入力を切るので、アドレスの上位が 0 で埋められて `0xbf90` に飛んで SIGSEGV する。x86 の exploit でも `0x0a` を避けるのは定番だが、AArch64 の libc アドレスは `0x09` を踏みやすい。
+
+回避策としてこの教材では libc を使わず、バイナリ内の固定アドレス `gadget_exec_cmd`（`execve("/bin/sh", {"/bin/sh","-c",cmd}, NULL)`）へ飛ばしている。ペイロードに埋めるアドレスは、空白バイトを含まないものを選ぶこと。
+
+**5. 緩和策は同じように効く**
+
+`make aarch64` は Canary / NX / PIE を外した版。デフォルト防御のままでは x86_64 版と同じくリーク口が無いと詰まる。PAC（ARMv8.3）や BTI が有効な環境では、さらに別の壁が増える。
+
 ## 参考リンク
 
 - [CWE-787: Out-of-bounds Write](https://cwe.mitre.org/data/definitions/787.html)
