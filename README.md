@@ -1353,6 +1353,29 @@ $ qemu-arm -L /usr/arm-linux-gnueabihf ./hello_armhf
 
 `gdb-multiarch` を使う。`qemu-x86_64 -g 1234 ./hello` で待たせて、別端末から `gdb-multiarch -ex 'target remote :1234' ./hello` で繋ぐ。pwntools から叩くときは `process(["qemu-x86_64", "-L", "/usr/x86_64-linux-gnu", "./hello"])` の形にする。
 
+### D.5 qemu 越しの検証をどこまで信用するか
+
+この箱には素の x86_64 ホストが無いので、x64 の段階は qemu-user 越しに回している。**手法の理解には十分だが、カーネルや libc の「環境の事実」はそのまま持ち出せない。** 実測して線を引いた。
+
+**信用してよい**
+
+- ROP の組み立て、リーク → ベース算出 → ret2libc の流れ、段階どうしの比較。ゲストの `maps` には `[stack]` / `[vdso]` / `[vsyscall]` も見えている（実測）ので、メモリ配置を読む手順はそのまま使える
+- `setarch -R`（ADDR_NO_RANDOMIZE）で ASLR を止めた状態の再現性。ゲストのスタックは 3 回とも `0xfffff71edc60` で一致した。`qemu -g` で gdbstub を付けた状態でも同じ値だったので、**デバッグ用の計測はそのまま信用できる**
+- ゲストの libc のベースを `/proc/<pid>/maps` から取る方法（`/usr/x86_64-linux-gnu/lib/libc.so.6` として見える）
+
+**条件付き**
+
+- アドレスを決め打ちする段階。ネイティブで `aslr=False` を使っていたところは `setarch -R` + qemu の固定配置になる。**この固定値はネイティブの値とは違う**ので、qemu 用の値として扱うこと
+- libc のオフセット。cross の libc は別ビルドなので、ホストのディストロ向けに較正した `LIBC_RET_OFF = 0x2a601` は使えなかった（実測）。ベースは maps から取り、オフセットは「その libc のもの」として扱う
+
+**信用しない**
+
+- **スタックの実行可否。** qemu は `PT_GNU_STACK` の exec ビットを見ず、ゲストの `[stack]` を `rw-p` でマップする。`-z execstack` の Lv1 は実演できない（実行すると SIGSEGV）。代わりに `mprotect` で外す Lv1b を置いた
+- **ASLR のエントロピー。** qemu の配置規則であってカーネルの ASLR ではない。有効時は上位ビットだけ動き、下位 16 ビットは 3 例とも同じだった。ここから「総当たりの難しさ」を論じてはいけない
+- **シグナルフレーム（SROP など）。** qemu がゲスト用のフレームを合成するので、カーネルが積む `rt_sigframe` と同一とは限らない。**未検証。** x64 側で SROP をやるなら、まず実フレームをダンプして確かめること（aarch64 側は `sigframe_dump.c` で `&uc_mcontext - uc = 176` を確定させた）
+- **core ダンプ。** qemu は `qemu_*.core` を吐く（誤ってコミットしたので `.gitignore` に `*.core` を足した）。ネイティブの core 解析手順とは別物として扱う
+- **性能・タイミング依存の攻撃。** qemu は遅いので、競合に依存する手法は挙動が変わりうる。**未検証**
+
 ## 参考リンク
 
 - [CWE-787: Out-of-bounds Write](https://cwe.mitre.org/data/definitions/787.html)
