@@ -61,6 +61,8 @@ run "Lv16" exploit_pivot.py   "PIVOT_LV16"
 run "Lv21" exploit_dl.py      "DLRESOLVE_LV21"
 # Lv13: fork サーバで canary を1バイトずつ総当たり（平均 900 fork ほど）
 run "Lv13" exploit_fork.py    "FORK_CANARY_LV13"
+# Lv18: PIE の下位 2 バイトだけ書き換えて win へ（リーク無し）
+run "Lv18" exploit_pie.py     "PIE_PARTIAL_LV18"
 
 echo
 echo "PASS=$pass FAIL=$fail SKIP=$skip"

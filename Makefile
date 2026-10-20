@@ -47,6 +47,9 @@ PIVOT = hello_pivot
 PIVOT_CFLAGS = -fno-stack-protector -no-pie -O0 -g
 # Lv13: fork サーバ（canary の総当たり用）。既定の防御（canary/PIE/NX）のまま
 FORK = hello_fork
+# Lv18: PIE の下位 2 バイトだけ書き換える（既定の PIE + NX、canary なし）
+PIE = hello_pie
+PIE_CFLAGS = -fno-stack-protector -O0 -g
 # Lv21: ret2dlresolve（部分 RELRO + lazy binding + No PIE が前提）
 DL = hello_dl
 # -fcf-protection=none: IBT を切る。既定だと `.plt.sec` ができて PLT0 の形が変わり、
@@ -94,7 +97,7 @@ AARCH64_WIN = hello_aarch64_win
 AARCH64_GLOBAL = hello_aarch64_global
 
 # 検証で使う全バイナリをまとめてビルド
-VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(MPROTECT) $(SROP) $(STATIC) $(PIVOT) $(DL) $(FORK) $(FMT) $(FMT_LAZY) $(READ) $(SAFE) $(WIN) $(GLOBAL)
+VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(MPROTECT) $(SROP) $(STATIC) $(PIVOT) $(DL) $(FORK) $(PIE) $(FMT) $(FMT_LAZY) $(READ) $(SAFE) $(WIN) $(GLOBAL)
 
 all: $(TARGET)
 variants: $(VARIANTS)
@@ -102,8 +105,8 @@ variants: $(VARIANTS)
 # x86_64 版を `x64/` にクロスビルドする（ホストの aarch64 版を壊さないように別ディレクトリ）。
 # aarch64 ホストでは qemu-x86_64 -L /usr/x86_64-linux-gnu で実行する。verify_x64.sh 参照。
 X64BINS = hello hello_vuln hello_vuln_aslr hello_vuln_nx hello_mprotect hello_srop hello_static \
-          hello_pivot hello_dl hello_fork hello_fmt hello_fmt_lazy hello_read hello_safe hello_win \
-          hello_global
+          hello_pivot hello_dl hello_fork hello_pie hello_fmt hello_fmt_lazy hello_read hello_safe \
+          hello_win hello_global
 
 x64:
 	rm -rf .x64build && mkdir -p .x64build x64
@@ -139,6 +142,9 @@ $(DL): hello_dl.c gadgets.S
 
 $(FORK): hello_fork.c
 	$(CC) $(CFLAGS) -O0 -g -o $@ hello_fork.c
+
+$(PIE): hello_pie.c
+	$(CC) $(CFLAGS) $(PIE_CFLAGS) -o $@ hello_pie.c
 
 $(MPROTECT): hello_mprotect.c gadgets.S
 	$(CC) $(MPROTECT_CFLAGS) -o $@ hello_mprotect.c gadgets.S
