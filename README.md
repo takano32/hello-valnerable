@@ -1513,8 +1513,10 @@ AArch64 版（5 章）:
 - `hello_aarch64_big.c` … Lv14。`read(0, buf, 8192)` で SROP のフレームを入れる。
 - `gadgets_aarch64.S` … `gadget_exec_cmd` / `gadget_jmp_sp` / `gadget_set_x0` (＋`_aligned`) / `gadget_set_x1,x2,x8` / `gadget_syscall` / `gadget_sigreturn`。
 - `exploit_aarch64.py` … `--level 1..21`（`--list` で一覧、`--all` で全部）。各段階の前に `checksec` で緩和策を確認する。`process()` は `aarch64qemu.py` 経由なので、x86_64 ホストでは qemu 越しに走る
-- `levels/` … 段階ごとの実装。`common.py`（定数・起動・checksec・リーク）を各モジュールが `import *` で使い、`registry.py` が段階→（題材・ASLR・期待する緩和策）の表、`__init__.py` が「段階→実装」の振り分けを持つ。段階を足すときは実装モジュールと registry と DISPATCH の3か所
-  - `contrast.py` … Lv2/3 の対照（PIE と NX が何を止めるか）／`fmtstr.py` … Lv5/12/15/19（書式文字列）／`leakread.py` … Lv6/10/17（`read` リーク）／`rop.py` … Lv11/16/20/21（ROP）／`srop.py` … Lv14／`brute.py` … Lv13/18（総当たり）／`simple.py` … Lv1/4/7/8/9（期待どおり動くか）
+- `levels/` … 段階ごとの実装（**1段階 = 1モジュール**）。`common.py` が定数・起動・checksec・リークを持ち、各モジュールは `from .common import *` で受け取る。`registry.py` が「段階 →（モジュール・題材・ASLR・期待する緩和策・マーカー・説明）」の台帳、`__init__.py` が遅延 import の `load()` / `run_level()`
+  - `lv01_no_mitigation.py` … Lv1／`lv02_aslr.py`・`lv03_nx.py` … 対照つきの Lv2/3／`lv04_default_prot.py`／`lv05_fmt_leak.py`・`lv12_fmt_write.py`・`lv15_got_overwrite.py`・`lv19_fmt_read.py` … 書式文字列系／`lv06_read_leak.py`・`lv10_ret2libc.py`・`lv17_mprotect.py` … `read` リーク系／`lv11_rop_chain.py`・`lv16_pivot.py`・`lv20_static_syscall.py`・`lv21_dlresolve.py` … ROP 系／`lv13_fork_canary.py`・`lv18_pie_partial.py` … 総当たり系／`lv14_srop.py`／`lv07_ret2win.py`・`lv08_safe_version.py`・`lv09_global_buf.py` … 番外
+  - `expect.py` … 「期待どおり動くか」だけを見る段階（1/4/7/8/9）の共通本体
+  - 段階を足すときは「実装モジュール（`lvNN_*.py`）・`registry.py`」の2か所（配線の取りこぼしは `tests/test_levels_wiring.py` が捕まえる）
 - `sigframe_dump.c` … カーネルが積む `rt_sigframe` を保存する道具（Lv14 の調査用）。
 - `verify.sh` … `make verify` の実体。clean build から全段階を検証する。
 - `x64qemu.py` … x86_64 の題材を qemu-user 越しに起動するヘルパー（`setarch -R`、ゲスト libc のベース取得）。

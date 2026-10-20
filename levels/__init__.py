@@ -1,37 +1,28 @@
-"""aarch64 の段階を1つずつ別モジュールに分けたもの。
+"""aarch64 の段階を1つずつ別モジュールに分けたもの（`levels_x64/` と同じ形）。
 
 `exploit_aarch64.py --level N` はここから N の実装を引いて呼ぶ。
 共通部分（定数・起動・checksec・リーク）は `levels.common` にあり、各モジュールは
-`from .common import *` で受け取る。
+`from .common import *` で受け取る。台帳は `levels.registry.LEVELS`。
 """
-from . import brute, contrast, fmtstr, leakread, rop, simple, srop
+import importlib
+
 from .registry import LEVELS
 
-# 段階 -> 実装。ここに無い段階は simple（期待どおり動くかだけを見る）
-DISPATCH = {
-    2: lambda: simple.run_simple(2) and contrast.run_level2_contrast(),
-    3: lambda: simple.run_simple(3) and contrast.run_level3_contrast(),
-    5: fmtstr.run_level5,
-    6: leakread.run_level6,
-    10: leakread.run_level10,
-    11: rop.run_level11,
-    12: fmtstr.run_level12,
-    13: brute.run_level13,
-    14: srop.run_level14,
-    15: fmtstr.run_level15,
-    16: rop.run_level16,
-    17: leakread.run_level17,
-    18: brute.run_level18,
-    19: fmtstr.run_level19,
-    20: rop.run_level20,
-    21: rop.run_level21,
-}
+
+def load(level: int):
+    """段階 -> モジュール（遅延 import。1段階だけ動かすときに他を読み込まない）。"""
+    if level not in LEVELS:
+        raise KeyError(f"未知の段階: {level}（--list で一覧）")
+    return importlib.import_module(f"{__name__}.lv{level:02d}_{LEVELS[level]['mod']}")
+
+
+def marker(level: int):
+    return LEVELS[level]["marker"]
 
 
 def run_level(level: int) -> bool:
     """1段階を実行して成否を返す。"""
-    fn = DISPATCH.get(level, simple.run_simple)
-    return fn() if level in DISPATCH else fn(level)
+    return load(level).run()
 
 
-__all__ = ["LEVELS", "DISPATCH", "run_level"]
+__all__ = ["LEVELS", "load", "marker", "run_level"]

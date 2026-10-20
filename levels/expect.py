@@ -1,9 +1,15 @@
-"""期待どおり動くかだけを見る段階（1 / 4 / 7 / 8 / 9）"""
-from .common import *  # noqa: F401,F403 —— 定数・起動・checksec・リークはここから
+"""期待どおり動くかだけを見る段階（1 / 4 / 7 / 8 / 9）の中身。
+
+段階ごとの違いは `registry.py` の期待値（バイナリ・ASLR・緩和策）で表す。
+"""
+from .common import *
+
 from .registry import LEVELS
 
+
 def run_simple(level: int) -> bool:
-    binary, use_aslr, _ = LEVELS[level]
+    e = LEVELS[level]
+    binary, use_aslr = e["binary"], e["aslr"]
     elf = ELF(f"./{binary}", checksec=False)
 
     if level == 8:

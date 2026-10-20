@@ -1,55 +1,62 @@
 #!/usr/bin/python3
 # -*- coding: utf-8 -*-
-"""`levels/` パッケージの配線が壊れていないかだけを見る。
+"""`levels/` の配線が壊れていないかだけを見る（中身は verify.sh の仕事）。
 
-段階の中身（実際に exploit が通るか）は `verify.sh` の仕事なので、ここでは
-「全部の段階が登録されていて、振り分け先が呼べる形になっているか」に絞る。
-リファクタで import が外れた・段階を足して DISPATCH を忘れた、を即座に捕まえる。
+段階の中身（実際に exploit が通るか）は CI のラダーが見る。ここでは
+「21段階が登録され、段階ごとのモジュールが存在し、`run()` を持つか」に絞る。
+リファクタで import が外れた・段階を足して台帳を忘れた、を即座に捕まえる。
 """
-import importlib
-
 import pytest
 
 import levels
+from levels import LEVELS, load, marker
 
-MODULES = ["common", "registry", "contrast", "fmtstr", "leakread",
-           "rop", "srop", "brute", "simple"]
+EXPECT_KEYS = {"relro", "canary", "nx", "pie"}
 
 
 def test_all_levels_registered():
-    assert sorted(levels.LEVELS) == list(range(1, 22))
+    assert sorted(LEVELS) == list(range(1, 22))
 
 
-def test_each_level_entry_has_binary_aslr_and_expectations():
-    for lv, entry in levels.LEVELS.items():
-        binary, aslr, expect = entry
-        assert isinstance(binary, str) and binary.startswith("hello_aarch64"), lv
-        assert isinstance(aslr, bool), lv
-        assert set(expect) == {"relro", "canary", "nx", "pie"}, lv
+def test_each_entry_is_complete():
+    for lv, e in LEVELS.items():
+        assert set(e) == {"mod", "binary", "aslr", "expect", "marker", "desc"}, lv
+        assert e["binary"].startswith("hello_aarch64"), lv
+        assert isinstance(e["aslr"], bool), lv
+        assert set(e["expect"]) == EXPECT_KEYS, lv
+        assert e["desc"], lv
 
 
-@pytest.mark.parametrize("name", MODULES)
-def test_modules_import(name):
-    """1つずつ import できる（共通部品の取りこぼしが無い）。"""
-    importlib.import_module(f"levels.{name}")
+def test_markers_are_documented():
+    """marker は「段階が内部で探す文字列」の記録（重複はあり得る）。
+
+    同じ題材を使う段階は同じマーカーになるのが自然なので、一意性は要求しない。
+    落ちないこと・溢れないことを見る段階だけが None。
+    """
+    assert [lv for lv, e in LEVELS.items() if e["marker"] is None] == [4, 8, 9, 13]
+    for lv, e in LEVELS.items():
+        if e["marker"] is not None:
+            assert e["marker"].strip(), lv
 
 
-def test_dispatch_entries_are_callable():
-    for lv, fn in levels.DISPATCH.items():
-        assert lv in levels.LEVELS, f"DISPATCH に未知の段階 {lv}"
-        assert callable(fn), lv
+@pytest.mark.parametrize("lv", range(1, 22))
+def test_module_exists_and_exposes_run(lv):
+    mod = load(lv)
+    assert mod.__name__.startswith(f"levels.lv{lv:02d}_")
+    assert callable(getattr(mod, "run", None))
 
 
-def test_run_level_exists_for_every_level():
-    """DISPATCH に無い段階（1/4/7/8/9）は simple に落ちる。落ち先も呼べる形か。"""
-    missing = [lv for lv in levels.LEVELS if lv not in levels.DISPATCH]
-    assert missing == [1, 4, 7, 8, 9], missing
-    assert callable(levels.simple.run_simple)
+def test_marker_helper_matches_registry():
+    for lv in LEVELS:
+        assert marker(lv) == LEVELS[lv]["marker"]
 
 
-def test_exploit_cli_exposes_the_same_levels():
-    """CLI の choices が registry と同じ集合であること。"""
-    import exploit_aarch64 as cli  # noqa: F401  （import できること自体も見る）
+def test_unknown_level_is_rejected():
+    with pytest.raises(KeyError):
+        load(99)
 
-    assert sorted(levels.LEVELS) == list(range(1, 22))
+
+def test_cli_exposes_the_same_levels():
+    import exploit_aarch64 as cli
+
     assert hasattr(cli, "main")
