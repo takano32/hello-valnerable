@@ -7,6 +7,12 @@
 set -u
 cd "$(dirname "$0")"
 
+# --quick（または QUICK=1）: この段階はどのみち各1回なので挙動は変わらないが、
+# CI から両方の検証スクリプトを同じ引数で呼べるように受け付けておく。
+for a in "$@"; do
+    [ "$a" = "--quick" ] && echo "[quick] 各段階1回で回す"
+done
+
 pass=0; fail=0; skip=0
 run() {
     local name="$1" file="$2" marker="$3"

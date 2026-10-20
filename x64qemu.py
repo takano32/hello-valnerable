@@ -16,9 +16,29 @@ import platform
 from pwn import ELF, process
 
 X64DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "x64")
-LIBC_PATH = "/usr/x86_64-linux-gnu/lib/libc.so.6"
 QEMU = ["qemu-x86_64", "-L", "/usr/x86_64-linux-gnu"]
 HOST_IS_X64 = platform.machine() in ("x86_64", "amd64")
+
+# ゲストの libc はホストのアーキテクチャで置き場所が違う。
+#   aarch64 ホスト … cross の libc（/usr/x86_64-linux-gnu/lib/…）を qemu が使う
+#   x86_64 ホスト  … そのホスト自身の libc をそのまま使う（ネイティブ実行）
+# 先に存在するほうを採る。CI の ubuntu-26.04（x64）と ubuntu-26.04-arm（arm64）の
+# 両方で、この解決だけで動く。
+_LIBC_CANDIDATES = (
+    "/lib/x86_64-linux-gnu/libc.so.6",
+    "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "/usr/x86_64-linux-gnu/lib/libc.so.6",
+)
+
+
+def _find_libc() -> str:
+    for p in _LIBC_CANDIDATES:
+        if os.path.exists(p):
+            return p
+    return _LIBC_CANDIDATES[-1]
+
+
+LIBC_PATH = _find_libc()
 
 
 def binary(name: str) -> str:
@@ -76,3 +96,32 @@ def libc_for(pid: int):
     if base is not None:
         libc.address = base
     return libc
+
+
+def libc_ret_offset(idx: int = 41, name: str = "hello_fmt", tries: int = 20):
+    """「main から戻る先（libc 内）」が libc 先頭から何バイトかを1回だけ実測する。
+
+    以前は `LIBC_RET_OFF = 0x2a601` を定数で持っていたが、これは cross の libc 用の値で、
+    ホストのディストロが違えば当然ズレる（CI のネイティブ x64 では別物になる）。
+    「攻撃側は使う libc を知っている」という前提を、定数の埋め込みではなく
+    手元の libc での実測として表すための道具。
+
+    較正用にプロセスを1つ余分に起動するだけで、本番のプロセスには maps を読ませない。
+    """
+    for _ in range(tries):
+        io = spawn(name, no_aslr=False)
+        try:
+            io.sendline(f"%{idx}$p".encode())
+            line = io.recvline(timeout=5).decode(errors="replace").strip()
+            ret = int(line, 16)
+            base = libc_base(io.pid)
+        except (ValueError, OSError):
+            io.close()
+            continue
+        io.close()
+        if base is None:
+            continue
+        off = ret - base
+        if 0 < off < 0x200000:
+            return off
+    return None

@@ -7,6 +7,14 @@ PY=/usr/bin/python3
 LOGDIR=$(mktemp -d)
 fail=0
 
+# --quick（または QUICK=1）: 確率要素のある段階の10回集計を省く。
+# push/PR の快速ゲート用。夜間のフルは既定のまま（各10回）。
+quick=0
+for a in "$@"; do
+    [ "$a" = "--quick" ] && quick=1
+done
+[ "${QUICK:-0}" = "1" ] && quick=1
+
 echo "== clean build =="
 rm -f hello_aarch64 hello_aarch64_nx hello_aarch64_pie hello_aarch64_prot \
       hello_aarch64_fmt hello_aarch64_fmt_lazy hello_aarch64_pivot hello_aarch64_read \
@@ -27,6 +35,9 @@ for lv in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21; do
     fi
 done
 
+if [ "$quick" -eq 1 ]; then
+    echo "== --quick: 確率要素のある段階の10回集計は省略 =="
+else
 echo "== 確率要素のある段階の成功率（各10回） =="
 for lv in 5 6 10 12 13 14 15 17 19; do
     ok=0
@@ -40,6 +51,7 @@ for lv in 5 6 10 12 13 14 15 17 19; do
     printf 'Lv%s 成功率 %s/10\n' "$lv" "$ok"
     [ "$ok" -eq 10 ] || fail=1
 done
+fi
 
 echo "== 結果 =="
 if [ "$fail" -eq 0 ]; then

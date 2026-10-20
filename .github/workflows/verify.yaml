@@ -1,0 +1,79 @@
+name: verify
+
+# 段階の検証。狙いは「全段階が、少なくとも1回はそのアーキのホストでネイティブに走る」こと。
+#   ubuntu-26.04      … x86_64 ネイティブ（x64 の段階）＋ aarch64 のビルド確認
+#   ubuntu-26.04-arm  … aarch64 ネイティブ（aarch64 の段階）＋ x64 を qemu 越し
+# 26.04 を選ぶのは、手元（Ubuntu 26.04 / gcc 15.2）で測った定数と突き合わせるため。
+#
+# 期待値には環境依存の定数が残っている（例: libc の戻り先オフセット、フレームの
+# オフセット、-fcf-protection の有無で変わる PLT0）。イメージが違えば落ちうるので、
+# 落ちた段階は「定数を実行時に導出する」か「イメージごとの期待値表に分ける」で直す。
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    - cron: "0 18 * * *"        # UTC 18:00 = JST 03:00。夜間は確率系を10回ずつ回す
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: verify (${{ matrix.arch }} native)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-26.04
+            arch: x86_64
+          - os: ubuntu-26.04-arm
+            arch: aarch64
+    env:
+      # push / PR は快速ゲート（各段階1回）。夜間と手動はフル（確率系を10回）。
+      QUICK: ${{ github.event_name == 'schedule' && '0' || '1' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 依存を入れる
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential python3-pip checksec qemu-user \
+            gcc-x86-64-linux-gnu libc6-dev-amd64-cross binutils-x86-64-linux-gnu \
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu
+          # pwntools は apt に無い版があるので pip も許す（スクリプトは /usr/bin/python3 で動く）
+          python3 -c 'import pwn' 2>/dev/null || pip install --break-system-packages pwntools
+
+      - name: ツールの版を記録
+        run: |
+          uname -m
+          cc --version | head -1
+          python3 -c 'import pwn; print("pwntools", pwn.version[0])'
+          checksec --version | head -1
+          qemu-x86_64 --version | head -1 || true
+
+      - name: ネイティブ（自アーキの段階・SKIP なしを要求）
+        run: make verify-native
+
+      - name: クロス（aarch64 ホストで x64 を qemu 越しに。手元と同じ経路）
+        if: matrix.arch == 'aarch64'
+        run: |
+          make x64
+          ./verify_x64.sh $([ "$QUICK" = "1" ] && echo --quick || true)
+
+      # aarch64 を qemu で走らせるには x64qemu.py の逆向き（-L /usr/aarch64-linux-gnu 付きの
+      # ラッパ）が要る。まだ無いので、x64 ホストではビルドが通ることだけ確認する。
+      - name: 反対アーキのビルド確認（x64 ホストでは実行しない）
+        if: matrix.arch == 'x86_64'
+        run: make aarch64 CC=aarch64-linux-gnu-gcc
+
+      - name: 失敗したときのログを上げる
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-logs-${{ matrix.arch }}
+          path: |
+            /tmp/*.log
+            /tmp/x64_*.log
+          if-no-files-found: ignore

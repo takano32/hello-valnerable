@@ -1,6 +1,12 @@
 CC = cc
 CFLAGS = -Wall
 
+# x64 をビルドするコンパイラ。aarch64 ホストでは cross の gcc を使うが、
+# x86_64 ホスト（CI の ubuntu-26.04 など）ではホストの cc をそのまま使える。
+#   make x64 X64CC=cc
+X64CC ?= x86_64-linux-gnu-gcc
+QUICK ?=
+
 TARGET = hello
 
 # 検証用: 各種緩和策を外した「脆弱バイナリ」
@@ -102,13 +108,13 @@ X64BINS = hello hello_vuln hello_vuln_aslr hello_vuln_nx hello_mprotect hello_sr
 x64:
 	rm -rf .x64build && mkdir -p .x64build x64
 	cp *.c *.S Makefile .x64build/
-	$(MAKE) -C .x64build CC=x86_64-linux-gnu-gcc variants
-	$(MAKE) -C .x64build CC=x86_64-linux-gnu-gcc hello
+	$(MAKE) -C .x64build CC=$(X64CC) variants
+	$(MAKE) -C .x64build CC=$(X64CC) hello
 	for f in $(X64BINS); do cp .x64build/$$f x64/$$f; done
 	rm -rf .x64build
 	@echo "built: $$(ls x64 | tr '\n' ' ')"
 
-.PHONY: x64 verify-all
+.PHONY: x64 verify-all verify-native
 
 $(TARGET): hello.c
 	$(CC) $(CFLAGS) -o $@ $<
@@ -216,12 +222,24 @@ aarch64: $(AARCH64) $(AARCH64_NX) $(AARCH64_PIE) $(AARCH64_PROT) $(AARCH64_FMT) 
 
 # clean build から全段階の期待結果を検証する（要 checksec / python3-pwntools）
 verify:
-	./verify.sh
+	./verify.sh $(if $(QUICK),--quick)
+
+# ホストのアーキテクチャで、そのアーキの段階をネイティブに回す（CI と手元の共通入口）。
+#   aarch64 ホスト … そのまま verify.sh
+#   x86_64 ホスト  … x64 をホストの cc でビルドして verify_x64.sh（qemu を通さない）
+verify-native:
+	@case "$$(uname -m)" in \
+	  aarch64|arm64) \
+	    echo "== native: aarch64 =="; ./verify.sh $(if $(QUICK),--quick) ;; \
+	  x86_64|amd64) \
+	    echo "== native: x86_64 =="; $(MAKE) x64 X64CC=cc && ./verify_x64.sh $(if $(QUICK),--quick) ;; \
+	  *) echo "未対応のアーキテクチャ: $$(uname -m)" >&2; exit 1 ;; \
+	esac
 
 # aarch64（ネイティブ）と x64（qemu 越し）をまとめて回す。x64 側は `make x64` が前提。
 verify-all: aarch64 x64
-	./verify.sh
-	./verify_x64.sh
+	./verify.sh $(if $(QUICK),--quick)
+	./verify_x64.sh $(if $(QUICK),--quick)
 
 .PHONY: verify
 
