@@ -21,6 +21,8 @@ run() {
         pass=$((pass+1))
     else
         echo "FAIL $name ($file)  ログ: /tmp/x64_$name.log"
+        # CI のログだけで原因が分かるように、失敗した段階のログ末尾をここに出す
+        tail -15 "/tmp/x64_$name.log" 2>/dev/null | sed 's/^/    /'
         fail=$((fail+1))
     fi
 }
@@ -63,3 +65,5 @@ run "Lv13" exploit_fork.py    "FORK_CANARY_LV13"
 echo
 echo "PASS=$pass FAIL=$fail SKIP=$skip"
 [ "$fail" -eq 0 ] && echo "ALL PASS (Lv1 は qemu の制約で別扱い)" || echo "FAIL あり"
+# ここを忘れると、失敗してもスクリプトが 0 で終わって CI が緑になる（実際に踏んだ）
+exit "$fail"

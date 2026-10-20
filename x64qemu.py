@@ -38,7 +38,8 @@ def _find_libc() -> str:
     return _LIBC_CANDIDATES[-1]
 
 
-LIBC_PATH = _find_libc()
+# HELLO_LIBC で明示できる（別ディストロの libc を -L で当てて試すとき用）
+LIBC_PATH = os.environ.get("HELLO_LIBC") or _find_libc()
 
 
 def binary(name: str) -> str:
