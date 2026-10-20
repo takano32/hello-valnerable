@@ -891,12 +891,27 @@ PWNED_LIBC_AARCH64
 
 `system` から戻る先は用意していないので、コマンド実行後にプロセスは SIGBUS で落ちる。マーカーが出たことで乗っ取りを判定している。
 
-**12. 段階の対応表（aarch64）**
+**13. Lv2 の対照実験: ASLR が効くのは PIE のときだけ**
+
+Lv2 は「ASLR 有効でも同じペイロードで通る」だが、それだけだと ASLR が何に効くのか分からない。PIE だけを有効化した `hello_aarch64_pie` を足して、同じ固定アドレスを撃ち比べる。
+
+```console
+$ /usr/bin/python3 exploit_aarch64.py --level 2
+[*] 固定アドレス 0x400e08 を両方に撃つ
+[*] no-pie: exit=0 乗っ取り=成功
+[*] pie: exit=-11 乗っ取り=失敗
+[*] Lv2 対照: ASLR 有効でも No PIE なら固定アドレスで届く。PIE なら届かない
+RESULT: Lv2 PASS
+```
+
+差は `-fPIE -pie` の1点だけ（`-fno-stack-protector -z execstack` は両方に付く）。PIE 版では `gadget_exec_cmd` のオフセットが `0xf44` になり、実行時のアドレスはベース + `0xf44`。ベースは毎回変わるので、固定の `0x400e08` は存在しないアドレスを指して SIGSEGV になる。ASLR そのものではなく **PIE の有無**が固定アドレスを殺している、という切り分けになる。
+
+**14. 段階の対応表（aarch64）**
 
 | x86_64 版 | aarch64 版 | 実測結果 |
 | --- | --- | --- |
 | Lv1 `hello_vuln` | `hello_aarch64`（ASLR 無効） | PWNED |
-| Lv2 ASLR | `hello_aarch64`（ASLR 有効） | PWNED（可変アドレスを含まない） |
+| Lv2 ASLR | `hello_aarch64`（ASLR 有効） | PWNED（可変アドレスを含まない）。対照の `hello_aarch64_pie` は SIGSEGV |
 | Lv3 NX | `hello_aarch64_nx` | PWNED（.text ガジェットなので NX 無関係） |
 | Lv4 防御フル | `hello_aarch64_prot` | 不可（canary で abort） |
 | Lv5 書式文字列 | `hello_aarch64_fmt` | PWNED（%p で canary + PIE） |

@@ -8,7 +8,7 @@ LOGDIR=$(mktemp -d)
 fail=0
 
 echo "== clean build =="
-rm -f hello_aarch64 hello_aarch64_nx hello_aarch64_prot \
+rm -f hello_aarch64 hello_aarch64_nx hello_aarch64_pie hello_aarch64_prot \
       hello_aarch64_fmt hello_aarch64_read hello_aarch64_safe \
       hello_aarch64_win hello_aarch64_global
 if ! make aarch64; then
