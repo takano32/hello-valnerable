@@ -32,9 +32,53 @@ gadget_jmp_sp:
 .global gadget_set_x0
 .type gadget_set_x0, %function
 gadget_set_x0:
-    ldp x0, x30, [sp, #8]!
+    ldp x0, x30, [sp], #16
     ret
 .size gadget_set_x0, . - gadget_set_x0
+
+/*
+ * Lv10 (ret2libc) 用。vuln の epilogue 直後の sp は 16 バイト境界から 8 ずれているので、
+ * 前置きの +8 で境界を合わせてから ret する。ROP チェーンでは使わない。
+ */
+.global gadget_set_x0_aligned
+.type gadget_set_x0_aligned, %function
+gadget_set_x0_aligned:
+    ldp x0, x30, [sp, #8]!
+    ret
+.size gadget_set_x0_aligned, . - gadget_set_x0_aligned
+
+/*
+ * ROP チェーン用。aarch64 の ret は x30 を見るので、各ガジェットが
+ * 「設定したいレジスタ」と「次に飛ぶ先 (x30)」を同時にスタックから取る形になる。
+ * x86 の pop rdi ; ret の感覚で繋ぐと、x30 を更新し忘れて暴走する。
+ */
+.global gadget_set_x1
+.type gadget_set_x1, %function
+gadget_set_x1:
+    ldp x1, x30, [sp], #16
+    ret
+.size gadget_set_x1, . - gadget_set_x1
+
+.global gadget_set_x2
+.type gadget_set_x2, %function
+gadget_set_x2:
+    ldp x2, x30, [sp], #16
+    ret
+.size gadget_set_x2, . - gadget_set_x2
+
+.global gadget_set_x8
+.type gadget_set_x8, %function
+gadget_set_x8:
+    ldp x8, x30, [sp], #16
+    ret
+.size gadget_set_x8, . - gadget_set_x8
+
+.global gadget_syscall
+.type gadget_syscall, %function
+gadget_syscall:
+    svc #0
+    ret
+.size gadget_syscall, . - gadget_syscall
 
 /*
  * 0x674 バイトの詰め物。
@@ -46,7 +90,7 @@ gadget_set_x0:
  * 非 PIE 版 0xe08 / PIE 版 0x1084 に置いている。
  * x86 で 0x0a を含むアドレスを避けるのと同じ理由（ARM は 0x0b も食らう）。
  */
-.space 0x674
+.space 0x64c
 
 .global gadget_exec_cmd
 .type gadget_exec_cmd, %function
@@ -77,6 +121,7 @@ cmd:
     .asciz "id; uname -m; echo PWNED_AARCH64"
 .size cmd, . - cmd
 
+.balign 8
 .global argv
 .type argv, %object
 argv:
@@ -85,3 +130,20 @@ argv:
     .quad cmd
     .quad 0
 .size argv, . - argv
+
+/* ROP チェーン段階（Lv11）用のコマンドと argv */
+.global cmd_rop
+.type cmd_rop, %object
+cmd_rop:
+    .asciz "id; uname -m; echo PWNED_ROP_AARCH64"
+.size cmd_rop, . - cmd_rop
+
+.balign 8
+.global argv_rop
+.type argv_rop, %object
+argv_rop:
+    .quad binsh
+    .quad dashc
+    .quad cmd_rop
+    .quad 0
+.size argv_rop, . - argv_rop
