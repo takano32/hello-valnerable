@@ -43,6 +43,8 @@ run "Lv1b" exploit_mprotect.py "PWNED_MPROTECT_X64"
 run "SROP" exploit_srop.py    "SROP_EXIT_42"
 # Lv15: 部分 RELRO の printf@got を system に差し替える（aarch64 の Lv15 と対）
 run "Lv15" exploit_fmt_lazy.py "GOT_OVERWRITE_LV15"
+# Lv19: %s で GOT を読み、libc の先頭が ELF であることまで確かめる（任意読み出し）
+run "Lv19" exploit_fmt_read.py "ARBITRARY_READ_LV19"
 
 echo
 echo "PASS=$pass FAIL=$fail SKIP=$skip"

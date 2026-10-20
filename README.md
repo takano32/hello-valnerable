@@ -27,6 +27,7 @@
 | [5](#レベル-5-リーク口が-1-つあると陥落書式文字列バグ) | 防御フル ＋ 書式文字列バグ | Canary・NX・PIE・ASLR | 普通〜難 | リーク → ret2libc で陥落 | `exploit_fmt.py` |
 | [6](#レベル-6-入力-api-を-read-にしただけでも陥落) | 防御フル ＋ 入力が `read()` | Canary・NX・PIE・ASLR | 普通〜難 | 書式バグ無しでも陥落 | `exploit_read.py` |
 | [7](#レベル-7-部分-relro-の-got-を書き換えるaarch64-の-lv15-と対) | 防御フル ＋ **部分 RELRO** | Canary・NX・PIE・ASLR・RELRO=partial | 難しい | `printf@got` を `system` に | `exploit_fmt_lazy.py` |
+| [8](#レベル-8-s-で任意の場所を読むaarch64-の-lv19-と対) | 防御フル ＋ 書式文字列バグ（読み出し側） | Canary・NX・PIE・ASLR・Full RELRO | 難しい | GOT を読んで libc を特定 | `exploit_fmt_read.py` |
 | [番外](#番外編その他のパターン) | ret2win / 正しい修正 / グローバル変数 / `gets` | さまざま | — | さまざま | `exploit_win.py` ほか |
 
 💡 **「脆弱な `scanf` は本当に脆弱なのか？」への答えを先に**: `scanf` のバッファオーバーフローは確かに本物の脆弱性です。
@@ -41,7 +42,7 @@
 ## いまの状態（aarch64 と x64）
 
 - **AArch64（ネイティブ）**: Lv1〜Lv21 の21段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で 10/10
-- **x86_64（qemu 越し）**: `make x64` で `x64/` にクロスビルドし、`./verify_x64.sh` で Lv2〜Lv7・Lv1b（mprotect 版）・SROP（`exploit_srop.py`、終了コード 42）・Lv15（部分 RELRO の GOT 書き換え）が PASS。Lv1（`-z execstack`）だけは qemu の制約で SKIP
+- **x86_64（qemu 越し）**: `make x64` で `x64/` にクロスビルドし、`./verify_x64.sh` で Lv2〜Lv7・Lv1b（mprotect 版）・SROP（`exploit_srop.py`、終了コード 42）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）が PASS。Lv1（`-z execstack`）だけは qemu の制約で SKIP
 - **まとめて回す**: `make verify-all`
 - qemu 越しの検証をどこまで信用するかは [付録D.5](#d5-qemu-越しの検証をどこまで信用するか) に実測つきでまとめた
 
@@ -51,7 +52,7 @@
 - [1. 題材の `hello.c` とバグ](#1-題材の-helloc-とバグ)
 - [2. 「本当に脆弱？」― 緩和策という綱引き](#2-本当に脆弱--緩和策という綱引き)
 - [3. 環境を準備する](#3-環境を準備する)
-- [4. x86_64 を攻略する（Lv1〜Lv7＋番外）](#4-x86_64-を攻略するlv1lv7番外)
+- [4. x86_64 を攻略する（Lv1〜Lv8＋番外）](#4-x86_64-を攻略するlv1lv8番外)
 - [5. AArch64（ARM64）を攻略する（Lv1〜Lv20）](#5-aarch64arm64を攻略するlv1lv20)
 - [6. まとめ：危険度は文脈しだい](#6-まとめ危険度は文脈しだい)
 - [検証（`make verify`）](#検証make-verify)
@@ -351,7 +352,7 @@ $ cat /proc/sys/kernel/randomize_va_space
 
 ---
 
-## 4. x86_64 を攻略する（Lv1〜Lv7＋番外）
+## 4. x86_64 を攻略する（Lv1〜Lv8＋番外）
 
 ここからが本編です。`hello.c` のソースには一切手を加えず、**ビルドオプションだけ**を変えて防御を 1 段ずつ強くしていきます。
 （一部のレベルでは、現実の規模のプログラムなら必ず持っている ROP ガジェットを、補助ファイル [`gadgets.S`](./gadgets.S) で供給します。）
@@ -705,6 +706,33 @@ uid=1001(takano32) gid=1001(takano32) groups=...
 実測は 10 回で **10/10**（全部 attempt 1）。判定は書き換え後の `printf("id")` が `system("id")` として走った `uid=` で、ペイロード自身の echo では見ていません。
 
 > ⚠️ **qemu 越しの注意**：`qemu-x86_64` はゲストの PIE を `0x555555556000` に**固定で**置きます（`/proc/<pid>/maps` と、ASLR 有効のまま5回測って確認）。だからこの箱では `%45$p` が毎回同じ値になり、PIE リークが無くても通ってしまいます。スクリプト側は固定値を使わず、リーク値から `main` のオフセットを引いて base を出しています。
+
+### レベル 8: `%s` で任意の場所を読む（aarch64 の Lv19 と対）
+
+`%s` は引数を**アドレス**として扱い、その先を NUL まで出力します。書式文字列バグの読み出し側は、ここまで来ると「リーク口」ではなく**任意読み出し**です。題材は Lv5 と同じ [`hello_fmt`](./hello_fmt.c)（Full RELRO のままでよい。GOT は**書けないが読める**）。
+
+読み出しは `buf+96` に目的のアドレスを 8 バイト置いて `%18$s`（実測: 18 番 = buf+96）。埋めは `\x00` にします。`scanf("%s")` は NUL を普通のバイトとして書くので、printf 側は書式の直後で止まり、余計な文字が混ざりません。
+
+流れは3手。
+
+1. `%45$p` で PIE（`main` のアドレス）
+2. `%s` で `putchar@got` を読み、libc のベースを出す
+3. libc の先頭を読んで `\x7fELF` を確認する（それらしい値で終わらせない自己検証）
+
+```console
+$ python3 exploit_fmt_read.py
+  printf@got=0x555555559fc8 は 0 バイトしか読めない
+pie=0x555555556000 putchar@got=0x555555559fb8 -> 0xeaeb6ec90e80 libc=0xeaeb6ec00000
+libc 先頭 4 バイト: b'\x7fELF' (attempt 1)
+ARBITRARY_READ_LV19
+```
+
+実測は 10 回で **10/10**（9 回が attempt 1、1 回は libc のベースに `0x20` が混じって読めず attempt 2）。
+
+罠が2つ。
+
+- **`printf@got` は空になる。** `printf` のアドレスは下位バイトが `0x00` のことが多く、`%s` は 1 バイトも出さずに終わります。この題材の実測では `printf@got` が 0 バイト、`putchar@got` が 6 バイト。GOT エントリを決め打ちせず、読めた長さで選ぶ
+- **アドレスに空白バイトが混じると撃てない。** `scanf("%s")` は `0x09〜0x0d` と `0x20` で切れるので、libc のベースに `0x20` が入った回はプロセスごとやり直す
 
 ### 番外編：その他のパターン
 
@@ -1131,7 +1159,7 @@ reloc_arg = 3 * (&GOT[n] - &GOT[2]) - 24
 | （x64 には無い） | Lv16 | `hello_aarch64_pivot` | x29 を壊して `mov sp, x29` でピボット |
 | （x64 には無い） | Lv17 | `hello_aarch64_read` | `mprotect` で NX を外してスタック実行 |
 | （x64 には無い） | Lv18 | `hello_aarch64_piebrute` | 戻り先の下位 2 バイトだけ書き換える |
-| （x64 には無い） | Lv19 | `hello_aarch64_fmt` | `%17$s` で任意のアドレスを読む |
+| [Lv8](#レベル-8-s-で任意の場所を読むaarch64-の-lv19-と対) | Lv19 | `hello_aarch64_fmt` / `hello_fmt` | `%17$s`（x64 は `%18$s`）で任意のアドレスを読む |
 | （x64 には無い） | Lv20 | `hello_aarch64_static` | 静的リンクで libc 無し・syscall 直叩き |
 | （x64 には無い） | Lv21 | `hello_aarch64_dl` | ret2dlresolve（libc のリーク無し） |
 
@@ -1281,6 +1309,7 @@ AArch64 版（5 章）:
 - `hello_srop.c` … x64 の SROP 用題材（`read(0, buf, 2048)`、NX 有効・No PIE・カナリア無し）。
 - `exploit_srop.py` … x64 の SROP。自作の sigframe で全レジスタを復元して `exit(42)`（`cs`/`ss` とフレーム位置が要点）。
 - `exploit_fmt_lazy.py` … x64 の Lv15（レベル7）。部分 RELRO の `printf@got` を `system` に差し替える。`hello_fmt_lazy` は `hello_fmt.c` を `-Wl,-z,relro,-z,lazy` でビルドしただけの変種。
+- `exploit_fmt_read.py` … x64 の Lv19（レベル8）。`%s` で GOT を読んで libc のベースを出し、libc 先頭の `\x7fELF` で自己検証する。
 - `sigframe_dump_x64.c` … x86_64 の `rt_sigframe` を保存する道具（レイアウトの実測用）。
 - `verify_x64.sh` … x64 の段階を qemu 越しに回す検証（`make x64` のあとに実行）。
 
@@ -1296,6 +1325,7 @@ AArch64 版（5 章）:
 - **SROP で `fpsimd_context` を落とした**。`__reserved` をゼロで埋めれば通ると考えたが、+592 に magic `0x46508001` のレコードが無いとカーネルは不正なフレームとして落とす
 - **Lv10 の判定が嘘だった**。`system` に渡すコマンド文字列を vuln 側が echo するので、`"PWNED_LIBC_AARCH64" in out` は system が走っていなくても真になる。`uid=` を見るように直した。一度「Lv10 通った」と報告したが、あれは根拠が甘かった
 - **Lv5 を別プロセスで撃って 0/10**。リークと本番を分けると、カナリアも PIE も別の値になる。同一プロセスで撃ち直す必要がある
+- **`%s` で GOT を読んだら 0 バイトだった**。`printf` のアドレスは下位バイトが `0x00` なので、`%s` は NUL で即終了して何も出さない。「読み出しに失敗した」のではなく「読めたが空」。`putchar@got` に変えたら 6 バイト取れた
 - **`%0c` は 0 文字ではなく 1 文字出る**。`%hn` を `%<差分>c` で積み上げる書き方で、差分が 0 のときに `%0c` を出すとカウンタが 1 文字ぶん進み、以降の書き込みが全部ずれる。x64 の Lv15 で GOT に書いた値が 2 だけ大きい `0x4445` になり、「アドレスは合っているのに飛んだ先で SIGSEGV/SIGILL」という形で出た。差分 0 のときは `%c` を付けず `%<idx>$hn` だけを出す
 - **fork 版が `strcpy` では総当たりできない**。`strcpy` は終端 NUL を書くので、カナリアの `0x00` を狙って書けない。「長さ 2 バイト + 本体」のバイナリ入力に変えて解決した
 - **1 クラッシュ 1.14 秒**。この箱の `core_pattern` は apport へのパイプで、落ちるたびに外部プロセスが起動する。900 回総当たりすると 16 分かかるので、サーバ側で `prctl(PR_SET_DUMPABLE, 0)` を入れた（0.002 秒になった）
@@ -1337,14 +1367,14 @@ $ x86_64-linux-gnu-gcc -static -o hello_x64 hello.c && ./hello_x64   # static �
 **`-L` を忘れると動かない。** ホストに `/lib64/ld-linux-x86-64.so.2` が無いので、`qemu-x86_64 ./hello` は `Could not open '/lib64/ld-linux-x86-64.so.2'` で落ちる。cross の libc は `/usr/x86_64-linux-gnu/` にあるので、そこを教える。ret2libc のオフセットが要るときは `/usr/x86_64-linux-gnu/lib/libc.so.6` を ELF で読む。
 
 
-**x64 の段階を qemu 越しに実際に通した結果（実測）。** 専用の `make x64` を足して、`x64/` にクロスビルドする（ホストの aarch64 バイナリを上書きしない）。`./verify_x64.sh` で Lv2〜Lv7・Lv1b・SROP・Lv15 が通り、Lv1 だけは qemu の制約で SKIP になる。
+**x64 の段階を qemu 越しに実際に通した結果（実測）。** 専用の `make x64` を足して、`x64/` にクロスビルドする（ホストの aarch64 バイナリを上書きしない）。`./verify_x64.sh` で Lv2〜Lv7・Lv1b・SROP・Lv15・Lv19 が通り、Lv1 だけは qemu の制約で SKIP になる。
 
 ```console
 $ make x64
 $ ./verify_x64.sh
 SKIP Lv1 (exploit.py): qemu-user はゲストのスタックを rw- でマップするため、-z execstack の段階は実演できない
-PASS Lv2 / Lv3 / Lv4 / Lv5 / Lv6 / Lv7 / Lv1b / SROP / Lv15
-PASS=9 FAIL=0 SKIP=1
+PASS Lv2 / Lv3 / Lv4 / Lv5 / Lv6 / Lv7 / Lv1b / SROP / Lv15 / Lv19
+PASS=10 FAIL=0 SKIP=1
 ```
 
 移植で分かったことを4つ。
