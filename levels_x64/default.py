@@ -1,4 +1,5 @@
-#!/usr/bin/env python3
+"""exploit_default.py の段階。"""
+from .common import *  # noqa: F401,F403
 # -*- coding: utf-8 -*-
 """
 デフォルトの防御機構が全部有効な `hello`(= make で作る通常ビルド)に対する探索。
@@ -22,33 +23,12 @@
 
 学習・検証目的のみ。
 """
-import os
-import pty
-import select
-import subprocess
-import termios
-import time
 
-from x64qemu import argv, binary
 
 BIN = "hello"
 OFFSET_TO_CANARY = 264   # gdb で確認: buf→canary
 
 
-def _read_for(fd, t=0.3):
-    out, end = b"", time.time() + t
-    while time.time() < end:
-        r, _, _ = select.select([fd], [], [], 0.05)
-        if r:
-            try:
-                d = os.read(fd, 4096)
-            except OSError:
-                break
-            if not d:
-                break
-            out += d
-            end = time.time() + t
-    return out
 
 
 def demo_canary_aborts():
@@ -75,7 +55,7 @@ def demo_no_leak():
     payload = b"A" * OFFSET_TO_CANARY + b"B"   # 末尾 B が canary の LSB を上書き
     os.write(m, payload + b"\n")               # 改行でトークン終端 → puts が echo
     time.sleep(0.2)
-    body = _read_for(m).split(b"\n")[0].rstrip(b"\r")
+    body = read_for(m).split(b"\n")[0].rstrip(b"\r")
     p.kill(); os.close(m)
 
     leaked = len(body) - len(payload)
@@ -95,5 +75,19 @@ def main():
     print("      (real な leak 口 = printf(buf) や read() があれば話は別。README 参照)")
 
 
-if __name__ == "__main__":
-    main()
+def run() -> bool:
+    """段階を実行して成否だけを返す（CLI が RESULT 行を出す）。
+
+    旧スクリプトの `main()` は「成功なら return 0 / 失敗なら return 1」のもの、
+    何も返さず print で終わるもの、`sys.exit(0/1)` で終わるものが混在しているので、
+    3つとも同じ意味に畳む（None は成功、SystemExit はそのコード）。
+    """
+    try:
+        rc = main()
+    except SystemExit as e:
+        rc = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+    if rc is None:            # print だけで終わる段階は成功扱い
+        return True
+    if isinstance(rc, bool):  # True/False を返す段階（mprotect）
+        return rc
+    return rc == 0            # 0/1 を返す段階

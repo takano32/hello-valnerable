@@ -1,4 +1,5 @@
-#!/usr/bin/python3
+"""exploit_fork.py の段階。"""
+from .common import *  # noqa: F401,F403
 # -*- coding: utf-8 -*-
 """fork サーバで canary を1バイトずつ総当たりする（x64 / qemu 越し）。aarch64 の Lv13 と対。
 
@@ -13,13 +14,9 @@
 LSB は 0x00 と分かっているので 7 バイト × 平均 128 回 ≈ 900 fork。最後に
 「回収した値で通る」「わざと間違えると SIGABRT」の両方を確かめる（対照実験）。
 """
-import sys
 
-from pwn import context
 
-from x64qemu import spawn
 
-context.clear(arch="amd64", os="linux", log_level="error")
 
 BIN = "hello_fork"
 # buf[64] だが、この x64 ビルドでは gcc が `sub rsp, 0x60` として
@@ -82,5 +79,19 @@ def main():
     return 1
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+def run() -> bool:
+    """段階を実行して成否だけを返す（CLI が RESULT 行を出す）。
+
+    旧スクリプトの `main()` は「成功なら return 0 / 失敗なら return 1」のもの、
+    何も返さず print で終わるもの、`sys.exit(0/1)` で終わるものが混在しているので、
+    3つとも同じ意味に畳む（None は成功、SystemExit はそのコード）。
+    """
+    try:
+        rc = main()
+    except SystemExit as e:
+        rc = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+    if rc is None:            # print だけで終わる段階は成功扱い
+        return True
+    if isinstance(rc, bool):  # True/False を返す段階（mprotect）
+        return rc
+    return rc == 0            # 0/1 を返す段階

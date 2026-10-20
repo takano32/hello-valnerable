@@ -1,0 +1,70 @@
+"""x64 の各段階で共有する道具。
+
+`x64qemu`（qemu 越しの起動・ゲストの libc）と pwn の道具を1か所にまとめ、
+各段階のモジュールは `from .common import *` で受け取る。
+pty を使う段階（書式文字列・`read` リーク）の対話補助と、`/proc/<pid>/maps` から
+実行ファイルのベースを取る関数もここに置く（3本のスクリプトに写経されていた）。
+"""
+import argparse      # noqa: F401  （段階によっては --leak などのフラグを自前で持つ）
+import os
+import pty
+import select
+import subprocess  # noqa: F401  （段階によっては subprocess.Popen を直接使う）
+import sys            # noqa: F401
+import termios
+import time
+import tty            # noqa: F401
+
+import fmtpayload      # noqa: F401  （%hn ラダー。x64 の Lv15 が使う）
+
+from pwn import *      # noqa: F401,F403  （ELF/ROP/flat/p16/p64/context/log など）
+from pwn import context
+
+from x64qemu import (LIBC_PATH, argv, binary, libc_base, libc_elf,  # noqa: F401
+                     libc_for, libc_ret_offset, spawn)
+
+# 段階の出力は pwntools の log.* を使っているものと print を使っているものが混在して
+# いるので、info にしておく（error にすると log 側の出力＝判定マーカーが消える）。
+context.clear(arch="amd64", os="linux", log_level="info")
+
+
+def set_tty(fd):
+    """pty の子側を raw にする（改行の書き換えを止める）。"""
+    iflag, oflag, cflag, lflag, isp, osp, cc = termios.tcgetattr(fd)
+    iflag &= ~(termios.IXON | termios.IXOFF | termios.ICRNL)
+    oflag &= ~termios.OPOST
+    lflag &= ~(termios.ECHO | termios.ICANON | termios.ISIG)
+    termios.tcsetattr(fd, termios.TCSANOW, [iflag, oflag, cflag, lflag, isp, osp, cc])
+
+
+def read_for(fd, t=0.4):
+    """fd から、指定時間ぶん出力が止まるまで読む。"""
+    out, end = b"", time.time() + t
+    while time.time() < end:
+        r, _, _ = select.select([fd], [], [], 0.05)
+        if r:
+            try:
+                d = os.read(fd, 4096)
+            except OSError:
+                break
+            if not d:
+                break
+            out += d
+            end = time.time() + t
+    return out
+
+
+def base_of(pid, name, tries=50):
+    """実行ファイルのマッピング先頭。qemu 越しでも引けるようベース名で照合する。"""
+    want = os.path.basename(name)
+    for _ in range(tries):
+        try:
+            with open(f"/proc/{pid}/maps") as f:
+                for line in f:
+                    parts = line.split()
+                    if len(parts) >= 6 and os.path.basename(parts[-1]) == want:
+                        return int(parts[0].split("-")[0], 16)
+        except OSError:
+            return None
+        time.sleep(0.02)
+    return None

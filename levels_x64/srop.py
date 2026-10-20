@@ -1,4 +1,3 @@
-#!/usr/bin/python3
 """x64 の SROP 段階（qemu-user 越し）。
 
 題材は `hello_srop`（`read(0, buf, 2048)`、buf は 256 バイト、NX 有効・No PIE・
@@ -28,13 +27,10 @@
 成功の判定は終了コード 42。`exit(42)` が走ったこと自体が、フレームで全レジスタを
 復元できた証拠になる。
 """
-import sys
+from .common import *  # noqa: F401,F403
 
-from pwn import ELF, context, flat, p64
 
-from x64qemu import binary, spawn
 
-context.clear(arch="amd64", os="linux", log_level="error")
 
 FRAME = 280          # rsp-8 がフレーム先頭 → syscall ガジェットのスロット = 280
 MCONTEXT = 48        # frame 先頭から ucontext の mcontext まで
@@ -99,5 +95,19 @@ def main():
     return 1
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+def run() -> bool:
+    """段階を実行して成否だけを返す（CLI が RESULT 行を出す）。
+
+    旧スクリプトの `main()` は「成功なら return 0 / 失敗なら return 1」のもの、
+    何も返さず print で終わるもの、`sys.exit(0/1)` で終わるものが混在しているので、
+    3つとも同じ意味に畳む（None は成功、SystemExit はそのコード）。
+    """
+    try:
+        rc = main()
+    except SystemExit as e:
+        rc = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+    if rc is None:            # print だけで終わる段階は成功扱い
+        return True
+    if isinstance(rc, bool):  # True/False を返す段階（mprotect）
+        return rc
+    return rc == 0            # 0/1 を返す段階

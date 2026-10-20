@@ -233,12 +233,12 @@ AARCH64_BINS = $(AARCH64) $(AARCH64_NX) $(AARCH64_PIE) $(AARCH64_PROT) $(AARCH64
 
 aarch64: $(AARCH64_BINS)
 
-# 単段階だけ回す。aarch64: make lv LV=12 / x64: make x64lv S=exploit_pie.py
+# 単段階だけ回す。aarch64: make lv LV=12 / x64: make x64lv LV=Lv15
 lv:
 	/usr/bin/python3 exploit_aarch64.py --level $(LV)
 
 x64lv:
-	/usr/bin/python3 $(S)
+	/usr/bin/python3 exploit_x64.py --level $(LV)
 
 # 静的な自己点検: シェル・Python の構文、README の内部リンク、C の警告
 lint:

@@ -1,4 +1,5 @@
-#!/usr/bin/env python3
+"""exploit_mprotect.py の段階。"""
+from .common import *  # noqa: F401,F403
 # -*- coding: utf-8 -*-
 """x86_64 版 Lv1-qemu: NX を有効にしたまま mprotect で実行時に外す。
 
@@ -16,13 +17,9 @@ qemu-user はゲストのスタックを常に rw- でマップし、`-z execsta
 
 学習・検証目的のみ。自分が管理している環境でのみ実行すること。
 """
-import time
 
-from pwn import ELF, asm, context, flat, log, p64
 
-from x64qemu import LIBC_PATH, libc_base, spawn
 
-context.clear(arch="amd64", os="linux", log_level="info")
 
 BIN = "hello_mprotect"
 OFFSET = 264                  # buf[256] + 保存 rbp[8]
@@ -102,5 +99,19 @@ def main():
     return False
 
 
-if __name__ == "__main__":
-    raise SystemExit(0 if main() else 1)
+def run() -> bool:
+    """段階を実行して成否だけを返す（CLI が RESULT 行を出す）。
+
+    旧スクリプトの `main()` は「成功なら return 0 / 失敗なら return 1」のもの、
+    何も返さず print で終わるもの、`sys.exit(0/1)` で終わるものが混在しているので、
+    3つとも同じ意味に畳む（None は成功、SystemExit はそのコード）。
+    """
+    try:
+        rc = main()
+    except SystemExit as e:
+        rc = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+    if rc is None:            # print だけで終わる段階は成功扱い
+        return True
+    if isinstance(rc, bool):  # True/False を返す段階（mprotect）
+        return rc
+    return rc == 0            # 0/1 を返す段階

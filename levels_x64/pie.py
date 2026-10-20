@@ -1,4 +1,5 @@
-#!/usr/bin/python3
+"""exploit_pie.py の段階。"""
+from .common import *  # noqa: F401,F403
 # -*- coding: utf-8 -*-
 """PIE の下位 2 バイトだけ書き換えて戻り先を win に向ける（x64）。aarch64 の Lv18 と対。
 
@@ -18,35 +19,15 @@ SIGSEGV で死ぬだけで親は生きている）。
 入力は「長さ 2 バイト（LE） + 本体」。判定は子の `win()` の出力（PWNED_PIE_X64）で、
 子の `child ok` では判定しない（canary 検査より前に出るのと同じ理由で、攻撃前から出る）。
 """
-import os
-import sys
-import time
 
-from pwn import ELF, context, p16
 
-from x64qemu import binary, spawn
 
-context.clear(arch="amd64", os="linux", log_level="error")
 
 BIN = "hello_pie"
 OFF_RIP = 72                     # buf[64] + 保存 rbp[8]
 MARKER = "PWNED_PIE_X64"
 
 
-def base_of(pid, tries=50):
-    """実行ファイルのマッピング先頭（ゲストなら qemu プロセスの maps）。"""
-    want = os.path.basename(binary(BIN))
-    for _ in range(tries):
-        try:
-            with open(f"/proc/{pid}/maps") as f:
-                for line in f:
-                    parts = line.split()
-                    if len(parts) >= 6 and os.path.basename(parts[-1]) == want:
-                        return int(parts[0].split("-")[0], 16)
-        except OSError:
-            return None
-        time.sleep(0.02)
-    return None
 
 
 def measure_alignment(tries=10):
@@ -54,7 +35,7 @@ def measure_alignment(tries=10):
     lows = set()
     for _ in range(tries):
         io = spawn(BIN, no_aslr=False)
-        b = base_of(io.pid)
+        b = base_of(io.pid, binary(BIN))
         io.close()
         if b is not None:
             lows.add(b & 0xFFFF)
@@ -103,5 +84,19 @@ def main():
     return 1
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+def run() -> bool:
+    """段階を実行して成否だけを返す（CLI が RESULT 行を出す）。
+
+    旧スクリプトの `main()` は「成功なら return 0 / 失敗なら return 1」のもの、
+    何も返さず print で終わるもの、`sys.exit(0/1)` で終わるものが混在しているので、
+    3つとも同じ意味に畳む（None は成功、SystemExit はそのコード）。
+    """
+    try:
+        rc = main()
+    except SystemExit as e:
+        rc = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+    if rc is None:            # print だけで終わる段階は成功扱い
+        return True
+    if isinstance(rc, bool):  # True/False を返す段階（mprotect）
+        return rc
+    return rc == 0            # 0/1 を返す段階
