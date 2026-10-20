@@ -159,3 +159,30 @@ argv_rop:
     .quad cmd_rop
     .quad 0
 .size argv_rop, . - argv_rop
+
+/* Lv17 用: svc の直後に sp へ飛ぶ。
+ * aarch64 の ret は br x30 なので、`svc; ret` の形だと svc を呼んだのと同じ
+ * アドレスに戻ってきて無限ループになる（x30 は svc では変わらない）。
+ * そこで svc の後に sp へ分岐して、スタック上のコードへ渡す。 */
+.section .text
+.balign 4
+.global gadget_svc_jmp_sp
+.type gadget_svc_jmp_sp, %function
+gadget_svc_jmp_sp:
+    svc #0
+    add x16, sp, #0        /* mov x16, sp */
+    br  x16
+.size gadget_svc_jmp_sp, . - gadget_svc_jmp_sp
+
+/* Lv17 用: svc の後に x30 をスタックから1つだけ拾って続行する。
+ * `svc; ret` だと x30 が変わらないので同じ場所に戻って無限ループになる。
+ * ldr（post-index）なので 8 バイトだけ進み、次のガジェットへ渡せる。 */
+.section .text
+.balign 4
+.global gadget_svc_next
+.type gadget_svc_next, %function
+gadget_svc_next:
+    svc #0
+    ldp x30, xzr, [sp], #16    /* SP は 16 バイト境界を保つ（8 だけ動かすと SIGBUS） */
+    ret
+.size gadget_svc_next, . - gadget_svc_next
