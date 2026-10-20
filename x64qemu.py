@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""x86_64 の題材を、aarch64 ホストでは qemu-user 越しに動かすための小さなヘルパー。
+
+この箱は aarch64 なので、x86_64 のバイナリはそのままでは動かない。`x64/` に
+クロスビルドしたものを置き、qemu-x86_64 で起動する。実測で分かったこと:
+
+  * ゲストの動的リンクは `-L /usr/x86_64-linux-gnu` が無いと ld-linux が見つからず落ちる
+  * `setarch -R`（ADDR_NO_RANDOMIZE）を付けると、ゲストの SP と libc の配置が
+    3 回とも完全に一致した。pwntools の `aslr=False` の代わりにこれを使う
+  * ASLR を有効にすると SP は毎回変わる（当たり前だが、測って確かめた）
+"""
+import os
+import platform
+
+from pwn import ELF, process
+
+X64DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "x64")
+LIBC_PATH = "/usr/x86_64-linux-gnu/lib/libc.so.6"
+QEMU = ["qemu-x86_64", "-L", "/usr/x86_64-linux-gnu"]
+HOST_IS_X64 = platform.machine() in ("x86_64", "amd64")
+
+
+def binary(name: str) -> str:
+    """`x64/` に置いたクロスビルド済みバイナリのパス。"""
+    return os.path.join(X64DIR, name)
+
+
+def spawn(name: str, no_aslr: bool = True):
+    """題材を起動する。ホストが x86_64 ならそのまま、違えば qemu 経由。"""
+    path = binary(name)
+    if HOST_IS_X64:
+        return process(path, aslr=not no_aslr)
+    cmd = (["setarch", "-R"] if no_aslr else []) + QEMU + [path]
+    return process(cmd)
+
+
+def argv(name: str, no_aslr: bool = False):
+    """subprocess で起動するときのコマンド列。[BIN] の代わりに使う。"""
+    path = binary(name)
+    if HOST_IS_X64:
+        return [path]
+    pre = ["setarch", "-R"] if no_aslr else []
+    return pre + QEMU + [path]
+
+
+def libc_elf():
+    """ゲストの libc を ELF として返す（アドレスは呼び出し側で入れる）。
+
+    `elf.libc` はホストの ldd に頼るので、クロスビルドしたバイナリでは None になる。
+    """
+    return ELF(LIBC_PATH, checksec=False)
+
+
+def libc_base(pid: int):
+    """qemu プロセスの maps から、ゲストの libc が載っている先頭アドレスを取る。"""
+    want = os.path.realpath(LIBC_PATH)
+    try:
+        with open(f"/proc/{pid}/maps") as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) < 6 or "libc" not in parts[-1]:
+                    continue
+                if os.path.realpath(parts[-1]) != want:
+                    continue
+                return int(parts[0].split("-")[0], 16)
+    except OSError:
+        return None
+    return None
+
+
+def libc_for(pid: int):
+    """ゲストの libc を、実際に載っているベースでリベースして返す。"""
+    libc = ELF(LIBC_PATH, checksec=False)
+    base = libc_base(pid)
+    if base is not None:
+        libc.address = base
+    return libc

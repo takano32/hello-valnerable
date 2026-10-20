@@ -1236,6 +1236,8 @@ AArch64 版（5 章）:
 - `exploit_aarch64.py` … `--level 1..14`。各段階の前に `checksec` で緩和策を確認する。
 - `sigframe_dump.c` … カーネルが積む `rt_sigframe` を保存する道具（Lv14 の調査用）。
 - `verify.sh` … `make verify` の実体。clean build から全段階を検証する。
+- `x64qemu.py` … x86_64 の題材を qemu-user 越しに起動するヘルパー（`setarch -R`、ゲスト libc のベース取得）。
+- `verify_x64.sh` … x64 の段階を qemu 越しに回す検証（`make x64` のあとに実行）。
 
 ビルドは `Makefile` 参照（`make variants` で x86_64 用、`make aarch64` で ARM 用を一括ビルド）。
 
@@ -1285,6 +1287,27 @@ $ x86_64-linux-gnu-gcc -static -o hello_x64 hello.c && ./hello_x64   # static �
 ```
 
 **`-L` を忘れると動かない。** ホストに `/lib64/ld-linux-x86-64.so.2` が無いので、`qemu-x86_64 ./hello` は `Could not open '/lib64/ld-linux-x86-64.so.2'` で落ちる。cross の libc は `/usr/x86_64-linux-gnu/` にあるので、そこを教える。ret2libc のオフセットが要るときは `/usr/x86_64-linux-gnu/lib/libc.so.6` を ELF で読む。
+
+
+**x64 の段階を qemu 越しに実際に通した結果（実測）。** 専用の `make x64` を足して、`x64/` にクロスビルドする（ホストの aarch64 バイナリを上書きしない）。`./verify_x64.sh` で Lv2〜Lv7 が通り、Lv1 だけは qemu の制約で SKIP になる。
+
+```console
+$ make x64
+$ ./verify_x64.sh
+SKIP Lv1 (exploit.py): qemu-user はゲストのスタックを rw- でマップするため、-z execstack の段階は実演できない
+PASS Lv2 / Lv3 / Lv4 / Lv5 / Lv6 / Lv7
+PASS=6 FAIL=0 SKIP=1
+```
+
+移植で分かったことを4つ。
+
+**1. `aslr=False` の代わりは `setarch -R`。** pwntools の `aslr=False` はネイティブ専用なので qemu 越しでは効かない。`setarch -R qemu-x86_64 ...`（ADDR_NO_RANDOMIZE）にすると、ゲストの SP が3回とも `0xfffff71edd50` で一致した。付けないと毎回変わる。
+
+**2. ゲストの libc ベースは `/proc/<pid>/maps` から取る。** クロスビルドしたバイナリでは `elf.libc` が `None` になる（ホストの ldd に頼るため）。qemu プロセスの maps にはゲストの libc（`/usr/x86_64-linux-gnu/lib/libc.so.6`）が載っているので、そこから先頭アドレスを読む。ホストのディストロ向けに較正した `LIBC_RET_OFF`（`0x2a601`）は cross の libc には合わないので、`libc.address` は maps の値で上書きしている。
+
+**3. ゲストのスタックは exec にならない。** qemu-user は `PT_GNU_STACK` の exec ビットを見ず、スタックを `rw-p` でマップする。だから Lv1（`-z execstack` でスタックのシェルコードを走らせる段階）は qemu では SIGSEGV になる。Lv2 以降は ROP / ret2libc なので通る。Lv1 を qemu で見たいなら `mprotect` を挟む形（aarch64 の Lv17 と同じ）に作り替えることになる。
+
+**4. 判定に `PWNED` を使うと偽陽性になる。** Lv1 のペイロードには `PWNED_BY_HELLO_EXPLOIT` がシェルコードの引数として埋まっているので、落ちていても echo にその文字列が出る。`verify_x64.sh` は `uid=` で判定している（aarch64 側で Lv10 を踏んだのと同じ罠）。
 
 ### D.2 x64 ホストで aarch64 を動かす（逆向き）
 

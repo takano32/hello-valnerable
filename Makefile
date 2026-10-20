@@ -69,6 +69,22 @@ VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(FMT) $(READ) $(SAFE) $(WIN) $(GLOBA
 all: $(TARGET)
 variants: $(VARIANTS)
 
+# x86_64 版を `x64/` にクロスビルドする（ホストの aarch64 版を壊さないように別ディレクトリ）。
+# aarch64 ホストでは qemu-x86_64 -L /usr/x86_64-linux-gnu で実行する。verify_x64.sh 参照。
+X64BINS = hello hello_vuln hello_vuln_aslr hello_vuln_nx hello_fmt hello_read \
+          hello_safe hello_win hello_global
+
+x64:
+	rm -rf .x64build && mkdir -p .x64build x64
+	cp *.c *.S Makefile .x64build/
+	$(MAKE) -C .x64build CC=x86_64-linux-gnu-gcc variants
+	$(MAKE) -C .x64build CC=x86_64-linux-gnu-gcc hello
+	for f in $(X64BINS); do cp .x64build/$$f x64/$$f; done
+	rm -rf .x64build
+	@echo "built: $$(ls x64 | tr '\n' ' ')"
+
+.PHONY: x64
+
 $(TARGET): hello.c
 	$(CC) $(CFLAGS) -o $@ $<
 

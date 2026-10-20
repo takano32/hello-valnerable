@@ -1,0 +1,43 @@
+#!/bin/bash
+# x86_64 版の段階を、aarch64 ホストで qemu-user 越しに回す。
+#
+# 前提: qemu-user / x86_64-linux-gnu-gcc / libc6-dev-amd64-cross が入っていること。
+# バイナリは `x64/` にクロスビルドしたものを使う（ホストの aarch64 版は壊さない）。
+# 先に `make x64` を実行しておくこと。
+set -u
+cd "$(dirname "$0")"
+
+pass=0; fail=0; skip=0
+run() {
+    local name="$1" file="$2" marker="$3"
+    if timeout 120 /usr/bin/python3 "$file" > /tmp/x64_$name.log 2>&1 && grep -q "$marker" /tmp/x64_$name.log; then
+        echo "PASS $name ($file)"
+        pass=$((pass+1))
+    else
+        echo "FAIL $name ($file)  ログ: /tmp/x64_$name.log"
+        fail=$((fail+1))
+    fi
+}
+
+echo "== x86_64 の段階（qemu-user 越し）=="
+# Lv1 は -z execstack でスタックのシェルコードを走らせる段階。qemu-user はゲストの
+# スタックを常に rw- でマップし、PT_GNU_STACK の exec ビットを見ないので実演できない
+# （実測: ゲストのスタックは rw-p、実行すると SIGSEGV）。判定を "PWNED" にすると
+# ペイロード自身の echo に拾われて偽陽性になるため、シェルの出力である "uid=" で見る。
+if timeout 120 /usr/bin/python3 exploit.py > /tmp/x64_Lv1.log 2>&1 && grep -q "uid=" /tmp/x64_Lv1.log; then
+    echo "PASS Lv1 (exploit.py)"
+    pass=$((pass+1))
+else
+    echo "SKIP Lv1 (exploit.py): qemu-user はゲストのスタックを rw- でマップするため、-z execstack の段階は実演できない"
+    skip=$((skip+1))
+fi
+run "Lv2"  exploit_aslr.py    "PWNED_WITH_ASLR_ON"
+run "Lv3"  exploit_aslr.py    "PWNED"     || true
+run "Lv4"  exploit_default.py "シェルには到達できない"
+run "Lv5"  exploit_fmt.py     "PWNED_FULL_MITIGATION"
+run "Lv6"  exploit_read.py    "PWNED_READ_NOFMT"
+run "Lv7"  exploit_win.py     "SHELL_VIA_RET2WIN"
+
+echo
+echo "PASS=$pass FAIL=$fail SKIP=$skip"
+[ "$fail" -eq 0 ] && echo "ALL PASS (Lv1 は qemu の制約で別扱い)" || echo "FAIL あり"

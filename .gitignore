@@ -24,6 +24,8 @@ core.*
 /hello_aarch64_piebrute
 /hello_aarch64_static
 /hello_aarch64_dl
+/x64/
+/.x64build/
 /hello_aarch64_read
 /hello_aarch64_fork
 /hello_aarch64_big
