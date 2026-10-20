@@ -51,6 +51,8 @@ run "Lv20" exploit_static.py  "STATIC_SYSCALL_LV20"
 run "Lv16" exploit_pivot.py   "PIVOT_LV16"
 # Lv21: ret2dlresolve（libc を1つも漏らさずに system を解決させる）
 run "Lv21" exploit_dl.py      "DLRESOLVE_LV21"
+# Lv13: fork サーバで canary を1バイトずつ総当たり（平均 900 fork ほど）
+run "Lv13" exploit_fork.py    "FORK_CANARY_LV13"
 
 echo
 echo "PASS=$pass FAIL=$fail SKIP=$skip"

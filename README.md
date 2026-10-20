@@ -31,6 +31,7 @@
 | [9](#レベル-9-静的リンクlibc-無しで-syscall-を直に組むaarch64-の-lv20-と対) | **静的リンク**（libc.so が無い） | NX・No PIE（libc リーク不可） | 難しい | syscall を直に組んで execve | `exploit_static.py` |
 | [10](#レベル-10-保存-rbp-を壊して-leave-ret-でピボットaarch64-の-lv16-と対) | 保存 RIP に届かない（`read` が 72 バイト） | NX・No PIE | 難しい | rbp を壊して .bss へピボット | `exploit_pivot.py` |
 | [11](#レベル-11-ret2dlresolve-で-libc-を漏らさず-system-を呼ぶaarch64-の-lv21-と対) | 部分 RELRO ＋ リーク一切なし | NX・No PIE・Partial RELRO | 最難 | 動的リンカに `system` を解決させる | `exploit_dl.py` |
+| [12](#レベル-12-fork-サーバで-canary-を1バイトずつ総当たりaarch64-の-lv13-と対) | 防御フル ＋ fork サーバ | Canary・NX・PIE・ASLR | 普通 | 落ちる/落ちないの1ビットで総当たり | `exploit_fork.py` |
 | [番外](#番外編その他のパターン) | ret2win / 正しい修正 / グローバル変数 / `gets` | さまざま | — | さまざま | `exploit_win.py` ほか |
 
 💡 **「脆弱な `scanf` は本当に脆弱なのか？」への答えを先に**: `scanf` のバッファオーバーフローは確かに本物の脆弱性です。
@@ -45,7 +46,7 @@
 ## いまの状態（aarch64 と x64）
 
 - **AArch64（ネイティブ）**: Lv1〜Lv21 の21段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で 10/10
-- **x86_64（qemu 越し）**: `make x64` で `x64/` にクロスビルドし、`./verify_x64.sh` で Lv2〜Lv7・Lv1b（mprotect 版）・SROP（`exploit_srop.py`、終了コード 42）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）・Lv16（`leave; ret` のピボット）・Lv21（ret2dlresolve）が PASS。Lv1（`-z execstack`）だけは qemu の制約で SKIP
+- **x86_64（qemu 越し）**: `make x64` で `x64/` にクロスビルドし、`./verify_x64.sh` で Lv2〜Lv7・Lv1b（mprotect 版）・SROP（`exploit_srop.py`、終了コード 42）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）・Lv16（`leave; ret` のピボット）・Lv21（ret2dlresolve）・Lv13（fork の canary 総当たり）が PASS。Lv1（`-z execstack`）だけは qemu の制約で SKIP
 - **まとめて回す**: `make verify-all`
 - qemu 越しの検証をどこまで信用するかは [付録D.5](#d5-qemu-越しの検証をどこまで信用するか) に実測つきでまとめた
 
@@ -55,7 +56,7 @@
 - [1. 題材の `hello.c` とバグ](#1-題材の-helloc-とバグ)
 - [2. 「本当に脆弱？」― 緩和策という綱引き](#2-本当に脆弱--緩和策という綱引き)
 - [3. 環境を準備する](#3-環境を準備する)
-- [4. x86_64 を攻略する（Lv1〜Lv11＋番外）](#4-x86_64-を攻略するlv1lv11番外)
+- [4. x86_64 を攻略する（Lv1〜Lv12＋番外）](#4-x86_64-を攻略するlv1lv12番外)
 - [5. AArch64（ARM64）を攻略する（Lv1〜Lv20）](#5-aarch64arm64を攻略するlv1lv20)
 - [6. まとめ：危険度は文脈しだい](#6-まとめ危険度は文脈しだい)
 - [検証（`make verify`）](#検証make-verify)
@@ -355,7 +356,7 @@ $ cat /proc/sys/kernel/randomize_va_space
 
 ---
 
-## 4. x86_64 を攻略する（Lv1〜Lv11＋番外）
+## 4. x86_64 を攻略する（Lv1〜Lv12＋番外）
 
 ここからが本編です。`hello.c` のソースには一切手を加えず、**ビルドオプションだけ**を変えて防御を 1 段ずつ強くしていきます。
 （一部のレベルでは、現実の規模のプログラムなら必ず持っている ROP ガジェットを、補助ファイル [`gadgets.S`](./gadgets.S) で供給します。）
@@ -811,6 +812,25 @@ DLRESOLVE_LV21
 
 前提が3つあって、**IBT を切らないと成立しません**。Ubuntu の gcc は既定で `-fcf-protection` を渡すため、そのままだと `.plt.sec` ができて PLT0 が「`endbr64` 込みの別物」になり、ret2dlresolve が前提にする `push [got+8] ; jmp [got+16]` の形になりません。`-fcf-protection=none` を明示して、`objdump` で PLT0 の2命令を確認してから撃ちます（ついでに pwntools の `ROP` は `pop rdi; ret` を要求するので、`hello_dl` にも `gadgets.S` をリンクしています）。
 
+### レベル 12: fork サーバで canary を1バイトずつ総当たり（aarch64 の Lv13 と対）
+
+題材は [`hello_fork.c`](./hello_fork.c)。既定の防御（canary / PIE / NX / Full RELRO）のままで、1レコード読むたびに `fork` して子で `memcpy` します。**カナリアは fork でコピーされるので子ごとに同じ値**。だから「間違えば `SIGABRT` / 当たれば正常終了」という1ビットだけで、1バイトずつ確定できます（LSB は `0x00` 既知なので 7 バイト）。
+
+- 入力は「長さ 2 バイト（LE） + 本体」のバイナリ形式。テキスト行だと NUL で切れてカナリアを書けない
+- 子の `child ok` は **canary 検査より前**に出るので判定に使えない。使うのは親が出す `child exit 0` / `child signal 6`
+- 最後に「回収した値で通る」と「わざと間違えると `SIGABRT`」の両方を確かめる（対照実験）
+
+```console
+$ python3 exploit_fork.py
+canary=00995183a74a8e01 試行=[154, 82, 132, 168, 75, 143, 2] 合計=756 fork=756
+回収した値で通す=True / わざと間違えると SIGABRT=True fork=758
+FORK_CANARY_LV13
+```
+
+実測 10 回で **10/10**、fork 数は 563〜1169（平均 900 ほど）、1 回 8 秒前後。
+
+**ここで1つ外した。** `char buf[64]` だから canary は +64 だと思って総当たりを書いたら、全バイトが「1回目で当たる」になり `canary=0000000000000000` と出ました。この x64 ビルドでは gcc が `sub rsp, 0x60` として `buf` を `rbp-0x50` に置き、canary は `rbp-0x8`。**あいだに 8 バイトの詰め物が入るので、buf から canary まで 72 バイト**でした（`objdump` で確認、73 バイトで `stack smashing detected`）。ソースの配列長はオフセットではない。
+
 ### 番外編：その他のパターン
 
 | パターン | 違い | 結果 |
@@ -1230,7 +1250,7 @@ reloc_arg = 3 * (&GOT[n] - &GOT[2]) - 24
 | 番外 global | Lv9 | `hello_aarch64_global` | 溢れるが **クラッシュしない**（exit 0。x86_64 版は SIGSEGV） |
 | 番外 `gets` | — | — | 未移植（C23 ではコンパイル不可。x86_64 版と同じ） |
 | （x64 には無い） | Lv11 | `hello_aarch64` | ROP チェーンで execve を組み立てる |
-| （x64 には無い） | Lv13 | `hello_aarch64_fork` | fork サーバの canary 総当たり（700〜1300 回） |
+| [Lv12](#レベル-12-fork-サーバで-canary-を1バイトずつ総当たりaarch64-の-lv13-と対) | Lv13 | `hello_aarch64_fork` / `hello_fork` | fork サーバの canary 総当たり（700〜1300 回 / x64 は 563〜1169） |
 | SROP（x64 は[付録D.6](#d6-x64-の-srop-段階qemu-越しに通した)） | Lv14 | `hello_aarch64_big` | SROP で全レジスタ復元 → execve |
 | [Lv7](#レベル-7-部分-relro-の-got-を書き換えるaarch64-の-lv15-と対) | Lv15 | `hello_aarch64_fmt_lazy` / `hello_fmt_lazy` | 部分 RELRO の `printf@got` を `system` に（両アーキで実測） |
 | [Lv10](#レベル-10-保存-rbp-を壊して-leave-ret-でピボットaarch64-の-lv16-と対) | Lv16 | `hello_aarch64_pivot` / `hello_pivot` | x29（rbp）を壊して sp をピボット（x64 は `leave; ret`） |
@@ -1387,6 +1407,7 @@ AArch64 版（5 章）:
 - `exploit_srop.py` … x64 の SROP。自作の sigframe で全レジスタを復元して `exit(42)`（`cs`/`ss` とフレーム位置が要点）。
 - `exploit_fmt_lazy.py` … x64 の Lv15（レベル7）。部分 RELRO の `printf@got` を `system` に差し替える。`hello_fmt_lazy` は `hello_fmt.c` を `-Wl,-z,relro,-z,lazy` でビルドしただけの変種。
 - `exploit_fmt_read.py` … x64 の Lv19（レベル8）。`%s` で GOT を読んで libc のベースを出し、libc 先頭の `\x7fELF` で自己検証する。
+- `hello_fork.c` / `exploit_fork.py` … x64 の Lv13（レベル12）。fork サーバで canary を1バイトずつ総当たり（buf→canary は 72 バイト）。
 - `hello_dl.c` / `exploit_dl.py` … x64 の Lv21（レベル11）。No PIE + Partial RELRO で ret2dlresolve。`-fcf-protection=none` で `.plt.sec` を消すのが前提。
 - `hello_pivot.c` / `exploit_pivot.py` … x64 の Lv16（レベル10）。保存 rbp を .bss の stage に向け、`middle` の `leave; ret` で sp を移す（保存 RIP には届かない設定）。
 - `hello_static.c` / `exploit_static.py` … x64 の Lv20（レベル9）。`-static -no-pie` で libc.so を無くし、`gadgets.S` の `pop rdi/rsi/rdx/rax` + `syscall` で `execve("/bin/sh", ["-c", …])` を直に組む。
@@ -1405,6 +1426,7 @@ AArch64 版（5 章）:
 - **SROP で `fpsimd_context` を落とした**。`__reserved` をゼロで埋めれば通ると考えたが、+592 に magic `0x46508001` のレコードが無いとカーネルは不正なフレームとして落とす
 - **Lv10 の判定が嘘だった**。`system` に渡すコマンド文字列を vuln 側が echo するので、`"PWNED_LIBC_AARCH64" in out` は system が走っていなくても真になる。`uid=` を見るように直した。一度「Lv10 通った」と報告したが、あれは根拠が甘かった
 - **Lv5 を別プロセスで撃って 0/10**。リークと本番を分けると、カナリアも PIE も別の値になる。同一プロセスで撃ち直す必要がある
+- **配列の長さはオフセットではない**。`char buf[64]` の canary が +64 にあると思って総当たりを書いたら、x64 のビルドでは `sub rsp, 0x60` で `buf` が `rbp-0x50`、canary が `rbp-0x8` になり、あいだに 8 バイトの詰め物が入って **+72** だった。全バイトが「1回目で当たる」という妙な結果になったら、まず `objdump` でフレームを読む
 - **ret2dlresolve は `.plt.sec` があると成立しない**。Ubuntu の gcc は既定で `-fcf-protection` を渡すので、PLT0 が `endbr64` 込みの別物になり `push [got+8] ; jmp [got+16]` にならない。`-fcf-protection=none` を明示し、`objdump` で PLT0 を確認してから撃つ。あわせて pwntools の `ROP` は `Could not satisfy setRegisters({'rdi': ...})` で止まるので、題材に `pop rdi; ret` を供給する（`gadgets.S` をリンクする）
 - **静的リンクの `checksec` は `canary: yes` と言う**。libc.a 側の関数が `__stack_chk_fail` を参照しているためで、`-fno-stack-protector` でビルドした `main` のフレームにはカナリアが無い。Lv20 を「カナリアがあるから無理」と読み違えかけた（`objdump` の prologue に `fs:0x28` が無いことで確定）
 - **`%s` で GOT を読んだら 0 バイトだった**。`printf` のアドレスは下位バイトが `0x00` なので、`%s` は NUL で即終了して何も出さない。「読み出しに失敗した」のではなく「読めたが空」。`putchar@got` に変えたら 6 バイト取れた
@@ -1449,14 +1471,14 @@ $ x86_64-linux-gnu-gcc -static -o hello_x64 hello.c && ./hello_x64   # static �
 **`-L` を忘れると動かない。** ホストに `/lib64/ld-linux-x86-64.so.2` が無いので、`qemu-x86_64 ./hello` は `Could not open '/lib64/ld-linux-x86-64.so.2'` で落ちる。cross の libc は `/usr/x86_64-linux-gnu/` にあるので、そこを教える。ret2libc のオフセットが要るときは `/usr/x86_64-linux-gnu/lib/libc.so.6` を ELF で読む。
 
 
-**x64 の段階を qemu 越しに実際に通した結果（実測）。** 専用の `make x64` を足して、`x64/` にクロスビルドする（ホストの aarch64 バイナリを上書きしない）。`./verify_x64.sh` で Lv2〜Lv7・Lv1b・SROP・Lv15・Lv16・Lv19・Lv20・Lv21 が通り、Lv1 だけは qemu の制約で SKIP になる。
+**x64 の段階を qemu 越しに実際に通した結果（実測）。** 専用の `make x64` を足して、`x64/` にクロスビルドする（ホストの aarch64 バイナリを上書きしない）。`./verify_x64.sh` で Lv2〜Lv7・Lv1b・SROP・Lv13・Lv15・Lv16・Lv19・Lv20・Lv21 が通り、Lv1 だけは qemu の制約で SKIP になる。
 
 ```console
 $ make x64
 $ ./verify_x64.sh
 SKIP Lv1 (exploit.py): qemu-user はゲストのスタックを rw- でマップするため、-z execstack の段階は実演できない
-PASS Lv2 / Lv3 / Lv4 / Lv5 / Lv6 / Lv7 / Lv1b / SROP / Lv15 / Lv16 / Lv19 / Lv20 / Lv21
-PASS=13 FAIL=0 SKIP=1
+PASS Lv2 / Lv3 / Lv4 / Lv5 / Lv6 / Lv7 / Lv1b / SROP / Lv13 / Lv15 / Lv16 / Lv19 / Lv20 / Lv21
+PASS=14 FAIL=0 SKIP=1
 ```
 
 移植で分かったことを4つ。
