@@ -972,6 +972,22 @@ RESULT: Lv13 PASS
 - 判定は親が出す `child exit 0` / `child signal 6`。子の `child ok` は canary 検査より前に出るので使えない
 - サーバ側は `prctl(PR_SET_DUMPABLE, 0)` を入れている。この箱は `core_pattern` が apport へのパイプで、落ちるたびに 1 秒かかり、総当たりが現実的な時間で終わらない（実測 1.14 秒 → 0.002 秒）
 
+**17. SROP（未解決）**
+
+aarch64 は syscall 番号が x8 なので、`x8 = 139`（`__NR_rt_sigreturn`）で `svc #0` すると、カーネルが sp の指す `rt_sigframe` から全レジスタを復元する。これを使えば1回の `svc` で任意のレジスタを設定できる。
+
+題材は [`hello_aarch64_big.c`](./hello_aarch64_big.c)（`read(0, buf, 8192)`。Lv6 の 512 ではフレームが入らない）、入口は `gadget_sigreturn`（`mov x8, #139 ; svc #0`）。
+
+**現状は通っていない。** 分かっていることはこう。
+
+- `rt_sigreturn` 自体は成功している。strace で `rt_sigreturn({mask=[]}) = 0` が出る
+- その直後、復元した pc で `SIGSEGV (SEGV_ACCERR)` になる。`si_addr` は設定した pc と一致するので、pc の復元位置は正しい
+- フレームは 576 バイト（siginfo 128 + ucontext 168 + sigcontext 280）で組んだ。pc は 560、sp は 552、pstate は 568。pc が一致することで裏が取れている
+- `__reserved[4096]` をゼロで埋める案、`fpsimd_context`（magic `0x46508001`, size 528）を置く案も試したが、同じく ACCERR
+- 参考: pwntools の `SigreturnFrame(kernel="aarch64")` は 600 バイトで、レジスタ位置が上のレイアウトより 8 バイト後ろにずれている（x0 が 312、pc が 568）。そのまま使うと一致しない
+
+コード片（題材とガジェット）は残してあるが、`make verify` の段階には入れていない。次にやるなら、実際のシグナルでカーネルが作った `rt_sigframe` をハンドラでダンプして、こちらのレイアウトとバイト単位で突き合わせるのが早い。
+
 **16. 段階の対応表（aarch64）**
 
 | x86_64 版の段階 | aarch64 版 | バイナリ | 実測結果 |

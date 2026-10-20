@@ -81,6 +81,18 @@ gadget_syscall:
 .size gadget_syscall, . - gadget_syscall
 
 /*
+ * SROP の入口。x8 = 139 (__NR_rt_sigreturn) にして svc すると、
+ * カーネルが sp の指す rt_sigframe から全レジスタを復元する。
+ * aarch64 は syscall 番号が x8 なので、この1命令で足りる。
+ */
+.global gadget_sigreturn
+.type gadget_sigreturn, %function
+gadget_sigreturn:
+    mov x8, #139
+    svc #0
+.size gadget_sigreturn, . - gadget_sigreturn
+
+/*
  * 0x674 バイトの詰め物。
  * scanf("%s") は空白文字で入力を切るので、飛び先アドレスの下位バイトに
  * 0x09-0x0d / 0x20 が入ると届かない。

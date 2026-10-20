@@ -44,6 +44,8 @@ AARCH64_FMT = hello_aarch64_fmt
 AARCH64_READ = hello_aarch64_read
 # Lv2 の対照: PIE だけを有効化した版（他は Lv1/Lv2 と同じ）。固定アドレスが効かなくなることの確認用。
 AARCH64_PIE = hello_aarch64_pie
+# Lv14: SROP 用（read の長さだけ 8192）。デフォルト防御フル。
+AARCH64_BIG = hello_aarch64_big
 # Lv13: fork サーバ（canary 総当たり用）。デフォルト防御フル。
 AARCH64_FORK = hello_aarch64_fork
 # 番外: 正しい書き方 / ret2win / グローバル変数
@@ -96,6 +98,9 @@ $(AARCH64_NX): hello_aarch64.c gadgets_aarch64.S
 $(AARCH64_PIE): hello_aarch64.c gadgets_aarch64.S
 	$(CC) -fno-stack-protector -z execstack -fPIE -pie -O0 -g -o $@ hello_aarch64.c gadgets_aarch64.S
 
+$(AARCH64_BIG): hello_aarch64_big.c gadgets_aarch64.S
+	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_big.c gadgets_aarch64.S
+
 $(AARCH64_FORK): hello_aarch64_fork.c
 	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_fork.c
 
@@ -118,7 +123,7 @@ $(AARCH64_GLOBAL): hello_aarch64_global.c
 	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_global.c
 
 aarch64: $(AARCH64) $(AARCH64_NX) $(AARCH64_PIE) $(AARCH64_PROT) $(AARCH64_FMT) $(AARCH64_READ) \
-          $(AARCH64_FORK) $(AARCH64_SAFE) $(AARCH64_WIN) $(AARCH64_GLOBAL)
+          $(AARCH64_BIG) $(AARCH64_FORK) $(AARCH64_SAFE) $(AARCH64_WIN) $(AARCH64_GLOBAL)
 
 # clean build から全段階の期待結果を検証する（要 checksec / python3-pwntools）
 verify:

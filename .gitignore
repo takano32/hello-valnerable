@@ -21,6 +21,7 @@ core.*
 /hello_aarch64_fmt
 /hello_aarch64_read
 /hello_aarch64_fork
+/hello_aarch64_big
 /hello_aarch64_safe
 /hello_aarch64_win
 /hello_aarch64_global

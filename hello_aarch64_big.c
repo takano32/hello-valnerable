@@ -1,0 +1,26 @@
+#include <stdio.h>
+#include <unistd.h>
+
+/*
+ * AArch64 版 Lv14: SROP 用。
+ *
+ * Lv6 の read(0, buf, 512) だと aarch64 の rt_sigframe（600 バイト）が入りきらないので、
+ * 読み取り長だけ 8192 にした版。バッファは 256 のままで、溢れるのは同じ。
+ * デフォルト防御（Canary / PIE / NX / RELRO）のままビルドする。
+ */
+
+static void vuln(void)
+{
+    char buf[256];
+    ssize_t n;
+
+    while ((n = read(0, buf, 8192)) > 0) {
+        printf("%s\n", buf);
+    }
+}
+
+int main(void)
+{
+    vuln();
+    return 0;
+}
