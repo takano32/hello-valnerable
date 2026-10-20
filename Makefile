@@ -50,6 +50,8 @@ AARCH64_PIVOT = hello_aarch64_pivot
 AARCH64_PIE_BRUTE = hello_aarch64_piebrute
 # Lv20: 静的リンク（libc.a を内部に取り込む）。libc.so は無い・No PIE
 AARCH64_STATIC = hello_aarch64_static
+# Lv21: ret2dlresolve（部分 RELRO + lazy binding が前提。No PIE で読みやすくした）
+AARCH64_DL = hello_aarch64_dl
 # Lv15: 部分 RELRO（GOT が書ける）。他は Lv5 と同じ書式文字列バグ・防御フル。
 AARCH64_FMT_LAZY = hello_aarch64_fmt_lazy
 # Lv14: SROP 用（read の長さだけ 8192）。デフォルト防御フル。
@@ -118,6 +120,9 @@ $(AARCH64_PROT): hello_aarch64.c gadgets_aarch64.S
 $(AARCH64_FMT): hello_aarch64_fmt.c gadgets_aarch64.S
 	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_fmt.c gadgets_aarch64.S
 
+$(AARCH64_DL): hello_aarch64_dl.c gadgets_aarch64.S
+	$(CC) -Wall -fno-stack-protector -no-pie -O0 -g -Wl,-z,relro,-z,lazy -o $@ hello_aarch64_dl.c gadgets_aarch64.S
+
 $(AARCH64_STATIC): hello_aarch64_static.c gadgets_aarch64.S
 	$(CC) -Wall -fno-stack-protector -no-pie -O0 -g -static -o $@ hello_aarch64_static.c gadgets_aarch64.S
 
@@ -143,7 +148,7 @@ $(AARCH64_GLOBAL): hello_aarch64_global.c
 	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_global.c
 
 aarch64: $(AARCH64) $(AARCH64_NX) $(AARCH64_PIE) $(AARCH64_PROT) $(AARCH64_FMT) $(AARCH64_READ) \
-          $(AARCH64_FMT_LAZY) $(AARCH64_PIVOT) $(AARCH64_PIE_BRUTE) $(AARCH64_STATIC) \
+          $(AARCH64_FMT_LAZY) $(AARCH64_PIVOT) $(AARCH64_PIE_BRUTE) $(AARCH64_STATIC) $(AARCH64_DL) \
           $(AARCH64_BIG) $(AARCH64_FORK) \
           $(AARCH64_SAFE) $(AARCH64_WIN) $(AARCH64_GLOBAL)
 

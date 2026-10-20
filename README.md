@@ -1041,7 +1041,33 @@ PWNED_STATIC_AARCH64
 
 `checksec` はこのバイナリを canary **yes** と報告するが、これは libc.a の `__stack_chk_fail` 参照を拾っているだけで、`vuln` 自体にはカナリアが付いていない。静的リンクでは checksec の判定を鵜呑みにできない例になっている。
 
-**5.23. 段階の対応表（aarch64）**
+**5.23. Lv21: ret2dlresolve（libc を漏らさず `system` を解決させる）**
+
+`hello_aarch64_dl` は部分 RELRO（`-Wl,-z,relro,-z,lazy`）で、`stage[1024]` が `.bss` にある。1回目の `read` で偽の `Elf64_Sym` / `Elf64_Rela` / シンボル名を `stage` に置き、2回目の `read` でスタックを溢れさせて戻り先を奪う（[`hello_aarch64_dl.c`](./hello_aarch64_dl.c)）。
+
+```console
+$ /usr/bin/python3 exploit_aarch64.py --level 21
+[+] sym_index=5446 F=0x42a9e8 plt0=0x4005b0（libc のリーク無し）
+uid=1001(takano32) ...
+aarch64
+PWNED_DLRESOLVE_AARCH64
+```
+
+x86_64 との違いが2つある。
+
+**1. relocation の指定がスタックではなく `x16`。** x86 は `push reloc_index` だが、aarch64 の PLT0 は `stp x16, x30, [sp, #-16]!` で `x16` を積み、`_dl_runtime_resolve` が
+
+```
+reloc_arg = 3 * (&GOT[n] - &GOT[2]) - 24
+```
+
+を計算する（glibc `sysdeps/aarch64/dl-trampoline.S` の実装）。`&GOT[n]` は計算にしか使われず参照されないので、`x16` に任意の 64 ビット値を入れれば `reloc_arg` を好きな値にできる。`reloc_arg` は**バイトオフセット**（インデックスではない）で、`&GOT[3]` を渡すと 0 になる。
+
+**2. `_dl_fixup` が `DT_VERSYM` を `sym_index` で引く。** 偽シンボルは `.bss` に置くので index が 5446 になり、`vernum + 2 * 5446` はバイナリのセグメントの隙間（`0x402ee4`、未マップ）を指して `SEGV_MAPERR` で落ちる。そこで**先に `mmap(0x402000, 0x2000, RW, MAP_FIXED|ANON|PRIVATE)` でその穴を埋めてから**解決させる。0 が返って `version = NULL` になり、版なしで解決される。
+
+`system` から戻ると戻り先が無いので SIGSEGV で終わるが、判定は `PWNED_DLRESOLVE_AARCH64` の出力で行う。
+
+**5.24. 段階の対応表（aarch64）**
 
 | x86_64 版の段階 | aarch64 版 | バイナリ | 実測結果 |
 | --- | --- | --- | --- |
@@ -1066,12 +1092,13 @@ PWNED_STATIC_AARCH64
 | （x64 には無い） | Lv18 | `hello_aarch64_piebrute` | 戻り先の下位 2 バイトだけ書き換える |
 | （x64 には無い） | Lv19 | `hello_aarch64_fmt` | `%17$s` で任意のアドレスを読む |
 | （x64 には無い） | Lv20 | `hello_aarch64_static` | 静的リンクで libc 無し・syscall 直叩き |
+| （x64 には無い） | Lv21 | `hello_aarch64_dl` | ret2dlresolve（libc のリーク無し） |
 
 Lv1〜Lv6 と番外は x86_64 版と同じ並び。Lv10 は x86_64 版の Lv3 の後半（libc に落とす）に対応する。Lv11〜Lv13 は aarch64 側だけの拡張で、x86_64 版にはまだ無い。
 
 `global` の差は面白いところで、aarch64 では `buf` の後ろの `.bss` に壊すと困るものが無いためか、300 バイト書いても exit 0 で終わる。x86_64 版の「カナリア対象外 → SIGSEGV」はそのままは成立しない。
 
-**5.24. 測定: ASLR と canary のエントロピー**
+**5.25. 測定: ASLR と canary のエントロピー**
 
 「総当たりできるか」を勘で決めないために、実際に測る道具を置いた（[`entropy_aarch64.py`](./entropy_aarch64.py)）。200 回サンプルした実測値はこう。
 
@@ -1225,6 +1252,8 @@ AArch64 版（5 章）:
 - **fork 版が `strcpy` では総当たりできない**。`strcpy` は終端 NUL を書くので、カナリアの `0x00` を狙って書けない。「長さ 2 バイト + 本体」のバイナリ入力に変えて解決した
 - **1 クラッシュ 1.14 秒**。この箱の `core_pattern` は apport へのパイプで、落ちるたびに外部プロセスが起動する。900 回総当たりすると 16 分かかるので、サーバ側で `prctl(PR_SET_DUMPABLE, 0)` を入れた（0.002 秒になった）
 - **SP を 8 だけ進めると `SIGBUS`**。`ldr x30, [sp], #8` のガジェットを挟んだら次の `ldp` で `BUS_ADRALN`。aarch64 は SP ベースのアクセスに 16 バイト境界を要求するので、ガジェットは 16 バイト単位で SP を動かす
+- **aarch64 の relocation index はバイト数**。`reloc_arg = 3*(&GOT[n]-&GOT[2])-24` を「エントリ番号」と思い込んで 24 で割った値を渡したら、`_dl_fixup` の `Assertion 'JUMP_SLOT' failed` で止まった。`&GOT[3]` を渡すと 0 になるのが確認の決め手
+- **`_dl_fixup` の `DT_VERSYM` 参照がセグメントの隙間を踏む**。偽シンボルの index が大きいと `vernum + 2*index` が未マップ（`0x402ee4`）を指して `SEGV_MAPERR`。`mmap(MAP_FIXED)` でそのページを埋めると版なしで解決される
 - **`recvline` はバイナリのリークに使えない**。漏れたアドレスに 0x0a が入ると行が切れ、残りがバッファに溜まって以降のパースが全部ずれる。stdout を無バッファにして PIPE で受け、届きが止まるまで読んで末尾の改行だけ落とす形に変えた
 - **戻り先を `main+0xC` と決め打ちしていた**。`setvbuf` を1行足しただけで main の形が変わって `bl vuln` の位置がずれ、全部の PIE 計算が壊れた。ページ番号はバイナリの main、ページ内オフセットはリークの下位12ビットから取る（`pie_from_ret`）と決め打ちが消える
 - **scanf 段階のガジェットの下位バイトが 0x0c になっていた**。`gadget_exec_cmd` が `0x110c` に動いて、書式文字列段階のペイロードが全部「空白バイト混入」で捨てられていた。`.space 4` で `.text` をずらして `0x1110` に逃がした

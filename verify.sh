@@ -18,7 +18,7 @@ if ! make aarch64; then
 fi
 
 echo "== 段階ごとの検証 =="
-for lv in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+for lv in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21; do
     if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/lv$lv.log" 2>&1; then
         printf 'Lv%s PASS\n' "$lv"
     else

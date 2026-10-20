@@ -168,6 +168,44 @@ argv_rop:
  * aarch64 の ret は br x30 なので、`svc; ret` の形だと svc を呼んだのと同じ
  * アドレスに戻ってきて無限ループになる（x30 は svc では変わらない）。
  * そこで svc の後に sp へ分岐して、スタック上のコードへ渡す。 */
+/* Lv21 用: x3/x4/x5 を積む（mmap の引数を揃えるため） */
+.section .text
+.balign 4
+.global gadget_set_x3
+.type gadget_set_x3, %function
+gadget_set_x3:
+    ldp x3, x30, [sp], #16
+    ret
+.size gadget_set_x3, . - gadget_set_x3
+
+.section .text
+.balign 4
+.global gadget_set_x4
+.type gadget_set_x4, %function
+gadget_set_x4:
+    ldp x4, x30, [sp], #16
+    ret
+.size gadget_set_x4, . - gadget_set_x4
+
+.section .text
+.balign 4
+.global gadget_set_x5
+.type gadget_set_x5, %function
+gadget_set_x5:
+    ldp x5, x30, [sp], #16
+    ret
+.size gadget_set_x5, . - gadget_set_x5
+
+/* Lv21 用: x16 を積む。aarch64 の動的リンカは x16 から relocation index を作る。 */
+.section .text
+.balign 4
+.global gadget_set_x16
+.type gadget_set_x16, %function
+gadget_set_x16:
+    ldp x16, x30, [sp], #16
+    ret
+.size gadget_set_x16, . - gadget_set_x16
+
 .section .text
 .balign 4
 .global gadget_svc_jmp_sp
