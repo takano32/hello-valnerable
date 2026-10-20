@@ -117,7 +117,7 @@ x64:
 	rm -rf .x64build
 	@echo "built: $$(ls x64 | tr '\n' ' ')"
 
-.PHONY: x64 verify-all verify-native
+.PHONY: x64 verify-all verify-native test
 
 $(TARGET): hello.c
 	$(CC) $(CFLAGS) -o $@ $<
@@ -225,6 +225,10 @@ aarch64: $(AARCH64) $(AARCH64_NX) $(AARCH64_PIE) $(AARCH64_PROT) $(AARCH64_FMT) 
           $(AARCH64_FMT_LAZY) $(AARCH64_PIVOT) $(AARCH64_PIE_BRUTE) $(AARCH64_STATIC) $(AARCH64_DL) \
           $(AARCH64_BIG) $(AARCH64_FORK) \
           $(AARCH64_SAFE) $(AARCH64_WIN) $(AARCH64_GLOBAL)
+
+# fmtpayload など、段階から切り出した部品の単体テスト（要 python3-pytest）
+test:
+	/usr/bin/python3 -m pytest -q tests/
 
 # clean build から全段階の期待結果を検証する（要 checksec / python3-pwntools）
 verify:

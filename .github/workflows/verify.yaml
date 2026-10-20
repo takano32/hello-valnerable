@@ -39,7 +39,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential python3-pip checksec qemu-user \
+            build-essential python3-pip python3-pytest checksec qemu-user \
             gcc-x86-64-linux-gnu libc6-dev-amd64-cross binutils-x86-64-linux-gnu \
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu
           # pwntools は apt に無い版があるので pip も許す（スクリプトは /usr/bin/python3 で動く）
@@ -52,6 +52,9 @@ jobs:
           python3 -c 'import pwn; print("pwntools", pwn.version[0])'
           checksec --version | head -1
           qemu-x86_64 --version | head -1 || true
+
+      - name: 部品の単体テスト（fmtpayload など）
+        run: make test
 
       - name: ネイティブ（自アーキの段階・SKIP なしを要求）
         run: make verify-native
