@@ -938,7 +938,40 @@ aarch64 は syscall 番号が x8 なので、`x8 = 139`（`__NR_rt_sigreturn`）
 
 コード片（題材とガジェット）は残してあるが、`make verify` の段階には入れていない。次にやるなら、実際のシグナルでカーネルが作った `rt_sigframe` をハンドラでダンプして、こちらのレイアウトとバイト単位で突き合わせるのが早い。
 
-**5.17. 段階の対応表（aarch64）**
+**5.17. Lv15: GOT 書き換え（部分 RELRO）**
+
+Lv12 の題材は Full RELRO なので、GOT は起動時に読み取り専用に固められていて書けなかった。`-Wl,-z,relro,-z,lazy` でビルドした版（[`hello_aarch64_fmt_lazy`](./Makefile)）にすると **Partial RELRO** になり、GOT が書ける状態で残る。Ubuntu の gcc は既定で `-z now` を渡すので、`-z lazy` を明示しないと Full RELRO のままになる。
+
+```console
+$ /usr/bin/python3 exploit_aarch64.py --level 15
+[+] pie=0xb2d6a9350000 libc=0xfd6da65c0000 printf@got=0xb2d6a9370030 system=0xfd6da660bf90 (attempt 1)
+uid=1001(takano32) gid=1001(takano32) groups=...
+```
+
+- リークは3つ。`%41$p` が canary、`%43$p` が `main+0xc`（PIE）、**`%45$p` が libc の戻り先**（`__libc_init_first+0x9c`、Lv10 で測った `0x22f1c` と同じ）
+- `printf@got` を `system` に 3 ハーフワードで書き換える。上位 2 バイトは 0 のままなので触らない
+- 次の `printf(buf)` が `system(buf)` になる。`scanf("%s")` は空白で切るので、コマンドは `id` のような1語にする
+- 判定は echo ではなく `uid=` で行う（Lv10 で一度ここを間違えた）
+
+**5.18. Lv16: フレームポインタ経由のスタックピボット**
+
+`main → outer → middle → vuln` の4段にして、`vuln` の `read` を 72 バイトに絞った（[`hello_aarch64_pivot.c`](./hello_aarch64_pivot.c)）。`buf[64]` に対して 72 バイトなので、**保存 x30（戻り先）には届かず、`middle` の保存 x29 だけが壊れる**。
+
+その状態で `middle` が戻ると、偽の x29 がレジスタに載ったまま `outer` に入る。`outer` は `alloca` を使っているので epilogue が `mov sp, x29` になっており、ここで sp が2段目のチェーン（`.bss` の `stage`）へ移る。あとは `stage` に置いた ROP チェーンが走る。
+
+```console
+$ /usr/bin/python3 exploit_aarch64.py --level 16
+[*] stage = 0x4200e0
+uid=1001(takano32) ...
+aarch64
+PWNED_ROP_AARCH64
+```
+
+x86 の `leave; ret`（`mov rsp, rbp`）に近いが、aarch64 は `ldp x29, x30, [sp], #N` で FP と戻り先を同時に復元するので、**壊す場所が1フレーム手前になる**。`vuln` の保存 x29 ではなく `middle` の保存 x29 を狙う、という差分がそのまま出る。
+
+ここでも1つ踏んだ。`.bss` の `stage` が `0x...d8`（8 バイト境界）だと、`mov sp, x29` の直後の `ldp` が **`SIGBUS`（`BUS_ADRALN`）** で落ちる。aarch64 は SP をベースにしたアクセスで 16 バイト境界を要求するので、配列を `__attribute__((aligned(16)))` にしてある。
+
+**5.19. 段階の対応表（aarch64）**
 
 | x86_64 版の段階 | aarch64 版 | バイナリ | 実測結果 |
 | --- | --- | --- | --- |
@@ -957,10 +990,31 @@ aarch64 は syscall 番号が x8 なので、`x8 = 139`（`__NR_rt_sigreturn`）
 | （x64 には無い） | Lv11 | `hello_aarch64` | ROP チェーンで execve を組み立てる |
 | （x64 には無い） | Lv13 | `hello_aarch64_fork` | fork サーバの canary 総当たり（700〜1300 回） |
 | （x64 には無い） | Lv14 | `hello_aarch64_big` | SROP で全レジスタ復元 → execve |
+| （x64 には無い） | Lv15 | `hello_aarch64_fmt_lazy` | 部分 RELRO の `printf@got` を `system` に |
+| （x64 には無い） | Lv16 | `hello_aarch64_pivot` | x29 を壊して `mov sp, x29` でピボット |
 
 Lv1〜Lv6 と番外は x86_64 版と同じ並び。Lv10 は x86_64 版の Lv3 の後半（libc に落とす）に対応する。Lv11〜Lv13 は aarch64 側だけの拡張で、x86_64 版にはまだ無い。
 
 `global` の差は面白いところで、aarch64 では `buf` の後ろの `.bss` に壊すと困るものが無いためか、300 バイト書いても exit 0 で終わる。x86_64 版の「カナリア対象外 → SIGSEGV」はそのままは成立しない。
+
+**5.20. 測定: ASLR と canary のエントロピー**
+
+「総当たりできるか」を勘で決めないために、実際に測る道具を置いた（[`entropy_aarch64.py`](./entropy_aarch64.py)）。200 回サンプルした実測値はこう。
+
+```console
+$ /usr/bin/python3 entropy_aarch64.py --n 200
+PIE: n=200 ユニーク=200 ページ換算レンジ=8575309136 （約 2^33） 低位12ビットは常に0=True
+     最小=0xaaad54090000 最大=0xca9f615e0000
+canary: n=200 ユニーク=200
+     最下位バイトが 0x00 の割合=200/200
+     byte0: 種類=1 平均=0.0
+     byte1: 種類=137 平均=132.1
+     ...
+```
+
+- PIE ベースは 200 回すべて違う値で、レンジは約 2^33 ページ。**総当たりは非現実的**（1 秒に 100 万回試しても年単位）。低位 12 ビットが常に 0 なのはページ境界だから
+- canary は 200 回すべて別の値。最下位バイトは必ず `0x00`（`0` 終端で `puts` が止まる理由でもある）。残り 7 バイトはそれぞれ 132〜146 種類で、ほぼ一様。つまり実効 56 ビット
+- ただし **Lv13 の fork サーバでは 1 プロセス内で値が固定**なので、この 56 ビットは「プロセスをまたぐと効くが、fork を繰り返すサーバでは 1 バイトずつ潰せる」ことになる。数字と攻撃の関係がここで繋がる
 
 ## 6. まとめ：危険度は文脈しだい
 
@@ -1096,6 +1150,7 @@ AArch64 版（5 章）:
 - **Lv5 を別プロセスで撃って 0/10**。リークと本番を分けると、カナリアも PIE も別の値になる。同一プロセスで撃ち直す必要がある
 - **fork 版が `strcpy` では総当たりできない**。`strcpy` は終端 NUL を書くので、カナリアの `0x00` を狙って書けない。「長さ 2 バイト + 本体」のバイナリ入力に変えて解決した
 - **1 クラッシュ 1.14 秒**。この箱の `core_pattern` は apport へのパイプで、落ちるたびに外部プロセスが起動する。900 回総当たりすると 16 分かかるので、サーバ側で `prctl(PR_SET_DUMPABLE, 0)` を入れた（0.002 秒になった）
+- **SP は 16 バイト境界でないと `ldp` が落ちる**。ピボット先の `.bss` 配列が `0x...d8`（8 バイト境界）だったため `SIGBUS` / `BUS_ADRALN` になった。`__attribute__((aligned(16)))` で解決
 - **`br sp` は書けない**。`br` は汎用レジスタしか取れず SP を渡せない。`mov x16, sp ; br x16` の2命令にした
 - **`mov x0, #1` / `mov x8, #93` が `scanf` に食われる**。前者は `0xd2800020` で LSB が `0x20`、後者は `0xd2800ba8` で `0x0b`。`eor` + `add`、`add x8, x8, #29` で回避した
 - **PAC / BTI はこの箱では扱えない**。`-mbranch-protection=pac-ret` は通り `paciasp` も入るが、CPU が未対応（`HWCAP 0x119fff`、PACA ビットなし、`HWCAP2 0x0`）なので命令は NOP になる。「署名が効いて落ちる」様子は見せられない

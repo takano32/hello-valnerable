@@ -9,7 +9,8 @@ fail=0
 
 echo "== clean build =="
 rm -f hello_aarch64 hello_aarch64_nx hello_aarch64_pie hello_aarch64_prot \
-      hello_aarch64_fmt hello_aarch64_read hello_aarch64_big hello_aarch64_fork hello_aarch64_safe \
+      hello_aarch64_fmt hello_aarch64_fmt_lazy hello_aarch64_pivot hello_aarch64_read \
+      hello_aarch64_big hello_aarch64_fork hello_aarch64_safe \
       hello_aarch64_win hello_aarch64_global
 if ! make aarch64; then
     echo "build FAIL"
@@ -17,7 +18,7 @@ if ! make aarch64; then
 fi
 
 echo "== 段階ごとの検証 =="
-for lv in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
+for lv in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
     if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/lv$lv.log" 2>&1; then
         printf 'Lv%s PASS\n' "$lv"
     else
@@ -27,7 +28,7 @@ for lv in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
 done
 
 echo "== 確率要素のある段階の成功率（各10回） =="
-for lv in 5 6 10 12 13 14; do
+for lv in 5 6 10 12 13 14 15; do
     ok=0
     i=0
     while [ "$i" -lt 10 ]; do

@@ -44,6 +44,10 @@ AARCH64_FMT = hello_aarch64_fmt
 AARCH64_READ = hello_aarch64_read
 # Lv2 の対照: PIE だけを有効化した版（他は Lv1/Lv2 と同じ）。固定アドレスが効かなくなることの確認用。
 AARCH64_PIE = hello_aarch64_pie
+# Lv16: フレームポインタ経由のピボット（No PIE / canary なし / NX 有効）
+AARCH64_PIVOT = hello_aarch64_pivot
+# Lv15: 部分 RELRO（GOT が書ける）。他は Lv5 と同じ書式文字列バグ・防御フル。
+AARCH64_FMT_LAZY = hello_aarch64_fmt_lazy
 # Lv14: SROP 用（read の長さだけ 8192）。デフォルト防御フル。
 AARCH64_BIG = hello_aarch64_big
 # Lv13: fork サーバ（canary 総当たり用）。デフォルト防御フル。
@@ -110,6 +114,12 @@ $(AARCH64_PROT): hello_aarch64.c gadgets_aarch64.S
 $(AARCH64_FMT): hello_aarch64_fmt.c gadgets_aarch64.S
 	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_fmt.c gadgets_aarch64.S
 
+$(AARCH64_PIVOT): hello_aarch64_pivot.c gadgets_aarch64.S
+	$(CC) -Wall -fno-stack-protector -no-pie -O0 -g -o $@ hello_aarch64_pivot.c gadgets_aarch64.S
+
+$(AARCH64_FMT_LAZY): hello_aarch64_fmt.c gadgets_aarch64.S
+	$(CC) -Wall -O0 -g -Wl,-z,relro,-z,lazy -o $@ hello_aarch64_fmt.c gadgets_aarch64.S
+
 $(AARCH64_READ): hello_aarch64_read.c gadgets_aarch64.S
 	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_read.c gadgets_aarch64.S
 
@@ -123,7 +133,8 @@ $(AARCH64_GLOBAL): hello_aarch64_global.c
 	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_global.c
 
 aarch64: $(AARCH64) $(AARCH64_NX) $(AARCH64_PIE) $(AARCH64_PROT) $(AARCH64_FMT) $(AARCH64_READ) \
-          $(AARCH64_BIG) $(AARCH64_FORK) $(AARCH64_SAFE) $(AARCH64_WIN) $(AARCH64_GLOBAL)
+          $(AARCH64_FMT_LAZY) $(AARCH64_PIVOT) $(AARCH64_BIG) $(AARCH64_FORK) \
+          $(AARCH64_SAFE) $(AARCH64_WIN) $(AARCH64_GLOBAL)
 
 # clean build から全段階の期待結果を検証する（要 checksec / python3-pwntools）
 verify:
