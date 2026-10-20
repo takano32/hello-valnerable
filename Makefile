@@ -33,6 +33,9 @@ SAFE = hello_safe
 MPROTECT = hello_mprotect
 # x64 の SROP 段階: 2048 バイト読むのでフレーム込みのチェーンが入る
 SROP = hello_srop
+# Lv20: 静的リンク（libc.a を取り込む）。libc.so が無い前提で syscall を直に組む
+STATIC = hello_static
+STATIC_CFLAGS = -static -fno-stack-protector -no-pie -O0 -g
 SROP_CFLAGS = -fno-stack-protector -no-pie -O0 -g
 MPROTECT_CFLAGS = -fno-stack-protector -no-pie -O0 -g
 
@@ -75,14 +78,14 @@ AARCH64_WIN = hello_aarch64_win
 AARCH64_GLOBAL = hello_aarch64_global
 
 # 検証で使う全バイナリをまとめてビルド
-VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(MPROTECT) $(SROP) $(FMT) $(FMT_LAZY) $(READ) $(SAFE) $(WIN) $(GLOBAL)
+VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(MPROTECT) $(SROP) $(STATIC) $(FMT) $(FMT_LAZY) $(READ) $(SAFE) $(WIN) $(GLOBAL)
 
 all: $(TARGET)
 variants: $(VARIANTS)
 
 # x86_64 版を `x64/` にクロスビルドする（ホストの aarch64 版を壊さないように別ディレクトリ）。
 # aarch64 ホストでは qemu-x86_64 -L /usr/x86_64-linux-gnu で実行する。verify_x64.sh 参照。
-X64BINS = hello hello_vuln hello_vuln_aslr hello_vuln_nx hello_mprotect hello_srop \
+X64BINS = hello hello_vuln hello_vuln_aslr hello_vuln_nx hello_mprotect hello_srop hello_static \
           hello_fmt hello_fmt_lazy hello_read hello_safe hello_win hello_global
 
 x64:
@@ -107,6 +110,9 @@ $(VULN_ASLR): hello.c gadgets.S
 
 $(SROP): hello_srop.c gadgets.S
 	$(CC) $(SROP_CFLAGS) -o $@ hello_srop.c gadgets.S
+
+$(STATIC): hello_static.c gadgets.S
+	$(CC) $(STATIC_CFLAGS) -o $@ hello_static.c gadgets.S
 
 $(MPROTECT): hello_mprotect.c gadgets.S
 	$(CC) $(MPROTECT_CFLAGS) -o $@ hello_mprotect.c gadgets.S

@@ -45,6 +45,8 @@ run "SROP" exploit_srop.py    "SROP_EXIT_42"
 run "Lv15" exploit_fmt_lazy.py "GOT_OVERWRITE_LV15"
 # Lv19: %s で GOT を読み、libc の先頭が ELF であることまで確かめる（任意読み出し）
 run "Lv19" exploit_fmt_read.py "ARBITRARY_READ_LV19"
+# Lv20: 静的リンク（libc.so 無し）で execve を syscall 直叩き。判定はシェルの id 出力
+run "Lv20" exploit_static.py  "STATIC_SYSCALL_LV20"
 
 echo
 echo "PASS=$pass FAIL=$fail SKIP=$skip"
