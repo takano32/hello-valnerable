@@ -7,11 +7,14 @@
 set -u
 cd "$(dirname "$0")"
 
-# --quick（または QUICK=1）: この段階はどのみち各1回なので挙動は変わらないが、
-# CI から両方の検証スクリプトを同じ引数で呼べるように受け付けておく。
+# --quick（または QUICK=1）: 確率要素のある段階の10回集計を省く（push/PR 用）。
+# 夜間は各10回。aarch64 側（verify.sh）と同じ扱いに揃えてある。
+quick=0
 for a in "$@"; do
-    [ "$a" = "--quick" ] && echo "[quick] 各段階1回で回す"
+    [ "$a" = "--quick" ] && quick=1
 done
+[ "${QUICK:-0}" = "1" ] && quick=1
+[ "$quick" -eq 1 ] && echo "[quick] 確率要素のある段階の10回集計は省略"
 
 pass=0; fail=0; skip=0
 run() {
@@ -63,6 +66,35 @@ run "Lv21" exploit_dl.py      "DLRESOLVE_LV21"
 run "Lv13" exploit_fork.py    "FORK_CANARY_LV13"
 # Lv18: PIE の下位 2 バイトだけ書き換えて win へ（リーク無し）
 run "Lv18" exploit_pie.py     "PIE_PARTIAL_LV18"
+
+# 確率要素のある段階は各10回回して成功率を出す（canary/ASLR/ベースが毎回変わるため、
+# 1回の成功は根拠にならない）。--quick では省略する。
+if [ "$quick" -eq 0 ]; then
+    echo
+    echo "== 確率要素のある段階の成功率（各10回） =="
+    run10() {
+        local name="$1" file="$2" marker="$3" ok=0 i=1
+        while [ "$i" -le 10 ]; do
+            if timeout 120 /usr/bin/python3 "$file" > "/tmp/x64_${name}_$i.log" 2>&1 &&
+               grep -q "$marker" "/tmp/x64_${name}_$i.log"; then
+                ok=$((ok + 1))
+            fi
+            i=$((i + 1))
+        done
+        printf '%s 成功率 %s/10\n' "$name" "$ok"
+        if [ "$ok" -ne 10 ]; then
+            echo "FAIL $name ($file): 10 回中 $ok 回しか通らなかった"
+            tail -5 "/tmp/x64_${name}_1.log" 2>/dev/null | sed 's/^/    /'
+            fail=$((fail + 1))
+        fi
+    }
+    run10 "Lv5"  exploit_fmt.py      "PWNED_FULL_MITIGATION"
+    run10 "Lv6"  exploit_read.py     "PWNED_READ_NOFMT"
+    run10 "Lv15" exploit_fmt_lazy.py "GOT_OVERWRITE_LV15"
+    run10 "Lv19" exploit_fmt_read.py "ARBITRARY_READ_LV19"
+    run10 "Lv18" exploit_pie.py      "PIE_PARTIAL_LV18"
+    run10 "Lv13" exploit_fork.py     "FORK_CANARY_LV13"
+fi
 
 echo
 echo "PASS=$pass FAIL=$fail SKIP=$skip"
