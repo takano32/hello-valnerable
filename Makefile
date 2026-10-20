@@ -88,7 +88,7 @@ x64:
 	rm -rf .x64build
 	@echo "built: $$(ls x64 | tr '\n' ' ')"
 
-.PHONY: x64
+.PHONY: x64 verify-all
 
 $(TARGET): hello.c
 	$(CC) $(CFLAGS) -o $@ $<
@@ -179,6 +179,11 @@ aarch64: $(AARCH64) $(AARCH64_NX) $(AARCH64_PIE) $(AARCH64_PROT) $(AARCH64_FMT) 
 # clean build から全段階の期待結果を検証する（要 checksec / python3-pwntools）
 verify:
 	./verify.sh
+
+# aarch64（ネイティブ）と x64（qemu 越し）をまとめて回す。x64 側は `make x64` が前提。
+verify-all: aarch64 x64
+	./verify.sh
+	./verify_x64.sh
 
 .PHONY: verify
 

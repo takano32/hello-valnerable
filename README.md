@@ -36,6 +36,14 @@
 
 ---
 
+
+## いまの状態（aarch64 と x64）
+
+- **AArch64（ネイティブ）**: Lv1〜Lv21 の21段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で 10/10
+- **x86_64（qemu 越し）**: `make x64` で `x64/` にクロスビルドし、`./verify_x64.sh` で Lv2〜Lv7 と Lv1b（mprotect 版）が PASS。Lv1（`-z execstack`）だけは qemu の制約で SKIP
+- **まとめて回す**: `make verify-all`
+- qemu 越しの検証をどこまで信用するかは [付録D.5](#d5-qemu-越しの検証をどこまで信用するか) に実測つきでまとめた
+
 ## 目次
 
 - [0. 前提知識：スタックオーバーフローと用語](#0-前提知識スタックオーバーフローと用語)
