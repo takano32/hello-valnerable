@@ -42,6 +42,10 @@ AARCH64_PROT = hello_aarch64_prot
 AARCH64_FMT = hello_aarch64_fmt
 # Lv6: 入力が read(0, buf, 512)（デフォルト防御フル）
 AARCH64_READ = hello_aarch64_read
+# 番外: 正しい書き方 / ret2win / グローバル変数
+AARCH64_SAFE = hello_aarch64_safe
+AARCH64_WIN = hello_aarch64_win
+AARCH64_GLOBAL = hello_aarch64_global
 
 # 検証で使う全バイナリをまとめてビルド
 VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(FMT) $(READ) $(SAFE) $(WIN) $(GLOBAL)
@@ -94,6 +98,16 @@ $(AARCH64_FMT): hello_aarch64_fmt.c gadgets_aarch64.S
 $(AARCH64_READ): hello_aarch64_read.c gadgets_aarch64.S
 	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_read.c gadgets_aarch64.S
 
-aarch64: $(AARCH64) $(AARCH64_NX) $(AARCH64_PROT) $(AARCH64_FMT) $(AARCH64_READ)
+$(AARCH64_SAFE): hello_aarch64_safe.c
+	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_safe.c
+
+$(AARCH64_WIN): hello_aarch64_win.c
+	$(CC) -fno-stack-protector -no-pie -O0 -g -o $@ hello_aarch64_win.c
+
+$(AARCH64_GLOBAL): hello_aarch64_global.c
+	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_global.c
+
+aarch64: $(AARCH64) $(AARCH64_NX) $(AARCH64_PROT) $(AARCH64_FMT) $(AARCH64_READ) \
+          $(AARCH64_SAFE) $(AARCH64_WIN) $(AARCH64_GLOBAL)
 
 .PHONY: all variants aarch64 clean

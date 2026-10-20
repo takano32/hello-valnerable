@@ -840,6 +840,23 @@ PIE ベースはページ境界なので、オフセットの下位 2 バイト�
 
 未解決なのは飛び先。x30 の下位 2 バイトだけ書き換えて PIE 内へ飛ばす案は 16 通り総当たりして全部外れた（SIGSEGV / SIGILL / abort）。PIE ベースの下位 16 ビットが分からないためで、ここはまだ実証できていない。**「リーク口として機能しない」は誤り**なので訂正し、残っているのは「リーク→同一プロセスで乗っ取り」の最後の一歩だとして残す。
 
+**9. 段階の対応表（aarch64）**
+
+| x86_64 版 | aarch64 版 | 実測結果 |
+| --- | --- | --- |
+| Lv1 `hello_vuln` | `hello_aarch64`（ASLR 無効） | PWNED |
+| Lv2 ASLR | `hello_aarch64`（ASLR 有効） | PWNED（可変アドレスを含まない） |
+| Lv3 NX | `hello_aarch64_nx` | PWNED（.text ガジェットなので NX 無関係） |
+| Lv4 防御フル | `hello_aarch64_prot` | 不可（canary で abort） |
+| Lv5 書式文字列 | `hello_aarch64_fmt` | PWNED（%p で canary + PIE） |
+| Lv6 `read()` | `hello_aarch64_read` | リークと canary 復元まで（乗っ取り未達） |
+| 番外 ret2win | `hello_aarch64_win` | PWNED_RET2WIN_AARCH64 |
+| 番外 safe | `hello_aarch64_safe` | 溢れない（exit 0） |
+| 番外 global | `hello_aarch64_global` | 溢れるが **クラッシュしない**（exit 0。x86_64 版は SIGSEGV） |
+| 番外 `gets` | — | 未移植（C23 ではコンパイル不可。x86_64 版と同じ） |
+
+`global` の差は面白いところで、aarch64 では `buf` の後ろの `.bss` に壊すと困るものが無いためか、300 バイト書いても exit 0 で終わる。x86_64 版の「カナリア対象外 → SIGSEGV」はそのままは成立しない。
+
 ## 参考リンク
 
 - [CWE-787: Out-of-bounds Write](https://cwe.mitre.org/data/definitions/787.html)
