@@ -867,7 +867,31 @@ RESULT: Lv3 PASS
 
 シェルコードは `write(1, "PWNED_STACK_AARCH64", 19)` して `exit(0)` するだけの 47 バイト。ここにも aarch64 らしい制約が出ていて、`scanf("%s")` は空白文字で入力を切るので、命令のバイトに `0x09`-`0x0d` / `0x20` を含められない。`mov x0, #1` は `0xd2800020` で LSB が `0x20`、`mov x8, #93`（exit）は `0xd2800ba8` で `0x0b` を含むため、そのままでは書けない。そこで `eor x0, x0, x0` + `add x0, x0, #1` で 1 を作り、exit は write で使った `x8=64` に `add x8, x8, #29` して 93 にしている。
 
-**10. 段階の対応表（aarch64）**
+**11. Lv10: libc を漏らして ret2libc**
+
+x86_64 版の Lv3 は「NX があるので libc に落とす」だった。aarch64 版でも同じところまで行ける。`hello_aarch64_read`（防御フル）から 3 種類のリークを取って、`system("...")` を呼ぶ。
+
+1. 257 バイトで canary[1..7] と x29 を同時に漏らす（13 バイト）。x29 は main のフレームポインタで、**buf = x29 + 8**
+2. 272 バイトで x30（PIE）を漏らす
+3. 288 バイトで `buf+288`（main の保存 x30 = libc の戻り先）を漏らす
+4. `gadget_set_x0` で `x0 = buf`（コマンド文字列）, `x30 = system` にして `system(cmd)` を呼ぶ
+
+```console
+$ /usr/bin/python3 exploit_aarch64.py --level 10
+[+] canary=001505e207f96657 pie=0xb9a224280000 libc=0xfc08d7670000 buf=0xffffef7e97a8 (attempt 1)
+uid=1001(takano32) ...
+aarch64
+PWNED_LIBC_AARCH64
+```
+
+実際に libc ベースが `/proc/<pid>/maps` の実測値と一致した（`0xfc08d7670000`）。ここで2つ、aarch64 固有の話が出る。
+
+- **戻り先の 16 バイト境界**。`vuln` の epilogue 直後の sp は `buf+280` で、16 バイト境界から 8 ずれている。そのまま関数に `ret` すると呼び先が alignment 違反の状態で走るので、`gadget_set_x0` は `ldp x0, x30, [sp, #8]!` と前置きで 8 足して境界を合わせている
+- **libc のオフセットは環境依存**。`buf+288` に残る戻り先は、この箱の libc では `__libc_init_first+0x9c`（`0x22f1c`）。PoC はこの値を定数で持ち、libc ベースがページ境界に乗らなければ「合っていない」と明示して失敗する
+
+`system` から戻る先は用意していないので、コマンド実行後にプロセスは SIGBUS で落ちる。マーカーが出たことで乗っ取りを判定している。
+
+**12. 段階の対応表（aarch64）**
 
 | x86_64 版 | aarch64 版 | 実測結果 |
 | --- | --- | --- |
@@ -880,6 +904,7 @@ RESULT: Lv3 PASS
 | 番外 ret2win | `hello_aarch64_win` | PWNED_RET2WIN_AARCH64 |
 | 番外 safe | `hello_aarch64_safe` | 溢れない（exit 0） |
 | 番外 global | `hello_aarch64_global` | 溢れるが **クラッシュしない**（exit 0。x86_64 版は SIGSEGV） |
+| Lv10 ret2libc | `hello_aarch64_read` | PWNED_LIBC_AARCH64（libc を漏らして system） |
 | 番外 `gets` | — | 未移植（C23 ではコンパイル不可。x86_64 版と同じ） |
 
 `global` の差は面白いところで、aarch64 では `buf` の後ろの `.bss` に壊すと困るものが無いためか、300 バイト書いても exit 0 で終わる。x86_64 版の「カナリア対象外 → SIGSEGV」はそのままは成立しない。

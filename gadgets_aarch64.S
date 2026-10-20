@@ -8,6 +8,12 @@
  *   gadget_jmp_sp: mov x16, sp ; br x16
  *       スタック上に置いたコードへ飛ぶ。NX の有無だけを切り分けるための対照実験に使う。
  *
+ *   gadget_set_x0: ldp x0, x30, [sp, #8]! ; ret
+ *       [sp+8] -> x0（第1引数）、[sp+16] -> x30（ret の飛び先）。
+ *       前置きの +8 はスタックの 16 バイト境界を合わせるため。vuln の epilogue 直後の
+ *       sp は buf+280 で 16 バイト境界から 8 ずれているので、そのまま ret すると
+ *       呼び先の関数が alignment 違反の状態で走ってしまう。
+ *
  *   binsh / cmd: 文字列。PIE 無効なのでアドレスは固定。
  *
  * 注意: scanf("%s") は空白文字（0x09-0x0d, 0x20）で入力を切る。
@@ -23,8 +29,15 @@ gadget_jmp_sp:
     br  x16
 .size gadget_jmp_sp, . - gadget_jmp_sp
 
+.global gadget_set_x0
+.type gadget_set_x0, %function
+gadget_set_x0:
+    ldp x0, x30, [sp, #8]!
+    ret
+.size gadget_set_x0, . - gadget_set_x0
+
 /*
- * 0x67c バイトの詰め物。
+ * 0x674 バイトの詰め物。
  * scanf("%s") は空白文字で入力を切るので、飛び先アドレスの下位バイトに
  * 0x09-0x0d / 0x20 が入ると届かない。
  * ベースはページ境界なので、オフセットの下位 2 バイトがそのままアドレスに出る。
@@ -33,7 +46,7 @@ gadget_jmp_sp:
  * 非 PIE 版 0xe08 / PIE 版 0x1084 に置いている。
  * x86 で 0x0a を含むアドレスを避けるのと同じ理由（ARM は 0x0b も食らう）。
  */
-.space 0x67c
+.space 0x674
 
 .global gadget_exec_cmd
 .type gadget_exec_cmd, %function
