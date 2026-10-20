@@ -65,14 +65,14 @@ jobs:
           make x64
           ./verify_x64.sh $([ "$QUICK" = "1" ] && echo --quick || true)
 
-      # aarch64 を qemu 越しに回す（計測用・まだゲートではない）。
+      # aarch64 を qemu 越しに回す（逆向きの経路。両アーキの段階が、どちらのホストでも
+      # 少なくとも 1 回は実際に走るようにするため）。
       # Lv2 はゲスト PIE のベースが固定なので「PIE なら届かない」という対照が成立しない。
       # Lv14 (SROP) は qemu 側の rt_sigreturn がホストカーネルと違う扱いをするらしく
-      # 3/3 失敗（機構は未特定）。どちらも理由つきで SKIP にする。
-      # 緑が続くのを確認できたら continue-on-error を外してゲートに昇格する。
-      - name: 反対アーキ（aarch64 を qemu 越し・計測用）
+      # 3/3 失敗（機構は未特定）。どちらも理由つきの SKIP。
+      # 実測（run 39451847475, ubuntu-26.04）: 19 段階 PASS + SKIP 2、確率系は各 10/10。
+      - name: 反対アーキ（aarch64 を qemu 越し）
         if: matrix.arch == 'x86_64'
-        continue-on-error: true
         env:
           AARCH64_CC: aarch64-linux-gnu-gcc
           QUICK: "0"
