@@ -21,7 +21,8 @@ from pwn import process as _process
 
 AARCH64_ROOT = os.path.dirname(os.path.abspath(__file__))
 QEMU = ["qemu-aarch64", "-L", "/usr/aarch64-linux-gnu"]
-HOST_IS_AARCH64 = platform.machine() in ("aarch64", "arm64")
+# HELLO_QEMU=1 を立てると、aarch64 ホストでも qemu 越しに起動する（qemu 経路の手元試験用）。
+HOST_IS_AARCH64 = platform.machine() in ("aarch64", "arm64") and not os.environ.get("HELLO_QEMU")
 
 # aarch64 の libc。ホストのディストロと cross の sysroot で置き場所が違う。
 _LIBC_CANDIDATES = (
@@ -52,4 +53,6 @@ def process(path, *args, **kwargs):
         return _process(path, *args, **kwargs)
     want_aslr = kwargs.pop("aslr", True)
     pre = [] if want_aslr else ["setarch", "-R"]
-    return _process(*(pre + QEMU + [path] + list(args)), **kwargs)
+    # コマンド列は argv として **1 つのリストで** 渡す（展開すると argv/shell/executable
+    # にばらけて cwd に実行ファイルが入り、NotADirectoryError になる）。
+    return _process(pre + QEMU + [path], *args, **kwargs)
