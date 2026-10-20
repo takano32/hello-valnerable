@@ -1,5 +1,7 @@
 # hello-exploit
 
+[![verify](https://github.com/takano32/hello-exploit/actions/workflows/verify.yaml/badge.svg)](https://github.com/takano32/hello-exploit/actions/workflows/verify.yaml)
+
 > **🤔 脆弱な `scanf` は本当に脆弱なのか？**
 
 たった数行の `hello.c`（`scanf` でバッファオーバーフローするだけ）を題材に、この問い――
