@@ -39,6 +39,8 @@ run "Lv6"  exploit_read.py    "PWNED_READ_NOFMT"
 run "Lv7"  exploit_win.py     "SHELL_VIA_RET2WIN"
 # Lv1 の代替: NX を残したまま mprotect でスタックを実行可能にする段階（qemu でも見える）
 run "Lv1b" exploit_mprotect.py "PWNED_MPROTECT_X64"
+# SROP: 自作の sigframe で全レジスタを復元する。成功は終了コード 42（exit(42) が走った証拠）
+run "SROP" exploit_srop.py    "SROP_EXIT_42"
 
 echo
 echo "PASS=$pass FAIL=$fail SKIP=$skip"

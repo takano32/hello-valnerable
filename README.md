@@ -40,7 +40,7 @@
 ## いまの状態（aarch64 と x64）
 
 - **AArch64（ネイティブ）**: Lv1〜Lv21 の21段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で 10/10
-- **x86_64（qemu 越し）**: `make x64` で `x64/` にクロスビルドし、`./verify_x64.sh` で Lv2〜Lv7 と Lv1b（mprotect 版）が PASS。Lv1（`-z execstack`）だけは qemu の制約で SKIP
+- **x86_64（qemu 越し）**: `make x64` で `x64/` にクロスビルドし、`./verify_x64.sh` で Lv2〜Lv7・Lv1b（mprotect 版）・SROP（`exploit_srop.py`、終了コード 42）が PASS。Lv1（`-z execstack`）だけは qemu の制約で SKIP
 - **まとめて回す**: `make verify-all`
 - qemu 越しの検証をどこまで信用するかは [付録D.5](#d5-qemu-越しの検証をどこまで信用するか) に実測つきでまとめた
 
@@ -1245,6 +1245,9 @@ AArch64 版（5 章）:
 - `sigframe_dump.c` … カーネルが積む `rt_sigframe` を保存する道具（Lv14 の調査用）。
 - `verify.sh` … `make verify` の実体。clean build から全段階を検証する。
 - `x64qemu.py` … x86_64 の題材を qemu-user 越しに起動するヘルパー（`setarch -R`、ゲスト libc のベース取得）。
+- `hello_srop.c` … x64 の SROP 用題材（`read(0, buf, 2048)`、NX 有効・No PIE・カナリア無し）。
+- `exploit_srop.py` … x64 の SROP。自作の sigframe で全レジスタを復元して `exit(42)`（`cs`/`ss` とフレーム位置が要点）。
+- `sigframe_dump_x64.c` … x86_64 の `rt_sigframe` を保存する道具（レイアウトの実測用）。
 - `verify_x64.sh` … x64 の段階を qemu 越しに回す検証（`make x64` のあとに実行）。
 
 ビルドは `Makefile` 参照（`make variants` で x86_64 用、`make aarch64` で ARM 用を一括ビルド）。
@@ -1382,9 +1385,44 @@ $ qemu-arm -L /usr/arm-linux-gnueabihf ./hello_armhf
 
 - **スタックの実行可否。** qemu は `PT_GNU_STACK` の exec ビットを見ず、ゲストの `[stack]` を `rw-p` でマップする。`-z execstack` の Lv1 は実演できない（実行すると SIGSEGV）。代わりに `mprotect` で外す Lv1b を置いた
 - **ASLR のエントロピー。** qemu の配置規則であってカーネルの ASLR ではない。有効時は上位ビットだけ動き、下位 16 ビットは 3 例とも同じだった。ここから「総当たりの難しさ」を論じてはいけない
-- **SROP は qemu 越しでは検証できない（実測）。** `sigframe_dump_x64.c` で実フレームをダンプすると、レイアウト自体はカーネルと同じだった（`pretcode` の直後が `ucontext`、`mcontext` は uc+40、`RIP` はフレーム+176、`RSP` は +168、`fpstate` ポインタは +232）。ところが**自分で組んだフレームで `rt_sigreturn` を呼ぶと qemu 本体が落ちる**（`accel/tcg/cpu-exec.c:515: assertion failed: (cpu == current_cpu)`、qemu 10.2.1）。ハンドラから普通に return する（= カーネルが積んだ実フレームでの復帰）のは通るので、**合成フレームの復帰だけが qemu のバグを踏む**。SROP の教材はネイティブ（aarch64 の Lv14）でしか作れない
+- **SROP は qemu 越しでも通る（実測、ただし条件つき）。** `sigframe_dump_x64.c` で実フレームをダンプすると、レイアウトはカーネルと同じだった（`pretcode` の直後が `ucontext`、`mcontext` は uc+40、`RIP` はフレーム+176、`RSP` は +168、`fpstate` ポインタは +232）。自作フレームで `exit(42)` まで通した（[D.6](#d6-x64-の-srop-段階qemu-越しに通した)）。条件は2つで、**フレームの `cs`/`ss` に `0x33`/`0x2b` を入れる**ことと、**フレームを `rsp-8` の位置に置く**こと。どちらも外すと qemu 本体が `assertion failed: (cpu == current_cpu)` で落ちる（qemu 10.2.1 のバグ。`linux-user/i386/signal.c` の `restore_sigcontext` がセグメントセレクタを検証せず `#GP` → `longjmp` するため。手元では「不正セレクタは badframe = SIGSEGV」に直すパッチを当てて確認した）
 - **core ダンプ。** qemu は `qemu_*.core` を吐く（誤ってコミットしたので `.gitignore` に `*.core` を足した）。ネイティブの core 解析手順とは別物として扱う
 - **性能・タイミング依存の攻撃。** qemu は遅いので、競合に依存する手法は挙動が変わりうる。**未検証**
+
+### D.6 x64 の SROP 段階（qemu 越しに通した）
+
+題材は `hello_srop`（`read(0, buf, 2048)`、`buf` は 256 バイト、NX 有効・No PIE・カナリア無し）。`exploit_srop.py` が通すと終了コードが **42** になる（`exit(42)` が走ったこと自体が、フレームで全レジスタを復元できた証拠）。
+
+チェーンは3手。`pop rax ; ret` で `rax = 15`（`rt_sigreturn`）を入れて `syscall ; ret` を叩き、その直後に sigframe を置く。
+
+```
+A*264 | pop rax | 15 | syscall ; ret | sigframe
+                                  ↑ rt_sigreturn は rsp-8 をフレーム先頭とみなす
+```
+
+フレームのオフセットは実測値（`sigframe_dump_x64.c` で確認）。フレーム先頭から `ucontext` が +8、`mcontext` が +48、`RAX` が +104、`RDI` が +64、`RIP` が +128、セレクタ（`cs`/`gs`/`fs`/`ss` の順に uint16）が +144。
+
+ここで2つ踏んだ。
+
+**1. `cs`/`ss` を入れないと qemu 本体が落ちる。** pwntools の `SigreturnFrame` は `cs`/`ss` を 0 のままにするので、自分でバイトを置く（`0x33` / `0x2b`）。0 のままだと `restore_sigcontext()` → `cpu_x86_load_seg(R_SS, 3)` → `helper_load_seg()` が `#GP`(13) を上げ、`cpu_loop_exit_restore()` が syscall ハンドラの途中で longjmp して `g_assert(cpu == current_cpu)` に当たる。
+
+```
+$ qemu-x86_64 ./x64/hello_srop < payload      # cs=0, ss=0 のフレーム
+ERROR:accel/tcg/cpu-exec.c:515:cpu_exec_longjmp_cleanup:
+  assertion failed: (cpu == current_cpu)
+Aborted
+```
+
+**2. フレームが 8 バイトずれる。** `rt_sigreturn` は `rsp - 8` をフレーム先頭とみなすので、`syscall` ガジェットの 8 バイトのスロットそのものがフレームの先頭（pretcode 枠）になる。`p64(syscall) + bytes(frame)` と並べると `frame` が 8 バイト後ろにずれ、qemu はその手前を読む（`sc->cs` に無関係な値が入る）。`p64(syscall) + bytes(frame)[8:]` が正しい。pwntools の `SigreturnFrame` は `ucontext` から始まる 248 バイトなので、この 8 バイトぶんを自分で足す必要がある。
+
+qemu 側は `linux-user/i386/signal.c` の `restore_sigcontext()` を「現在の CS/SS と一致しないセレクタは badframe（= ゲストに SIGSEGV）」に直すパッチで確認した（`~/GitHub/qemu`、fork の `sigreturn-segv` ブランチ）。実測はこう。
+
+```
+system(qemu 10.2.1)  正しいフレーム  rc=42   不正フレーム  rc=-6  assertion
+自前ビルド+パッチ    正しいフレーム  rc=42   不正フレーム  rc=-11（SIGSEGV、qemu は無事）
+```
+
+つまり **SROP の教材は qemu 越しでも作れる**。ただし「qemu が落ちる＝自分のフレームが間違っている」というサインでもあるので、落ちたときはまず `cs`/`ss` とフレーム位置を疑う。
 
 ## 参考リンク
 
