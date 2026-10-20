@@ -1509,7 +1509,9 @@ AArch64 版（5 章）:
 - `hello_aarch64_fork.c` … Lv13。fork サーバ（長さ 2 バイト + 本体のバイナリ入力）。
 - `hello_aarch64_big.c` … Lv14。`read(0, buf, 8192)` で SROP のフレームを入れる。
 - `gadgets_aarch64.S` … `gadget_exec_cmd` / `gadget_jmp_sp` / `gadget_set_x0` (＋`_aligned`) / `gadget_set_x1,x2,x8` / `gadget_syscall` / `gadget_sigreturn`。
-- `exploit_aarch64.py` … `--level 1..21`（`--list` で一覧、`--all` で全部）。各段階の前に `checksec` で緩和策を確認する。`process()` は `aarch64qemu.py` 経由なので、x86_64 ホストでは qemu 越しに走る。
+- `exploit_aarch64.py` … `--level 1..21`（`--list` で一覧、`--all` で全部）。各段階の前に `checksec` で緩和策を確認する。`process()` は `aarch64qemu.py` 経由なので、x86_64 ホストでは qemu 越しに走る
+- `levels/` … 段階ごとの実装。`common.py`（定数・起動・checksec・リーク）を各モジュールが `import *` で使い、`registry.py` が段階→（題材・ASLR・期待する緩和策）の表、`__init__.py` が「段階→実装」の振り分けを持つ。段階を足すときは実装モジュールと registry と DISPATCH の3か所
+  - `contrast.py` … Lv2/3 の対照（PIE と NX が何を止めるか）／`fmtstr.py` … Lv5/12/15/19（書式文字列）／`leakread.py` … Lv6/10/17（`read` リーク）／`rop.py` … Lv11/16/20/21（ROP）／`srop.py` … Lv14／`brute.py` … Lv13/18（総当たり）／`simple.py` … Lv1/4/7/8/9（期待どおり動くか）
 - `sigframe_dump.c` … カーネルが積む `rt_sigframe` を保存する道具（Lv14 の調査用）。
 - `verify.sh` … `make verify` の実体。clean build から全段階を検証する。
 - `x64qemu.py` … x86_64 の題材を qemu-user 越しに起動するヘルパー（`setarch -R`、ゲスト libc のベース取得）。
