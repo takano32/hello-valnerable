@@ -15,3 +15,5 @@ __pycache__/
 core
 core.*
 /hello_aarch64
+/hello_aarch64_nx
+/hello_aarch64_prot

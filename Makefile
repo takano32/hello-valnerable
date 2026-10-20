@@ -34,6 +34,10 @@ GLOBAL = hello_global
 # AArch64 ネイティブ検証用。x86_64 版の gadgets.S は AArch64 では組めないので専用ガジェットを使う。
 # x86_64 ホストではビルドできないため、variants には含めず `make aarch64` で個別に叩く。
 AARCH64 = hello_aarch64
+# Lv3: NX を有効化（-z execstack を外す）。それ以外は Lv1/Lv2 と同じ。
+AARCH64_NX = hello_aarch64_nx
+# Lv4: デフォルト防御フル（Canary / PIE / NX / RELRO）。素のビルド。
+AARCH64_PROT = hello_aarch64_prot
 
 # 検証で使う全バイナリをまとめてビルド
 VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(FMT) $(READ) $(SAFE) $(WIN) $(GLOBAL)
@@ -74,6 +78,12 @@ clean:
 $(AARCH64): hello_aarch64.c gadgets_aarch64.S
 	$(CC) $(VULN_CFLAGS) -o $@ hello_aarch64.c gadgets_aarch64.S
 
-aarch64: $(AARCH64)
+$(AARCH64_NX): hello_aarch64.c gadgets_aarch64.S
+	$(CC) $(VULN_NX_CFLAGS) -o $@ hello_aarch64.c gadgets_aarch64.S
+
+$(AARCH64_PROT): hello_aarch64.c gadgets_aarch64.S
+	$(CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64.c gadgets_aarch64.S
+
+aarch64: $(AARCH64) $(AARCH64_NX) $(AARCH64_PROT)
 
 .PHONY: all variants aarch64 clean
