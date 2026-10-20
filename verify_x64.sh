@@ -64,6 +64,8 @@ run "Lv13" exploit_fork.py    "FORK_CANARY_LV13"
 
 echo
 echo "PASS=$pass FAIL=$fail SKIP=$skip"
-[ "$fail" -eq 0 ] && echo "ALL PASS (Lv1 は qemu の制約で別扱い)" || echo "FAIL あり"
+# ネイティブ（x86_64 ホスト）では Lv1 も実際に通るので SKIP=0 になる。
+# qemu 越しのときだけ SKIP=1（理由は上で出している）。
+[ "$fail" -eq 0 ] && echo "ALL PASS (PASS=$pass SKIP=$skip)" || echo "FAIL あり (PASS=$pass FAIL=$fail SKIP=$skip)"
 # ここを忘れると、失敗してもスクリプトが 0 で終わって CI が緑になる（実際に踏んだ）
 exit "$fail"
