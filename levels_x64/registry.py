@@ -87,10 +87,17 @@ LEVELS = {
     "Lv21": {
         "mod": "lv21_dlresolve", "binary": "hello_dl", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": 'DLRESOLVE_LV21', "desc": 'ret2dlresolve',
+        "marker": "DLRESOLVE_LV21", "desc": "ret2dlresolve",
+    },
+    "Lv22": {
+        "mod": "lv22_fortify", "binary": "hello_fmt_fortify", "aslr": True,
+        "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes",
+                   "fortify_source": "yes"},
+        "marker": "FORTIFY_WRITE_BLOCKED",
+        "desc": "FORTIFY_SOURCE: 素の %p 連打は通るが、位置指定 %N$ と %hn の書き込みは abort",
     },
 }
 
 # 実行順（verify_x64.sh と同じ並び）
 ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv1b", "SROP",
-         "Lv15", "Lv19", "Lv20", "Lv16", "Lv21", "Lv13", "Lv18"]
+         "Lv15", "Lv19", "Lv20", "Lv16", "Lv21", "Lv13", "Lv18", "Lv22"]

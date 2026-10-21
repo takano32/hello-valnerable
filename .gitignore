@@ -10,6 +10,8 @@
 /hello_srop
 /hello_mprotect
 /hello_fmt_lazy
+/hello_fmt_fortify
+/hello_aarch64_fmt_fortify
 /hello_static
 /hello_pivot
 /hello_dl

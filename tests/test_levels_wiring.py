@@ -13,7 +13,7 @@ ORDER = sorted(LEVELS, key=lambda k: int(k[2:]))
 
 
 def test_all_levels_registered():
-    assert ORDER == [f"Lv{i}" for i in range(1, 22)]
+    assert ORDER == [f"Lv{i}" for i in range(1, 23)]
 
 
 def test_each_entry_is_complete():
@@ -22,7 +22,8 @@ def test_each_entry_is_complete():
         assert e["mod"].startswith("lv"), key
         assert e["binary"].startswith("hello_aarch64"), key
         assert isinstance(e["aslr"], bool), key
-        assert set(e["expect"]) == {"relro", "canary", "nx", "pie"}, key
+        # 4 鍵は必須。それ以外（Lv22 の fortify_source など）も許す
+        assert {"relro", "canary", "nx", "pie"} <= set(e["expect"]), key
         assert e["desc"], key
 
 

@@ -110,6 +110,13 @@ LEVELS = {
     "Lv21": {
         "mod": "lv21_dlresolve", "binary": "hello_aarch64_dl", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": 'PWNED_DLRESOLVE_AARCH64', "desc": 'ret2dlresolve（libc を漏らさずに system を解決）',
+        "marker": 'PWNED_DLRESOLVE_AARCH64', "desc": "ret2dlresolve（libc を漏らさずに system を解決）",
+    },
+    "Lv22": {
+        "mod": "lv22_fortify", "binary": "hello_aarch64_fmt_fortify", "aslr": True,
+        "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes",
+                   "fortify_source": "yes"},
+        "marker": 'FORTIFY_WRITE_BLOCKED',
+        "desc": "FORTIFY_SOURCE: 素の %p 連打は通るが、位置指定 %N$ と %hn の書き込みは abort",
     },
 }

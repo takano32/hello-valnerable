@@ -23,7 +23,8 @@ def test_each_entry_is_complete():
         assert e["marker"], key
         # aarch64 側と同じく、起動前の checksec 照合に使う前提が埋まっていること
         assert isinstance(e["aslr"], bool), key
-        assert set(e["expect"]) == {"relro", "canary", "nx", "pie"}, key
+        # 4 鍵は必須。それ以外（Lv22 の fortify_source など）も許す
+        assert {"relro", "canary", "nx", "pie"} <= set(e["expect"]), key
 
 
 def test_marker_is_unique():

@@ -32,6 +32,10 @@ FMT = hello_fmt
 # Lv15 相当: 部分 RELRO（GOT が書ける）。Ubuntu/Debian の gcc は既定で -z relro を
 # 渡すので、-z lazy を明示して初めて GOT が書き込み可能なまま残る。
 FMT_LAZY = hello_fmt_lazy
+# Lv22: FORTIFY_SOURCE。Ubuntu の gcc は -O1 以上で _FORTIFY_SOURCE=2 を自動定義するが、
+# 暗黙に任せず明示する（どの環境でも同じ意味になるように）。printf は __printf_chk になり、
+# 書き込み可能な書式では %n と位置指定 %N$ の両方が abort になる（素の %p 連打は通る）。
+FORTIFY = hello_fmt_fortify
 
 # 入力 API 違い: read(2) は NUL 終端しない → 安全な echo でも leak が起きる(デフォルト防御フル)
 READ = hello_read
@@ -41,7 +45,7 @@ SAFE = hello_safe
 # -z execstack を付けないので、スタックのシェルコードはそのままでは動かない。
 MPROTECT = hello_mprotect
 # x64 の SROP 段階: 2048 バイト読むのでフレーム込みのチェーンが入る
-SROP = hello_srop
+SROP =	      hello_srop hello_fmt_fortify
 # Lv20: 静的リンク（libc.a を取り込む）。libc.so が無い前提で syscall を直に組む
 STATIC = hello_static
 STATIC_CFLAGS = -static -fno-stack-protector -no-pie -O0 -g
@@ -90,6 +94,8 @@ AARCH64_STATIC = hello_aarch64_static
 AARCH64_DL = hello_aarch64_dl
 # Lv15: 部分 RELRO（GOT が書ける）。他は Lv5 と同じ書式文字列バグ・防御フル。
 AARCH64_FMT_LAZY = hello_aarch64_fmt_lazy
+# Lv22: FORTIFY_SOURCE（x64 の hello_fmt_fortify と対）。-O1 以上で有効になる点に注意
+AARCH64_FMT_FORTIFY = hello_aarch64_fmt_fortify
 # Lv14: SROP 用（read の長さだけ 8192）。デフォルト防御フル。
 AARCH64_BIG = hello_aarch64_big
 # Lv13: fork サーバ（canary 総当たり用）。デフォルト防御フル。
@@ -100,7 +106,7 @@ AARCH64_WIN = hello_aarch64_win
 AARCH64_GLOBAL = hello_aarch64_global
 
 # 検証で使う全バイナリをまとめてビルド
-VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(MPROTECT) $(SROP) $(STATIC) $(PIVOT) $(DL) $(FORK) $(PIE) $(FMT) $(FMT_LAZY) $(READ) $(SAFE) $(WIN) $(GLOBAL)
+VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(MPROTECT) $(SROP) $(STATIC) $(PIVOT) $(DL) $(FORK) $(PIE) $(FMT) $(FMT_LAZY) $(FORTIFY) $(READ) $(SAFE) $(WIN) $(GLOBAL)
 
 all: $(TARGET)
 variants: $(VARIANTS)
@@ -108,8 +114,8 @@ variants: $(VARIANTS)
 # x86_64 版を `x64/` にクロスビルドする（ホストの aarch64 版を壊さないように別ディレクトリ）。
 # aarch64 ホストでは qemu-x86_64 -L /usr/x86_64-linux-gnu で実行する。verify_x64.sh 参照。
 X64BINS = hello hello_vuln hello_vuln_aslr hello_vuln_nx hello_mprotect hello_srop hello_static \
-          hello_pivot hello_dl hello_fork hello_pie hello_fmt hello_fmt_lazy hello_read hello_safe \
-          hello_win hello_global
+          hello_pivot hello_dl hello_fork hello_pie hello_fmt hello_fmt_lazy hello_fmt_fortify \
+          hello_read hello_safe hello_win hello_global
 
 x64:
 	rm -rf .x64build && mkdir -p .x64build x64
@@ -160,6 +166,9 @@ $(FMT): hello_fmt.c
 
 $(FMT_LAZY): hello_fmt.c
 	$(CC) $(CFLAGS) -Wl,-z,relro,-z,lazy -o $@ $<
+
+$(FORTIFY): hello_fmt.c
+	$(CC) $(CFLAGS) -O1 -D_FORTIFY_SOURCE=2 -o $@ $<
 
 $(READ): hello_read.c
 	$(CC) $(CFLAGS) -o $@ $<
@@ -213,6 +222,10 @@ $(AARCH64_PIVOT): hello_aarch64_pivot.c gadgets_aarch64.S
 $(AARCH64_FMT_LAZY): hello_aarch64_fmt.c gadgets_aarch64.S
 	$(AARCH64_CC) -Wall -O0 -g -Wl,-z,relro,-z,lazy -o $@ hello_aarch64_fmt.c gadgets_aarch64.S
 
+# FORTIFY は -O1 以上でしか効かない（-O0 では _chk 系に置き換わらない）ので -O1 にする
+$(AARCH64_FMT_FORTIFY): hello_aarch64_fmt.c gadgets_aarch64.S
+	$(AARCH64_CC) -Wall -O1 -g -D_FORTIFY_SOURCE=2 -o $@ hello_aarch64_fmt.c gadgets_aarch64.S
+
 $(AARCH64_READ): hello_aarch64_read.c gadgets_aarch64.S
 	$(AARCH64_CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_read.c gadgets_aarch64.S
 
@@ -227,7 +240,8 @@ $(AARCH64_GLOBAL): hello_aarch64_global.c
 
 # aarch64 の生成物（clean が漏れないよう1か所にまとめる）
 AARCH64_BINS = $(AARCH64) $(AARCH64_NX) $(AARCH64_PIE) $(AARCH64_PROT) $(AARCH64_FMT) \
-               $(AARCH64_READ) $(AARCH64_FMT_LAZY) $(AARCH64_PIVOT) $(AARCH64_PIE_BRUTE) \
+               $(AARCH64_READ) $(AARCH64_FMT_LAZY) $(AARCH64_FMT_FORTIFY) $(AARCH64_PIVOT) \
+               $(AARCH64_PIE_BRUTE) \
                $(AARCH64_STATIC) $(AARCH64_DL) $(AARCH64_BIG) $(AARCH64_FORK) \
                $(AARCH64_SAFE) $(AARCH64_WIN) $(AARCH64_GLOBAL)
 

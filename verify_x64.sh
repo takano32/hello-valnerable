@@ -73,6 +73,8 @@ run "Lv21" "DLRESOLVE_LV21"
 run "Lv13" "FORK_CANARY_LV13"
 # Lv18: PIE の下位 2 バイトだけ書き換えて win へ（リーク無し）
 run "Lv18" "PIE_PARTIAL_LV18"
+# Lv22: FORTIFY は %n と位置指定 %N$ を止めるが、素の %p 連打は通る
+run "Lv22" "FORTIFY_WRITE_BLOCKED"
 
 # 確率要素のある段階は各10回回して成功率を出す（canary/ASLR/ベースが毎回変わるため、
 # 1回の成功は根拠にならない）。--quick では省略する。

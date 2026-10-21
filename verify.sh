@@ -36,7 +36,7 @@ if ! make aarch64; then
 fi
 
 echo "== 段階ごとの検証 =="
-for lv in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21; do
+for lv in $(seq 1 22); do
     case " $SKIP_LEVELS " in
     *" $lv "*)
         printf 'Lv%s SKIP  (%s)\n' "$lv" "$SKIP_REASON"

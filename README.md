@@ -48,8 +48,8 @@
 
 ## いまの状態（aarch64 と x64）
 
-- **AArch64（ネイティブ）**: Lv1〜Lv21 の21段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で 10/10
-- **x86_64（qemu 越し）**: `make x64` で `x64/` にクロスビルドし、`./verify_x64.sh` で Lv2〜Lv7・Lv1b（mprotect 版）・SROP（`levels_x64/srop_sigreturn.py`、終了コード 42）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）・Lv16（`leave; ret` のピボット）・Lv21（ret2dlresolve）・Lv13（fork の canary 総当たり）・Lv18（PIE の下位2バイト書き換え）が PASS。Lv1（`-z execstack`）だけは qemu の制約で SKIP
+- **AArch64（ネイティブ）**: Lv1〜Lv22 の22段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で 10/10
+`./verify_x64.sh` で Lv2〜Lv7・Lv1b（mprotect 版）・SROP（終了コード 42）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）・Lv16（`leave; ret` のピボット）・Lv21（ret2dlresolve）・Lv13（fork の canary 総当たり）・Lv18（PIE の下位2バイト書き換え）・Lv22（FORTIFY が止めるもの）が PASS。
 - **まとめて回す**: `make verify-all`
 - qemu 越しの検証をどこまで信用するかは [付録D.5](#d5-qemu-越しの検証をどこまで信用するか) に実測つきでまとめた
 
@@ -61,7 +61,7 @@
 - [1. 題材の `hello.c` とバグ](#1-題材の-helloc-とバグ)
 - [2. 「本当に脆弱？」― 緩和策という綱引き](#2-本当に脆弱--緩和策という綱引き)
 - [3. 環境を準備する](#3-環境を準備する)
-- [4. x86_64 を攻略する（Lv1〜Lv13＋番外）](#4-x86_64-を攻略するlv1lv13番外)
+- [4. x86_64 を攻略する（Lv1〜Lv14＋番外）](#4-x86_64-を攻略するlv1lv14番外)
 - [5. AArch64（ARM64）を攻略する（Lv1〜Lv21）](#5-aarch64arm64版を攻略する)
 - [6. まとめ：危険度は文脈しだい](#6-まとめ危険度は文脈しだい)
 - [検証（`make verify`）](#検証make-verify)
@@ -361,7 +361,7 @@ $ cat /proc/sys/kernel/randomize_va_space
 
 ---
 
-## 4. x86_64 を攻略する（Lv1〜Lv13＋番外）
+## 4. x86_64 を攻略する（Lv1〜Lv14＋番外）
 
 ここからが本編です。`hello.c` のソースには一切手を加えず、**ビルドオプションだけ**を変えて防御を 1 段ずつ強くしていきます。
 （一部のレベルでは、現実の規模のプログラムなら必ず持っている ROP ガジェットを、補助ファイル [`gadgets.S`](./gadgets.S) で供給します。）
@@ -875,6 +875,25 @@ PIE_PARTIAL_LV18
 
 **qemu とネイティブで意味が変わる段階。** qemu はゲストの PIE を `0x555555556000` に固定するので、ベースは毎回同じ（この箱の実測で 1 通り）。だから候補は 1 つで当たる。ネイティブではベースが動くので 16 通りを試すことになり、**fork サーバが効く**。同じ段階が、環境によって「1 通り」と「16 通り」の両方の顔を見せる。
 
+### レベル 14: FORTIFY_SOURCE が止めるもの（aarch64 の Lv22 と対）
+
+題材は `hello_fmt_fortify`（`hello_fmt` と同じソースを `-O1 -D_FORTIFY_SOURCE=2` でビルド）。**FORTIFY は -O1 以上でしか効かない**（`-O0` では `printf` が `_chk` 系に置き換わらない）ので、この題材だけ `-O1` にしてある。それ以外の緩和策（full RELRO / canary / NX / PIE）はレベル5と同じ。つまりこの対照の違いは FORTIFY だけ。
+
+```console
+$ python3 exploit_x64.py --level=Lv22
+1) 素の %p 連打: rc=0 canary=b'0x…00' → 通る      ← canary まで取れる
+FORTIFY_LEAK_PLAIN_OK
+2) 位置指定 %39$p: rc=-6 → 止まった                ← *** invalid %N$ use detected ***
+FORTIFY_NDOLLAR_BLOCKED
+3) %hn の書き込み: rc=-6 → 止まった                 ← *** %n in writable segments detected ***
+FORTIFY_WRITE_BLOCKED
+```
+
+- **止まるもの**: `%n`（書き込み）と**位置指定 `%N$` そのもの**。glibc の `__printf_chk` は、書式文字列が書き込み可能なメモリにあるとき（スタック上の `buf` はまさにそう）この2つを `*** … detected ***` と出して abort する
+- **止まらないもの**: 素の `%p` 連打（位置指定なし）。canary も libc の値も取れる
+- つまり **FORTIFY があると「レベル7（GOT 書き換え）」は不可能になる**（書き込み口が消える）が、「レベル5（リーク）」は素の `%p` 連打で成立する。位置指定が使えないぶんだけペイロードが長くなる
+- 素の `%p` 連打では **38 番目**が canary。位置指定の `%39$p` と 1 つずれる（glibc の位置指定は書式自身を数に入れる）—— 両方実測
+
 ### 番外編：その他のパターン
 
 | パターン | 違い | 結果 |
@@ -898,7 +917,7 @@ $ python3 -c 'print("A"*5000)' | ./hello_global    # → Segmentation fault（�
 
 ## 5. AArch64（ARM64）版を攻略する
 
-ARM のサーバ・Apple Silicon・スマホは AArch64 なので、同じ題材を ARM で動かすと**攻撃の形が変わる**。ここは付録ではなく本文として扱う。x86_64 と同じ並びで Lv1〜Lv6 と番外を揃え、そのうえで ARM だけの拡張（Lv10〜Lv20）を足してある。段階の対応は 5.23 の表を見てほしい。実測環境は Ubuntu 26.04 / gcc 15.2 / aarch64。
+ARM のサーバ・Apple Silicon・スマホは AArch64 なので、同じ題材を ARM で動かすと**攻撃の形が変わる**。ここは付録ではなく本文として扱う。x86_64 と同じ並びで Lv1〜Lv6 と番外を揃え、そのうえで ARM だけの拡張（Lv10〜Lv21）と FORTIFY の段階（Lv22）を足してある。段階の対応は 5.23 の表を見てほしい。実測環境は Ubuntu 26.04 / gcc 15.2 / aarch64。
 
 ```console
 $ make aarch64                      # hello_aarch64 をビルド（x86_64 ホストでは不可）
@@ -1303,6 +1322,7 @@ reloc_arg = 3 * (&GOT[n] - &GOT[2]) - 24
 | [Lv8](#レベル-8-s-で任意の場所を読むaarch64-の-lv19-と対) | Lv19 | `hello_aarch64_fmt` / `hello_fmt` | `%17$s`（x64 は `%18$s`）で任意のアドレスを読む |
 | [Lv9](#レベル-9-静的リンクlibc-無しで-syscall-を直に組むaarch64-の-lv20-と対) | Lv20 | `hello_aarch64_static` / `hello_static` | 静的リンクで libc 無し・syscall 直叩き（両アーキで実測） |
 | [Lv11](#レベル-11-ret2dlresolve-で-libc-を漏らさず-system-を呼ぶaarch64-の-lv21-と対) | Lv21 | `hello_aarch64_dl` / `hello_dl` | ret2dlresolve（libc のリーク無し・両アーキで実測） |
+| [レベル14](#レベル-14-fortify_source-が止めるものaarch64-の-lv22-と対) | Lv22 | `hello_aarch64_fmt_fortify` / `hello_fmt_fortify` | FORTIFY は `%n` と位置指定 `%N$` を止めるが、素の `%p` 連打は通る（両アーキで実測） |
 
 Lv1〜Lv6 と番外は x86_64 版と同じ並び。Lv10 は x86_64 版の Lv3 の後半（libc に落とす）に対応する。aarch64 側だけの拡張だった Lv11〜Lv13・Lv14〜Lv21 は、x64 側にも対応する段階を足してある（Lv14 → 付録D.6、Lv15 → レベル7、Lv16 → レベル10、Lv19 → レベル8、Lv20 → レベル9、Lv21 → レベル11、Lv13 → レベル12）。x64 側に独立段階を作っていないのは Lv11 だけで、これは Lv20 のチェーンが同じことを `.text` ガジェットだけで示しているため。Lv18 は題材を fork サーバにして、ネイティブの ASLR でも実測で通した（ネイティブのベースは 4KB 境界までしか揃わず、20 回で 11 通り）。
 
@@ -1343,9 +1363,26 @@ PIE: n=8 ユニーク=1 ページ換算レンジ=0 （約 2^0） 低位12ビッ�
 - **aarch64 は下位 16 ビットが 30/30 で `0x0`**（64KB 境界）なので、下位2バイト書き換えの候補は実質1つ。x64 ネイティブは 4KB 境界までしか揃わず値も毎回動くので 16 通り必要で、そこが Lv18 を fork サーバにした理由
 - qemu 越しの x64 はベースが `0x555555556000` に固定されるので 1 通り。**同じ段階が環境によって 1 通りにも 16 通りにもなる**のがこの段階の面白さ
 
-## 6. まとめ：危険度は文脈しだい
+**5.26. Lv22: FORTIFY_SOURCE が止めるもの**
 
-「有効な防御」列の略号 … Canary=スタックカナリア / NX=実行不可スタック / PIE=実行ファイルの配置ランダム化 / ASLR=ライブラリ等の配置ランダム化。
+`hello_aarch64_fmt_fortify`（`hello_aarch64_fmt` と同じソースを `-O1 -D_FORTIFY_SOURCE=2` でビルド。**FORTIFY は -O1 以上でしか効かない**）。x64 のレベル14（Lv22）と同じ3つの顔が aarch64 でも出る:
+
+```console
+$ /usr/bin/python3 exploit_aarch64.py --level=Lv22
+1) 素の %p 連打: rc=0 canary=b'0x…00' → 通る      ← 40 番目が canary
+FORTIFY_LEAK_PLAIN_OK
+2) 位置指定 %41$p: rc=-6 → 止まった                ← *** invalid %N$ use detected ***
+FORTIFY_NDOLLAR_BLOCKED
+3) %hn の書き込み: rc=-6 → 止まった                 ← *** %n in writable segments detected ***
+FORTIFY_WRITE_BLOCKED
+```
+
+- 素の `%p` 連打では **40 番目**が canary（位置指定の `%41$p` と 1 つずれる。Lv5 は位置指定を使っている）
+- **Lv12（`%hn` で戻り先を書く）と Lv15（GOT 書き換え）は FORTIFY があると不可能**（書き込み口が消える）。リーク側は素の `%p` 連打で残る
+- checksec は `fortify_source: yes` を報告する（この段階の `expect` には `fortify_source` も入れてある）
+
+## 6. まとめ：危険度は文脈しだい
+ry=スタックカナリア / NX=実行不可スタック / PIE=実行ファイルの配置ランダム化 / ASLR=ライブラリ等の配置ランダム化。
 「リーク口」列 … アドレスや秘密値を漏らせる出力経路があるか。
 
 | バイナリ | `hello.c` との違い | 有効な防御 | リーク口 | 結果（実測） | PoC |
@@ -1487,7 +1524,7 @@ $ /usr/bin/python3 entropy.py --arch x64 --n 50  # ベースの下位16ビット
 ソース（`hello.c` は無改変、各変種は 1 点だけ違う）:
 
 - `hello.c` … 題材。`scanf("%s")` のオーバーフロー＋安全な echo。
-- `hello_fmt.c` … echo を `printf(buf)` に（書式文字列バグ）。
+- `hello_fmt.c` … echo を `printf(buf)` に（書式文字列バグ）。`hello_fmt_lazy`（部分 RELRO）と `hello_fmt_fortify`（`-O1 -D_FORTIFY_SOURCE=2`、レベル14/Lv22）はこのソースのビルド違い。
 - `hello_read.c` … 入力を `read(0,buf,512)` に（NUL 非終端）。
 - `hello_safe.c` … `scanf("%255s")`（正しい修正版）。
 - `hello_win.c` … バックドア `win()` を追加（ret2win 用）。
@@ -1504,12 +1541,13 @@ $ /usr/bin/python3 entropy.py --arch x64 --n 50  # ベースの下位16ビット
 - `levels_x64/lv04_default_prot.py` … L4。素の `hello` がカナリア abort ＆リーク不能で乗っ取れないことを実測。
 - `levels_x64/lv05_fmt_leak.py` … L5。書式文字列リーク（カナリア+libc）→ ret2libc。
 - `levels_x64/lv06_read_leak.py` … L6。`read` の非 NUL 終端リーク（カナリア+libc）→ ret2libc。
+- `levels_x64/lv22_fortify.py` … x64 の Lv22（レベル14）。FORTIFY が `%n` と位置指定 `%N$` を止めて素の `%p` 連打だけが残ることの実測
 - `levels_x64/lv07_ret2win.py` … バックドア `win()` への ret2win（16B 整列の `ret` 付き）。
 
 AArch64 版（5 章）:
 
 - `hello_aarch64.c` … Lv1〜Lv4 の題材（`main` → `vuln` の2段）。
-- `hello_aarch64_fmt.c` / `hello_aarch64_read.c` … Lv5 / Lv6。
+- `hello_aarch64_fmt.c` / `hello_aarch64_read.c` … Lv5 / Lv6。`hello_aarch64_fmt_fortify`（`-O1 -D_FORTIFY_SOURCE=2`、Lv22）は fmt のビルド違い。
 - `hello_aarch64_safe.c` / `hello_aarch64_win.c` / `hello_aarch64_global.c` … 番外（Lv8 / Lv7 / Lv9）。
 - `hello_aarch64_fork.c` … Lv13。fork サーバ（長さ 2 バイト + 本体のバイナリ入力）。
 - `hello_aarch64_big.c` … Lv14。`read(0, buf, 8192)` で SROP のフレームを入れる。
