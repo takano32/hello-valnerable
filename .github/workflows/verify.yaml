@@ -41,7 +41,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential python3-pip python3-pytest checksec qemu-user \
             gcc-x86-64-linux-gnu libc6-dev-amd64-cross binutils-x86-64-linux-gnu \
-            gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu \
+            gcc-arm-linux-gnueabihf libc6-dev-armhf-cross binutils-arm-linux-gnueabihf
           # pwntools は apt に無い版があるので pip も許す（スクリプトは /usr/bin/python3 で動く）
           python3 -c 'import pwn' 2>/dev/null || pip install --break-system-packages pwntools
 
@@ -67,6 +68,11 @@ jobs:
         run: |
           make x64
           ./verify_x64.sh $([ "$QUICK" = "1" ] && echo --quick || true)
+
+      # armhf（32bit ARM）。ネイティブ実行は CPU が AArch32 非対応で不可なので、
+      # どちらのホストでも qemu-arm 越しになる（手元と同じ経路）。
+      - name: armhf（32bit ARM。qemu-arm 越し）
+        run: ./verify_armhf.sh $([ "$QUICK" = "1" ] && echo --quick || true)
 
       # aarch64 を qemu 越しに回す（逆向きの経路。両アーキの段階が、どちらのホストでも
       # 少なくとも 1 回は実際に走るようにするため）。

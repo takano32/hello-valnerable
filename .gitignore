@@ -12,6 +12,7 @@
 /hello_fmt_lazy
 /hello_fmt_fortify
 /hello_aarch64_fmt_fortify
+/hello_armhf
 /hello_static
 /hello_pivot
 /hello_dl

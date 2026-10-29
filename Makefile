@@ -8,6 +8,9 @@ X64CC ?= x86_64-linux-gnu-gcc
 # aarch64 をビルドするコンパイラ。x86_64 ホストでは cross の gcc を入れる
 #   AARCH64_CC=aarch64-linux-gnu-gcc make aarch64
 AARCH64_CC ?= cc
+# armhf（32bit ARM・hard-float）。この箱の CPU は AArch32 を実行できないので実行は qemu-arm 越し。
+ARMHF_CC ?= arm-linux-gnueabihf-gcc
+ARMHF_BINS = hello_armhf
 QUICK ?=
 
 TARGET = hello
@@ -45,7 +48,7 @@ SAFE = hello_safe
 # -z execstack を付けないので、スタックのシェルコードはそのままでは動かない。
 MPROTECT = hello_mprotect
 # x64 の SROP 段階: 2048 バイト読むのでフレーム込みのチェーンが入る
-SROP =	      hello_srop hello_fmt_fortify
+SROP =	      hello_srop
 # Lv20: 静的リンク（libc.a を取り込む）。libc.so が無い前提で syscall を直に組む
 STATIC = hello_static
 STATIC_CFLAGS = -static -fno-stack-protector -no-pie -O0 -g
@@ -108,6 +111,13 @@ AARCH64_GLOBAL = hello_aarch64_global
 # 検証で使う全バイナリをまとめてビルド
 VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(MPROTECT) $(SROP) $(STATIC) $(PIVOT) $(DL) $(FORK) $(PIE) $(FMT) $(FMT_LAZY) $(FORTIFY) $(READ) $(SAFE) $(WIN) $(GLOBAL)
 
+# armhf: 緩和策なし（-z execstack, -fno-stack-protector, -no-pie）。
+# gadgets_armhf.S の `bx sp` を経由してスタック上のシェルコードへ飛ばす題材。
+armhf: $(ARMHF_BINS)
+
+$(ARMHF_BINS): hello.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fno-stack-protector -z execstack -no-pie -O0 -g -o $@ hello.c gadgets_armhf.S
+
 all: $(TARGET)
 variants: $(VARIANTS)
 
@@ -126,7 +136,7 @@ x64:
 	rm -rf .x64build
 	@echo "built: $$(ls x64 | tr '\n' ' ')"
 
-.PHONY: x64 verify-all verify-native test lint lv x64lv
+.PHONY: x64 verify-all verify-native test lint lv x64lv armhflv
 
 $(TARGET): hello.c
 	$(CC) $(CFLAGS) -o $@ $<
@@ -183,7 +193,7 @@ $(GLOBAL): hello_global.c
 	$(CC) $(CFLAGS) -o $@ $<
 
 clean:
-	rm -f $(TARGET) $(VARIANTS) $(AARCH64_BINS)
+	rm -f $(TARGET) $(VARIANTS) $(AARCH64_BINS) $(ARMHF_BINS)
 	rm -rf x64
 
 $(AARCH64): hello_aarch64.c gadgets_aarch64.S
@@ -254,6 +264,9 @@ lv:
 x64lv:
 	/usr/bin/python3 exploit_x64.py --level="$(LV)"
 
+armhflv:
+	/usr/bin/python3 exploit_armhf.py --level="$(LV)"
+
 # 静的な自己点検: シェル・Python の構文、README の内部リンク、C の警告
 lint:
 	@if command -v shellcheck >/dev/null 2>&1; then \
@@ -285,10 +298,11 @@ verify-native:
 	esac
 
 # aarch64（ネイティブ）と x64（qemu 越し）をまとめて回す。x64 側は `make x64` が前提。
-verify-all: aarch64 x64
+verify-all: aarch64 x64 armhf
 	./verify.sh $(if $(QUICK),--quick)
 	./verify_x64.sh $(if $(QUICK),--quick)
+	./verify_armhf.sh $(if $(QUICK),--quick)
 
 .PHONY: verify
 
-.PHONY: all variants aarch64 clean
+.PHONY: all variants aarch64 armhf clean

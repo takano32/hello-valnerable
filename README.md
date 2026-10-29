@@ -1445,7 +1445,7 @@ ALL PASS
 | 入口 | 何を回すか | 使いどころ |
 | --- | --- | --- |
 | `make verify-native` | **ホストのアーキの段階をネイティブに**（aarch64 ホストなら `verify.sh`、x86_64 ホストなら `x64` をホストの `cc` でビルドして `verify_x64.sh`） | 手元と CI の共通入口。全段階がそのアーキの実機で走る |
-| `make verify-all` | aarch64 ネイティブ ＋ x64（aarch64 ホストでは qemu 越し） | この箱での通し確認 |
+| `make verify-all` | aarch64 ネイティブ ＋ x64 ＋ armhf（どちらも aarch64 ホストでは qemu 越し） | この箱での通し確認 |
 | `./verify.sh --quick` / `QUICK=1 make verify` | 確率要素のある段階の10回集計を省く（各1回） | push/PR の快速ゲート |
 
 `make x64 X64CC=cc` のように `X64CC` を差し替えると、x86_64 ホストでは cross の gcc 無しで x64 をビルドできる。
@@ -1509,7 +1509,8 @@ $ make clean           # 生成物を削除（aarch64 のビルドと x64/ も�
 ```console
 $ make verify-native                    # ホストのアーキをネイティブに（手元と CI の共通入口）
 $ QUICK=1 make verify-native            # 確率系の10回集計を省く（約1分半）
-$ make verify-all                       # aarch64 ネイティブ＋x64（この箱では qemu 越し）
+$ make verify-all                       # aarch64 ネイティブ＋x64＋armhf（この箱では qemu 越し）
+$ ./verify_armhf.sh                     # armhf だけ（Lv1 は10回の再現性も見る）
 $ make test                             # 切り出した部品の pytest（fmtpayload など）
 $ make lint                             # shellcheck・Python 構文・README の内部リンク
 $ make lv LV=12                         # aarch64 の単段階
@@ -1571,9 +1572,13 @@ AArch64 版（5 章）:
 - `hello_static.c` / `levels_x64/lv20_static_syscall.py` … x64 の Lv20（レベル9）。`-static -no-pie` で libc.so を無くし、`gadgets.S` の `pop rdi/rsi/rdx/rax` + `syscall` で `execve("/bin/sh", ["-c", …])` を直に組む。
 - `sigframe_dump_x64.c` … x86_64 の `rt_sigframe` を保存する道具（レイアウトの実測用）。
 - `verify_x64.sh` … x64 の段階を qemu 越しに回す検証（`make x64` のあとに実行）。
+- `verify_armhf.sh` … armhf の段階を qemu-arm 越しに回す検証（`make armhf` のあとに実行。ネイティブ実行は不可）。
 
 - `fmtpayload.py` … `%hn` ラダーの組み立て（`halves_of` / `ladder` / `build_payload` / `written_values`）。x64 Lv15 と aarch64 Lv12・Lv15 が使う。テストは `tests/test_fmtpayload.py`（`make test`）。
 - `aarch64qemu.py` … aarch64 の題材を起動するヘルパー。aarch64 ホストでは素で、それ以外では `qemu-aarch64 -L …` 越しに起動する（`HELLO_QEMU=1` で強制）。
+- `armhfqemu.py` … armhf の題材を `qemu-arm -L /usr/arm-linux-gnueabihf` 越しに起動するヘルパー。**env を空にする**のが要点（ゲストのスタック位置が固定になり、buf のアドレスが毎回同じになる）。
+- `levels_armhf/` … armhf の段階（いまは Lv1 だけ）。`common.py` にオフセット 260・`bx sp` ガジェットのアドレス・空白バイトを避けたシェルコード・checksec 照合が入っている。
+- `gadgets_armhf.S` … armhf の固定ガジェット（`bx sp`）。`-no-pie` でビルドするのでアドレスが固定になる。
 - `entropy.py` … ASLR と canary のエントロピー測定（`--arch aarch64|x64`）。ベースの下位16ビットが何通りかを出す。`entropy_aarch64.py` は互換の入口。
 - `cet_probe.c` … CET（SHSTK/IBT）が CPU・カーネル・実行ファイルのどこまで有効かを測る道具（段階にする前の前提確認）。
 - `tools/check_readme.py` … この README の内部リンク切れを見る自己点検（`make lint`）。
@@ -1725,7 +1730,20 @@ hello                                    (rc=0)
 
 - **ネイティブでは動かない。** CPU が AArch32 を持たないので exec 自体が失敗する（観測したメッセージは `required file not found`。`file` は正しく 32bit ARM と判定しているのに実行できない、という形で出る）
 - **`qemu-arm` は入っているが、binfmt には登録されていない。** この箱の `binfmt_misc` にあるのは `qemu-armeb`（big-endian）などで、little-endian の `qemu-arm` は登録されていない。だから `./hello_armhf` を直接叩くのではなく、`qemu-arm -L /usr/arm-linux-gnueabihf` を明示して呼ぶ
-- **攻撃側の段階は armhf には移植していない。** `gadgets.S` もシェルコードも 32bit ARM 用には書いておらず、フレームの形（x29/x30 が 32bit の r11/r14 相当）も別物になる。ここで確かめたのは「題材がビルドできて、qemu 越しに動く」ところまで
+**Lv1 だけ移植してある**（`levels_armhf/`）。aarch64 と同じ「緩和策なしでシェル」だが、ARM32 はフレームもシェルコードも別物なので、実測した値を残す。
+
+```console
+$ make armhf && ./verify_armhf.sh
+PASS Lv1
+Lv1 10回: 10/10
+PASS=1 FAIL=0
+```
+
+- **オフセットは 260。** `char buf[256]` に対して保存 `lr` が buf+260（`pop {r4, pc}` の pc）。cyclic を食わせて `qemu-arm -g` + `gdb-multiarch` で `pc = 0x63616170` を見て `cyclic_find` で確定した。x64 の 72 / aarch64 の 272 とは別物
+- **buf のアドレスは書けない。** qemu のゲストスタックは固定（`env -i` で `0x40800c90`、3/3 同値）だが、この値には `0x0c` が入っていて **`scanf("%s")` がそこで入力を切る**（空白扱い）
+- **だから `bx sp` ガジェットを経由する。** `gadgets_armhf.S` の `armhf_jump_sp`（`-no-pie` で `0x00010488`、空白バイト無し）に戻し、`pc` を pop した直後の sp = buf+264 に置いたシェルコードへ飛ばす。アドレスは `arm-linux-gnueabihf-nm` で照合していて、ずれたら段階が FAIL する
+- **シェルコードも空白バイトを避ける必要がある。** 素直に `mov r7, #11` と書くと即値が `0x0b`、`mov r12, #8` と書くとレジスタ番号が `0x0c` になって切れる。そこで「3 + 8 = 11」で r7 を作り、余分な `mov r3, r3` 2個で pc 相対オフセットを 0x0c から 0x10 にずらしてある（全バイトが空白を含まないことは `tests/test_levels_armhf_wiring.py` が見ている）
+- **シェルを起こすまでに待ちが要る。** 題材は `while (scanf(...) == 1)` なので、続けて2行送ると2行目は scanf に食われる。EOF で main が戻るのを 0.35 秒待ってからコマンドを送る（待たないと 2/5 しか通らなかった）
 
 ### D.4 qemu 越しのデバッグ
 
