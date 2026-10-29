@@ -65,6 +65,25 @@ def test_shellcode_has_no_scanf_whitespace():
 
 @pytest.mark.skipif(not os.path.exists(os.path.join(ROOT, "hello_armhf")),
                     reason="hello_armhf 未ビルド（make armhf）")
+def test_elf_facts_agrees_with_checksec():
+    """readelf の代替実装が checksec と同じ答えを出すこと（CI では checksec が読めない）。"""
+    import json
+    import subprocess
+
+    from levels_armhf.common import elf_facts
+
+    cp = subprocess.run(["checksec", "--file=" + os.path.join(ROOT, "hello_armhf"),
+                         "--output=json"], capture_output=True, text=True)
+    if cp.returncode != 0 or not cp.stdout.strip().startswith("{"):
+        pytest.skip("この環境の checksec は ARM32 を読めない")
+    want = list(json.loads(cp.stdout).values())[0]
+    got = elf_facts("hello_armhf")
+    for key in ("relro", "canary", "nx", "pie"):
+        assert got[key] == want[key], (key, got[key], want[key])
+
+
+@pytest.mark.skipif(not os.path.exists(os.path.join(ROOT, "hello_armhf")),
+                    reason="hello_armhf 未ビルド（make armhf）")
 def test_gadget_address_matches_registry():
     from levels_armhf.common import GADGET_JUMP_SP, gadget_address
     assert gadget_address() == GADGET_JUMP_SP

@@ -1610,6 +1610,7 @@ AArch64 版（5 章）:
 - **SROP で `fpsimd_context` を落とした**。`__reserved` をゼロで埋めれば通ると考えたが、+592 に magic `0x46508001` のレコードが無いとカーネルは不正なフレームとして落とす
 - **Lv10 の判定が嘘だった**。`system` に渡すコマンド文字列を vuln 側が echo するので、`"PWNED_LIBC_AARCH64" in out` は system が走っていなくても真になる。`uid=` を見るように直した。一度「Lv10 通った」と報告したが、あれは根拠が甘かった
 - **Lv5 を別プロセスで撃って 0/10**。リークと本番を分けると、カナリアも PIE も別の値になる。同一プロセスで撃ち直す必要がある
+- **CI の `checksec` は ARM32 の ELF を読めない。** GitHub の ubuntu-26.04 ランナー（両アーキ）で `checksec --file=hello_armhf --output=json` が **exit 2** になった（手元の 2.6.0 は同じバイナリを読める）。ホストのネイティブ・アーキ以外を扱えない版があるため、armhf の `common.py` は readelf で自前に `relro/canary/nx/pie` を判定し、checksec が読めたときだけ突き合わせる（`elf_facts`）。readelf 版が checksec と同じ答えを出すことは pytest が見ている
 - **検証スクリプトが失敗しても 0 で終わっていた**。`verify_x64.sh` の末尾が `[ ... ] && echo ALL PASS || echo "FAIL あり"` で、`echo` が最後のコマンドになるため失敗時も exit 0。CI の job は緑、中の検証は `FAIL=2` という「嘘の緑」になった。`exit "$fail"` を足し、失敗した段階のログ末尾をその場で出すようにした
 - **SROP のガジェットを libc から探すのはビルド依存**。`libc.search(b"\x58\xc3")`（`pop rax ; ret`）は手元の cross libc にはあったが、CI の Ubuntu 26.04 の libc には無くて `StopIteration` で即死した。題材は No PIE なので、`gadgets.S` の固定アドレス（`gadget_pop_rax` / `gadget_syscall`）に切り替えてリークも探索も不要にした
 - **対照実験の「落ちる」を例外で表現しない**。Full RELRO に同じペイロードを撃つと書き込みで SIGSEGV するので `recvline` が `EOFError` を上げる。それを握っていなかったため、CI では「対照が失敗した」ではなく「スクリプトが落ちた」形で FAIL していた。`except (EOFError, BrokenPipeError)` で受けて「落ちた＝書けなかった」として数える

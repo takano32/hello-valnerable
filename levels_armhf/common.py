@@ -4,6 +4,7 @@
 ISA が違うので定数もシェルコードも別物。
 """
 import json
+import re
 import subprocess
 import time
 
@@ -59,12 +60,52 @@ def gadget_address() -> int:
     raise RuntimeError("armhf_jump_sp が hello_armhf に無い（make armhf した？）")
 
 
+def elf_facts(name: str) -> dict:
+    """readelf から relro / canary / nx / pie を読む（checksec の代替）。
+
+    CI（GitHub の ubuntu-26.04 ランナー、両アーキ）では `checksec --output=json` が
+    **ARM32 の ELF で exit 2** になる（実測。手元の 2.6.0 は読める）。ホストの
+    ネイティブ・アーキ以外を扱えない版があるため、ここは readelf で自前に判定する。
+    """
+    path = binary(name)
+
+    def run(*args) -> str:
+        return subprocess.run(["arm-linux-gnueabihf-readelf", *args, path],
+                              capture_output=True, text=True, check=True).stdout
+
+    hdr = run("-hW")
+    pie = "yes" if re.search(r"Type:\s+DYN", hdr) else "no"
+
+    phdr = run("-lW")
+    nx = "no"
+    for line in phdr.splitlines():
+        parts = line.split()
+        if parts and parts[0] == "GNU_STACK" and len(parts) >= 2:
+            flags = parts[-2]
+            nx = "no" if "E" in flags else "yes"
+            break
+    has_relro = "GNU_RELRO" in phdr
+    dyn = run("-dW")
+    bind_now = "BIND_NOW" in dyn
+    if not has_relro:
+        relro = "no"
+    else:
+        relro = "full" if bind_now else "partial"
+    canary = "yes" if "stack_chk_fail" in run("-sW") else "no"
+    return {"relro": relro, "canary": canary, "nx": nx, "pie": pie}
+
+
 def checksec(name: str) -> dict:
-    """checksec --output=json を読む（ARM32 の ELF も読める。実測）。"""
-    out = subprocess.run(["checksec", "--file=" + binary(name), "--output=json"],
-                         capture_output=True, text=True, check=True).stdout
-    v = json.loads(out)
-    return list(v.values())[0]
+    """checksec --output=json を読み、読めない環境では readelf に落ちる。"""
+    try:
+        cp = subprocess.run(["checksec", "--file=" + binary(name), "--output=json"],
+                            capture_output=True, text=True)
+        if cp.returncode == 0 and cp.stdout.strip().startswith("{"):
+            return list(json.loads(cp.stdout).values())[0]
+        log.warning(f"checksec が {name} を読めない（rc={cp.returncode}）。readelf で代替する")
+    except FileNotFoundError:
+        log.warning("checksec が無い。readelf で代替する")
+    return elf_facts(name)
 
 
 def preflight(name: str, expect: dict) -> bool:
@@ -107,7 +148,7 @@ def shell_after(io, marker: bytes, tries: int = 3) -> bytes:
 
 
 __all__ = [
-    "OFF_PC", "OFF_SHELLCODE", "GADGET_JUMP_SP",
+    "OFF_PC", "OFF_SHELLCODE", "GADGET_JUMP_SP", "elf_facts",
     "shellcode", "gadget_address", "checksec", "preflight", "shell_after",
     "binary", "process", "spawn", "asm", "flat", "p32", "log", "time",
 ]
