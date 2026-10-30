@@ -1482,6 +1482,9 @@ ALL PASS
 
 ### CI（`.github/workflows/verify.yaml`）
 
+**所要時間（実測、push の `QUICK=1`）**: x86_64 ジョブ **281 秒** / aarch64 ジョブ **99 秒**。
+依存の導入が 304 秒かかっていたのを、pwntools を pip（wheel 取得だけで 149 秒）から **apt 版**に変えて **23 秒**にした（`bea8bbb`）。
+
 狙いは「**全段階が、少なくとも1回はそのアーキのホストでネイティブに走る**」こと。qemu 越しの検証はスタックの実行可否・ゲスト PIE の固定など制約が多いので、qemu だけで回すと一番怪しい経路だけを見ることになる。
 
 各ジョブの段階は「依存を入れる → 静的な自己点検（`make lint`）→ 単体テスト（`make test`）→ `make verify-native` → 交差（qemu）→ 失敗時に `/tmp/*.log` を artifact」。
