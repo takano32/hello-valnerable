@@ -47,7 +47,7 @@ jobs:
             gcc-arm-linux-gnueabihf libc6-dev-armhf-cross binutils-arm-linux-gnueabihf
           # 保険: apt に pwntools が無いリリースでも動くようにする（通常は上の apt で入る）
           python3 -c 'import pwn' 2>/dev/null || pip install --break-system-packages pwntools
-          python3 -c 'import pwn; print("pwntools", pwn.version.__version__)'
+          python3 -c 'import pwn; print("pwntools", pwn.version)'
 
       - name: ツールの版を記録
         run: |
