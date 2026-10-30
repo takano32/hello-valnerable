@@ -52,6 +52,15 @@ LEVELS = {
         "marker": "PWNED_ARMHF_LV8",
         "desc": "fork サーバの canary を1バイトずつ総当たり（32bit は3バイト×平均128回）",
     },
+    "Lv9": {
+        "mod": "lv09_static_syscall", "binary": "hello_armhf_static", "aslr": False,
+        # canary は aarch64 / x64 の静的リンク段階と同じく "yes"。これは libc.a を
+        # 静的リンクした副作用で __stack_chk_fail が見えるためで、題材の関数には
+        # カナリアが入っていない（README 付録C の「checksec を信じすぎない」と同じ話）。
+        "expect": {"relro": "partial", "canary": "yes", "nx": "yes", "pie": "no"},
+        "marker": "PWNED_ARMHF_LV9",
+        "desc": "静的リンクで syscall 直叩き: ROP で write(1, msg, 15) → exit(7)",
+    },
 }
 
-ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8"]
+ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9"]

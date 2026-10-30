@@ -26,7 +26,7 @@ def test_levels_have_six_keys():
 
 def test_order_matches_registry():
     assert ORDER == sorted(LEVELS, key=lambda k: int(k[2:]))
-    assert ORDER == ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8"]
+    assert ORDER == ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9"]
 
 
 def test_expect_has_core_four():

@@ -20,6 +20,7 @@
 /hello_armhf_read_def
 /hello_armhf_fmt_lazy
 /hello_armhf_fork
+/hello_armhf_static
 /hello_static
 /hello_pivot
 /hello_dl

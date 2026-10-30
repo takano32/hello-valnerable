@@ -16,3 +16,29 @@
 armhf_jump_sp:
 	bx	sp
 	.size armhf_jump_sp, .-armhf_jump_sp
+
+@ ---- Lv9（静的リンクで syscall を ROP で叩く）用 --------------------------------
+@ `pop {r0, r1, r2, r7, pc}` … syscall の引数と番号をまとめて積める。
+@ レジスタ番号とpc の組み合わせが空白バイト（0x09-0x0d, 0x20）を作らないかは
+@ ビルド後に levels_armhf/lv09_static_syscall.py が検算する。
+	.global armhf_pop_syscall
+	.type armhf_pop_syscall, %function
+	.p2align 2
+armhf_pop_syscall:
+	pop	{r0, r1, r2, r7, pc}
+	.size armhf_pop_syscall, .-armhf_pop_syscall
+
+@ `svc #0 ; pop {r0, r7, pc}` … syscall を撃ってから続きのチェーンへ。
+@ 関数呼び出しと違って lr を汚さないので、多段のチェーンが組める。
+	.global armhf_svc_continue
+	.type armhf_svc_continue, %function
+	.p2align 2
+armhf_svc_continue:
+	svc	#0
+	pop	{r0, r7, pc}
+	.size armhf_svc_continue, .-armhf_svc_continue
+
+@ 出力の証拠にする文字列（バイナリ内なので固定アドレスで指せる）。
+	.global armhf_msg_lv9
+armhf_msg_lv9:
+	.asciz "PWNED_ARMHF_LV9"
