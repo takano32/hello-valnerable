@@ -157,7 +157,7 @@ x64:
 	rm -rf .x64build
 	@echo "built: $$(ls x64 | tr '\n' ' ')"
 
-.PHONY: x64 verify-all verify-native stress test lint lv x64lv armhflv tools
+.PHONY: x64 verify-all verify-native stress test lint lv x64lv armhflv tools list
 
 $(TARGET): hello.c
 	$(CC) $(CFLAGS) -o $@ $<
@@ -331,6 +331,10 @@ verify-native:
 	    echo "== native: x86_64 =="; $(MAKE) x64 X64CC=cc && ./verify_x64.sh $(if $(QUICK),--quick) ;; \
 	  *) echo "未対応のアーキテクチャ: $$(uname -m)" >&2; exit 1 ;; \
 	esac
+
+# 3アーキの段階を1枚の表にして出す（README とは独立に registry から直に読む）。
+list:
+	/usr/bin/python3 tools/list_stages.py
 
 # 計測用の道具（段階ではない）。README に書いてある手順をターゲットにしただけのもの。
 # アーキごとに正しいクロスコンパイラで作り、`tools/` に置く（生成物は gitignore）。

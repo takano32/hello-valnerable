@@ -17,6 +17,7 @@
 $ git clone git@github.com:takano32/hello-exploit.git && cd hello-exploit
 $ make aarch64 && ./verify.sh --quick      # 22段階を1回ずつ（実測 34 秒）
 $ ./exploit_aarch64.py --level Lv5         # 1段階だけログを読みながら見る
+$ make list                                # 3アーキの全58段階を1枚の表で見る
 ```
 
 x86_64 は `make x64 && ./verify_x64.sh --quick`、armhf（32bit ARM）は `make armhf && ./verify_armhf.sh --quick`。
@@ -1527,6 +1528,7 @@ ALL PASS
 | `./verify.sh --quick` / `QUICK=1 make verify` | 確率要素のある段階の10回集計を省く（各1回） | push/PR の快速ゲート |
 | `./verify_x64.sh --repeat 2` | 全段階を2回ずつ。1回でも落ちたら FAIL（夜間で使う） | タイミング依存の取りこぼし検出 |
 | `make stress` | 夜間 cron と同じ条件をローカルで（3アーキ並列・`--repeat 2`・確率系10回） | 出す前の重い通し確認 |
+| `make list` | 3アーキの全段階（合計58）を、題材・緩和策・説明つきの1枚の表で出す | 全体像を掴む |
 | `make tools` | 計測用の道具（`sigframe_dump` 系と `cet_probe`）をアーキごとの正しいコンパイラで `tools/bin/` に作る | 付録C の実測を自分で取り直すとき |
 
 `make x64 X64CC=cc` のように `X64CC` を差し替えると、x86_64 ホストでは cross の gcc 無しで x64 をビルドできる。
@@ -1669,6 +1671,8 @@ AArch64 版（5 章）:
 - `entropy.py` … ASLR と canary のエントロピー測定（`--arch aarch64|x64`）。ベースの下位16ビットが何通りかを出す。`entropy_aarch64.py` は互換の入口。
 - `sigframe_dump_armhf.c` … armhf の `rt_sigreturn` が読むフレームのオフセットを実測する道具（`uc_mcontext`=uc+20、`arm_pc`=uc+92、`arm_cpsr`=uc+96）。armhf の SROP が qemu で成立しないことの根拠を取るのに使った。
 - `cet_probe.c` … CET（SHSTK/IBT）が CPU・カーネル・実行ファイルのどこまで有効かを測る道具（段階にする前の前提確認）。`make tools` で `tools/bin/cet_probe`。
+- `tools/list_stages.py` … 3アーキの段階を1枚の表にして出す（`make list`）。README の表とは独立に registry から読むので、両者のズレも見える。
+- `tools/verify_all.sh` … 3アーキの検証を並列で回す（`make verify-all` / `make stress`）。
 - `tools/check_readme.py` … この README の内部リンク切れを見る自己点検（`make lint`）。
 
 **両アーキで同じ規則**（片方だけ直す事故を防ぐため）:
