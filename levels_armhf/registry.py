@@ -91,6 +91,13 @@ LEVELS = {
         "marker": "PWNED_ARMHF_LV14",
         "desc": "番外: canary 無し・No PIE なら、戻り先を win() に置くだけで勝てる（offset 264）",
     },
+    "Lv15": {
+        "mod": "lv15_fortify", "binary": "hello_armhf_fmt_fortify", "aslr": True,
+        "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes",
+                   "fortify_source": "yes"},
+        "marker": "PWNED_ARMHF_LV15",
+        "desc": "FORTIFY_SOURCE: 素の %p 連打は通るが、位置指定 %N$ と %n の書き込みは abort",
+    },
 }
 
-ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11", "Lv12", "Lv13", "Lv14"]
+ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11", "Lv12", "Lv13", "Lv14", "Lv15"]

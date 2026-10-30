@@ -89,6 +89,10 @@ def elf_facts(name: str) -> dict:
     hdr = run("-hW")
     pie = "yes" if re.search(r"Type:\s+DYN", hdr) else "no"
 
+    # FORTIFY_SOURCE は `-O1` 以上でないと効かない。効いていれば printf が
+    # `__printf_chk` に置き換わり、動的シンボルに現れる（ARM32 の checksec 代替として自前で見る）。
+    fortify = "yes" if "__printf_chk" in run("-sW") else "no"
+
     phdr = run("-lW")
     nx = "no"
     for line in phdr.splitlines():
@@ -100,7 +104,8 @@ def elf_facts(name: str) -> dict:
     bind_now = "BIND_NOW" in run("-dW")
     relro = ("full" if bind_now else "partial") if has_relro else "no"
     canary = "yes" if "stack_chk_fail" in run("-sW") else "no"
-    return {"relro": relro, "canary": canary, "nx": nx, "pie": pie}
+    return {"relro": relro, "canary": canary, "nx": nx, "pie": pie,
+            "fortify_source": fortify}
 
 
 def checksec(name: str) -> dict:
