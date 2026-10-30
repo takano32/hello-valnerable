@@ -108,6 +108,10 @@ if [ "$quick" -eq 0 ]; then
     run10 "Lv19" "ARBITRARY_READ_LV19"
     run10 "Lv18" "PIE_PARTIAL_LV18"
     run10 "Lv13" "FORK_CANARY_LV13"
+    # Lv12 は PIE のリークから g_flag を書く（ポインタのアドレスに空白が入ると撃ち直す）
+    run10 "Lv12" "FMT_WRITE_LV12"
+    # Lv22 は FORTIFY が書き込みを止めることの確認（毎回同じ abort になるはず）
+    run10 "Lv22" "FORTIFY_WRITE_BLOCKED"
 fi
 
 echo

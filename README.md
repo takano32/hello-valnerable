@@ -1472,7 +1472,7 @@ ALL PASS
 
 `make x64 X64CC=cc` のように `X64CC` を差し替えると、x86_64 ホストでは cross の gcc 無しで x64 をビルドできる。
 
-`--quick` の意味は両方の検証スクリプトで同じ（確率要素のある段階の10回集計を省く）。x64 側で10回回すのは Lv5 / Lv6 / Lv15 / Lv19 / Lv18 / Lv13 で、1回の成功では根拠にならない段階（canary・ASLR・ベースが毎回変わる）をここで押さえる。
+`--quick` の意味は両方の検証スクリプトで同じ（確率要素のある段階の10回集計を省く）。x64 側で10回回すのは Lv5 / Lv6 / Lv15 / Lv19 / Lv18 / Lv13 / Lv12 / Lv22（実測はすべて 10/10）で、1回の成功では根拠にならない段階（canary・ASLR・ベースが毎回変わる）をここで押さえる。
 
 **SKIP は理由つきで、根拠も毎回取り直す。** `SKIP_LEVELS="14" SKIP_REASON="…" ./verify.sh` のように飛ばす段階を明示し、`--assert-skips` を付けると「SKIP した段階が本当にこの環境では通らない」ことを実際に走って確かめる。通るようになっていたら SKIP を外すべき合図として FAIL にする（黙って腐らせない）。
 
@@ -1488,7 +1488,7 @@ ALL PASS
 
 - `ubuntu-26.04`（x86_64 ネイティブ）… x64 の段階をネイティブで＋aarch64 を qemu 越しに（`SKIP_LEVELS="14"`）
 - `ubuntu-26.04-arm`（aarch64 ネイティブ）… aarch64 の段階をネイティブで＋x64 を qemu 越しに（この箱と同じ経路）
-- push / PR は `QUICK=1`（各段階1回）、夜間（UTC 18:00）は確率系を10回ずつ
+- push / PR は `QUICK=1`（各段階1回）、夜間（UTC 18:00）は確率系を10回ずつ。**夜間の実績は 2026-10-22〜10-29 の8日連続 success**
 - 交差のステップは `--assert-skips` 付きで、SKIP した段階が本当に通らないことも毎回確かめる
 
 **実測（2026-10-20 時点の最新回）**: `ubuntu-26.04`（x64 ネイティブ）は
@@ -1532,7 +1532,7 @@ $ make clean           # 生成物を削除（aarch64 のビルドと x64/ も�
 $ make verify-native                    # ホストのアーキをネイティブに（手元と CI の共通入口）
 $ QUICK=1 make verify-native            # 確率系の10回集計を省く（約1分半）
 $ make verify-all                       # aarch64 ネイティブ＋x64＋armhf を並列で（この箱では qemu 越し）
-$ ./verify_armhf.sh                     # armhf だけ（Lv1 は10回の再現性も見る）
+$ ./verify_armhf.sh                     # armhf だけ（Lv1/Lv5/Lv7/Lv10 は10回、Lv8 は3回の再現性も見る）
 $ make test                             # 切り出した部品の pytest（fmtpayload など）
 $ make lint                             # shellcheck・Python 構文・README の内部リンク
 $ make lv LV=12                         # aarch64 の単段階
