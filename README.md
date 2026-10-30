@@ -51,7 +51,7 @@
 - **AArch64（ネイティブ）**: Lv1〜Lv22 の22段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で 10/10
 `./verify_x64.sh` で Lv2〜Lv7・Lv1b（mprotect 版）・SROP（終了コード 42）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）・Lv16（`leave; ret` のピボット）・Lv21（ret2dlresolve）・Lv13（fork の canary 総当たり）・Lv18（PIE の下位2バイト書き換え）・Lv22（FORTIFY が止めるもの）が PASS。
 - **armhf（32bit ARM・qemu-arm 越し）**: **Lv1〜Lv16 の16段階が PASS**。`./verify_armhf.sh`（確率系は Lv1/Lv5/Lv7/Lv10 が各10回、Lv8 が3回。実測はすべて 10/10・3/3）。ネイティブ実行は不可（CPU が AArch32 非対応で rc=127）なので、全部 `qemu-arm -L /usr/arm-linux-gnueabihf` 経由
-- **まとめて回す**: `make verify-all`（3アーキを**並列**で。実測 69 秒 vs 直列 128 秒、`--quick` 時）
+- **まとめて回す**: `make verify-all`（3アーキを**並列**で。実測 69 秒 vs 直列 128 秒、`--quick` 時）。夜間と同じ重い条件は `make stress`（`--repeat 2` ＋確率系10回、実測 14 分・全緑）
 - qemu 越しの検証をどこまで信用するかは [付録D.5](#d5-qemu-越しの検証をどこまで信用するか) に実測つきでまとめた
 
 ## 目次
@@ -1509,6 +1509,7 @@ ALL PASS
 | `make verify-all` | aarch64 ネイティブ ＋ x64 ＋ armhf（どちらも aarch64 ホストでは qemu 越し）。中身は `tools/verify_all.sh` で、3つを**並列**に走らせてログを `.verify-all/<arch>.log` に分ける | この箱での通し確認（実測 69 秒 / 直列 128 秒、`--quick`） |
 | `./verify.sh --quick` / `QUICK=1 make verify` | 確率要素のある段階の10回集計を省く（各1回） | push/PR の快速ゲート |
 | `./verify_x64.sh --repeat 2` | 全段階を2回ずつ。1回でも落ちたら FAIL（夜間で使う） | タイミング依存の取りこぼし検出 |
+| `make stress` | 夜間 cron と同じ条件をローカルで（3アーキ並列・`--repeat 2`・確率系10回） | 出す前の重い通し確認 |
 
 `make x64 X64CC=cc` のように `X64CC` を差し替えると、x86_64 ホストでは cross の gcc 無しで x64 をビルドできる。
 

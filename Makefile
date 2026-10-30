@@ -157,7 +157,7 @@ x64:
 	rm -rf .x64build
 	@echo "built: $$(ls x64 | tr '\n' ' ')"
 
-.PHONY: x64 verify-all verify-native test lint lv x64lv armhflv
+.PHONY: x64 verify-all verify-native stress test lint lv x64lv armhflv
 
 $(TARGET): hello.c
 	$(CC) $(CFLAGS) -o $@ $<
@@ -335,6 +335,11 @@ verify-native:
 # （3つは独立なので直列に並べる理由がない。ログは .verify-all/<arch>.log）。
 verify-all: aarch64 x64 armhf
 	./tools/verify_all.sh $(if $(QUICK),--quick)
+
+# 夜間 cron と同じ条件をローカルで回す（全段階を2回ずつ＋確率系は10回）。
+# 1発勝負の段階に残るタイミング依存の取りこぼしを炙り出すための、重いほうの通し。
+stress: aarch64 x64 armhf
+	./tools/verify_all.sh --repeat 2
 
 .PHONY: verify
 
