@@ -13,6 +13,8 @@
 /hello_fmt_fortify
 /hello_aarch64_fmt_fortify
 /hello_armhf
+/hello_armhf_aslr
+/hello_armhf_nx
 /hello_static
 /hello_pivot
 /hello_dl

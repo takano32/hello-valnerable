@@ -1731,20 +1731,25 @@ hello                                    (rc=0)
 
 - **ネイティブでは動かない。** CPU が AArch32 を持たないので exec 自体が失敗する（観測したメッセージは `required file not found`。`file` は正しく 32bit ARM と判定しているのに実行できない、という形で出る）
 - **`qemu-arm` は入っているが、binfmt には登録されていない。** この箱の `binfmt_misc` にあるのは `qemu-armeb`（big-endian）などで、little-endian の `qemu-arm` は登録されていない。だから `./hello_armhf` を直接叩くのではなく、`qemu-arm -L /usr/arm-linux-gnueabihf` を明示して呼ぶ
-**Lv1 だけ移植してある**（`levels_armhf/`）。aarch64 と同じ「緩和策なしでシェル」だが、ARM32 はフレームもシェルコードも別物なので、実測した値を残す。
+**Lv1〜Lv3 を移植してある**（`levels_armhf/`）。aarch64 と同じ並びだが、ARM32 はフレームもコードも別物なので、実測した値を残す。
 
 ```console
 $ make armhf && ./verify_armhf.sh
 PASS Lv1
+PASS Lv2
+PASS Lv3
 Lv1 10回: 10/10
-PASS=1 FAIL=0
+PASS=3 FAIL=0
 ```
 
-- **オフセットは 260。** `char buf[256]` に対して保存 `lr` が buf+260（`pop {r4, pc}` の pc）。cyclic を食わせて `qemu-arm -g` + `gdb-multiarch` で `pc = 0x63616170` を見て `cyclic_find` で確定した。x64 の 72 / aarch64 の 272 とは別物
-- **buf のアドレスは書けない。** qemu のゲストスタックは固定（`env -i` で `0x40800c90`、3/3 同値）だが、この値には `0x0c` が入っていて **`scanf("%s")` がそこで入力を切る**（空白扱い）
-- **だから `bx sp` ガジェットを経由する。** `gadgets_armhf.S` の `armhf_jump_sp`（`-no-pie` で `0x00010488`、空白バイト無し）に戻し、`pc` を pop した直後の sp = buf+264 に置いたシェルコードへ飛ばす。アドレスは `arm-linux-gnueabihf-nm` で照合していて、ずれたら段階が FAIL する
-- **シェルコードも空白バイトを避ける必要がある。** 素直に `mov r7, #11` と書くと即値が `0x0b`、`mov r12, #8` と書くとレジスタ番号が `0x0c` になって切れる。そこで「3 + 8 = 11」で r7 を作り、余分な `mov r3, r3` 2個で pc 相対オフセットを 0x0c から 0x10 にずらしてある（全バイトが空白を含まないことは `tests/test_levels_armhf_wiring.py` が見ている）
-- **シェルを起こすまでに待ちが要る。** 題材は `while (scanf(...) == 1)` なので、続けて2行送ると2行目は scanf に食われる。EOF で main が戻るのを 0.35 秒待ってからコマンドを送る（待たないと 2/5 しか通らなかった）
+- **Lv1（緩和策なし）**: オフセットは **260**。`char buf[256]` に対して保存 `lr` が buf+260（`pop {r4, pc}` の pc）。cyclic を食わせて `qemu-arm -g` + `gdb-multiarch` で `pc = 0x63616170` を見て `cyclic_find` で確定した。x64 の 72 / aarch64 の 272 とは別物
+- **buf のアドレスは書けない**: qemu のゲストスタックは `env={}` で固定（`0x40800c90`、3/3 同値）だが、この値には `0x0c` が入っていて **`scanf("%s")` がそこで入力を切る**（空白扱い）。だから `gadgets_armhf.S` の `bx sp` ガジェット（`-no-pie` で `0x00010488`、空白バイト無し）に戻し、`pc` を pop した直後の sp = buf+264 に置いたコードへ飛ばす。アドレスは `arm-linux-gnueabihf-nm` で照合していて、ずれたら段階が FAIL する
+- **コードは `exit(7)` するだけ**（12 バイト）。理由は2つ:
+  - 題材は `while (scanf(...) == 1)` なので main が戻るのは EOF のときだけ。シェルを execve しても、その時点で stdin が閉じていてコマンドを送れない
+  - **marker 文字列を `write()` すると偽陽性になる**。marker をペイロードに置くことになり、題材の `printf("%s\n", buf)` が先にそのまま出力してしまうので、実行していなくても「成功」に見える（実際に2回踏んだ）。終了コード 7 なら取り違えようがない
+- **空白バイトとの戦い**: `mov r2, #15`（write の長さ）は **Rd=2 なので必ず `0x20` が入る**。1個だけの `pop {r2}` は gas が `ldr r2, [sp], #4`（Rt=2 → 0x20）にする。`pop {r2, r3}` は reglist が `0x0c`（CR）になる。`pop {r2, r8}` なら `0x0104` で空白が消える —— ただし長さワードの位置を命令列に合わせて手で持つ必要があり、`mov r0, #7` を1行足しただけで 4 バイトずれて `write(1, …, 0)` になった（`-strace` で発見）。最終的には **長さを扱わない `exit(7)` だけ**にして、この種の脆さを消した
+- **Lv2（PIE の対照）**: No PIE なら固定アドレスで走る（exit 7）が、PIE 版（`hello_armhf_aslr`）は同じペイロードで `rc=-11`。**これは PIE の効果であって ASLR ではない** —— qemu-arm はゲストの ASLR を効かせない（PIE ベース `0x40050d`、libc の `printf` `0x4089dce5` が 5/5 同値、`setarch -R` でも同じ）。「毎回アドレスが変わる」ことは qemu 上では観察できないので、段階の名前もそのように書いてある
+- **Lv3（NX の対照）**: `-z execstack` 版は走る（exit 7）が、`hello_armhf_nx` は同じペイロードで `rc=-11`。NX を回避する ret2libc / ROP は armhf にはまだ無い
 
 ### D.4 qemu 越しのデバッグ
 

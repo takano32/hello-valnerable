@@ -24,7 +24,7 @@ fi
 
 pass=0
 fail=0
-LEVELS="1"
+LEVELS="1 2 3"
 
 for lv in $LEVELS; do
     out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1)
@@ -40,7 +40,7 @@ for lv in $LEVELS; do
 done
 
 if [ "$quick" -eq 0 ]; then
-    echo "== 10回の再現性（シェルが起きるまでの待ちがあるので、ここは揺れやすい）=="
+    echo "== 10回の再現性（Lv1 の 260 バイトの当たりは毎回同じはず）=="
     ok=0
     for _ in $(seq 1 10); do
         if timeout 120 "$PY" exploit_armhf.py --level=Lv1 >/dev/null 2>&1; then

@@ -26,6 +26,7 @@ def test_levels_have_six_keys():
 
 def test_order_matches_registry():
     assert ORDER == sorted(LEVELS, key=lambda k: int(k[2:]))
+    assert ORDER == ["Lv1", "Lv2", "Lv3"]
 
 
 def test_expect_has_core_four():
@@ -55,12 +56,20 @@ def test_modules_exist():
 
 
 def test_shellcode_has_no_scanf_whitespace():
-    """scanf("%s") は 0x09-0x0d と 0x20 で入力を切る。シェルコードに混ざると詰む。"""
+    """scanf("%s") は 0x09-0x0d と 0x20 で入力を切る。コードに混ざると詰む。"""
     from levels_armhf.common import shellcode
     sc = shellcode()
-    assert sc, "シェルコードが空"
+    assert sc, "コードが空"
     bad = [b for b in sc if b in (9, 10, 11, 12, 13, 32)]
     assert not bad, f"空白バイトが混ざっている: {[hex(b) for b in bad]}"
+
+
+def test_payload_has_no_marker_string():
+    """ペイロードに marker 文字列を入れない（scanf の echo で偽陽性になるため）。"""
+    from levels_armhf.common import make_payload
+    pl = make_payload()
+    for e in LEVELS.values():
+        assert e["marker"].encode() not in pl, e["marker"]
 
 
 @pytest.mark.skipif(not os.path.exists(os.path.join(ROOT, "hello_armhf")),

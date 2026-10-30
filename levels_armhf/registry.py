@@ -10,6 +10,18 @@ LEVELS = {
         "marker": "PWNED_ARMHF_LV1",
         "desc": "緩和策なし: 260 バイトで lr を奪い、`bx sp` ガジェット経由でスタック上のシェルコードへ",
     },
+    "Lv2": {
+        "mod": "lv02_pie_contrast", "binary": "hello_armhf_aslr", "aslr": True,
+        "expect": {"relro": "full", "canary": "no", "nx": "no", "pie": "yes"},
+        "marker": "PWNED_ARMHF_LV2",
+        "desc": "PIE: 同じ固定アドレスは No PIE では当たり、PIE では外れる（qemu はゲスト ASLR を効かせない）",
+    },
+    "Lv3": {
+        "mod": "lv03_nx_contrast", "binary": "hello_armhf_nx", "aslr": True,
+        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
+        "marker": "PWNED_ARMHF_LV3",
+        "desc": "NX: execstack なら走るスタックのシェルコードが、NX では同じペイロードで止まる",
+    },
 }
 
-ORDER = ["Lv1"]
+ORDER = ["Lv1", "Lv2", "Lv3"]
