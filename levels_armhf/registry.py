@@ -34,6 +34,12 @@ LEVELS = {
         "marker": "PWNED_ARMHF_LV5",
         "desc": "書式文字列で canary（69番目）と PIE 戻り先（71番目）を漏らし、win へ戻す",
     },
+    "Lv6": {
+        "mod": "lv06_read_leak", "binary": "hello_armhf_read_def", "aslr": True,
+        "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
+        "marker": "PWNED_ARMHF_LV6",
+        "desc": "入力が read だと NUL 終端しない: 256 で止まる → 1 バイト潰すと canary の残りが漏れる",
+    },
 }
 
-ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5"]
+ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6"]

@@ -1758,6 +1758,9 @@ PASS=3 FAIL=0
 - **Lv5（書式文字列で canary と PIE を漏らす）**: 題材は `hello_armhf_fmt`（`printf(buf)`、canary 有効 / PIE / NX / full RELRO）。素の `%p` 連打で **69 番目が canary**（下位バイト 0x00）、**71 番目が vuln の戻り先**（PIE 内）。戻り先からベースを引いて（実測オフセット `0x7a3`）`win` へ戻す
 - **canary はプロセスごとに違う**ので、リークしたのと**同じプロセス**にペイロードを撃つ（別プロセスに撃つと必ず外れる。実際に踏んだ）
 - **canary の4バイトに空白が入ると `scanf("%s")` が切れる**。canary は毎回変わるので、切れる値が出たらプロセスごとやり直す（実測では 1〜3 回で当たる）
+- **Lv6（入力が `read` だと canary が漏れる）**: 題材は `hello_armhf_read_def`（`read(0, buf, 512)` + `printf("%s\n", buf)`、canary / PIE / NX / full RELRO）。`read` は NUL 終端しないので printf が buf の先まで読む。実測の2段階:
+  - **256 バイト送る** → canary の下位バイトが 0x00 なので、出力はちょうど 257 バイト（256 + `\n`）で止まる
+  - **257 バイト送る**（下位バイトを `A` で潰す）→ 止まらず3バイト伸びて、**canary の残り3バイトが漏れる**（canary = `0x00 | (漏れた3バイト << 8)`）
 
 ### D.4 qemu 越しのデバッグ
 
