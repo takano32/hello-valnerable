@@ -11,6 +11,18 @@
 > ⚠️ **【重要】このリポジトリは、自分で管理する環境での学習・検証だけを目的としています。**
 > ここで扱う手法を他者のシステムに使わないでください。
 
+## 5分で試す
+
+```console
+$ git clone git@github.com:takano32/hello-exploit.git && cd hello-exploit
+$ make aarch64 && ./verify.sh --quick      # 22段階を1回ずつ（実測 34 秒）
+$ ./exploit_aarch64.py --level Lv5         # 1段階だけログを読みながら見る
+```
+
+x86_64 は `make x64 && ./verify_x64.sh --quick`、armhf（32bit ARM）は `make armhf && ./verify_armhf.sh --quick`。
+3アーキまとめて回すなら `make verify-all`（並列・実測 86 秒）、夜間と同じ重い通しは `make stress`（約 14 分）。
+必要なパッケージは Ubuntu 26.04 なら `build-essential python3-pwntools checksec qemu-user` とアーキ別のクロス gcc（[付録D](./README.md#付録d-実行環境をまたぐクロスビルドqemu)）。
+
 ---
 
 ## このリポジトリで学べること
@@ -35,6 +47,8 @@
 | [11](#レベル-11-ret2dlresolve-で-libc-を漏らさず-system-を呼ぶaarch64-の-lv21-と対) | 部分 RELRO ＋ リーク一切なし | NX・No PIE・Partial RELRO | 最難 | 動的リンカに `system` を解決させる | `levels_x64/lv21_dlresolve.py` |
 | [12](#レベル-12-fork-サーバで-canary-を1バイトずつ総当たりaarch64-の-lv13-と対) | 防御フル ＋ fork サーバ | Canary・NX・PIE・ASLR | 普通 | 落ちる/落ちないの1ビットで総当たり | `levels_x64/lv13_fork_canary.py` |
 | [13](#レベル-13-pie-の下位2バイトだけ書き換えるaarch64-の-lv18-と対) | PIE 有効（canary なし） | NX・PIE・ASLR | 難しい | 戻り先の下位2バイトだけ書き換え | `levels_x64/lv18_pie_partial.py` |
+| [14](#レベル-14-fortify_source-が止めるものaarch64-の-lv22-と対) | 防御フル ＋ FORTIFY_SOURCE（`-O1` 以上） | Canary・NX・PIE・RELRO=full ＋ FORTIFY | 難しい | `%p` 連打は通るが、位置指定 `%N$` と `%hn` の**書き込みは abort** | `levels_x64/lv22_fortify.py` |
+| [15](#レベル-15-書式文字列の書き込みでアプリのデータを書き換えるaarch64-の-lv12-と対) | 防御フル ＋ 書式文字列バグ（書き込み側） | Canary・NX・PIE、GOT は RELRO=full で不可 | 難しい | **アプリのデータ**（`g_flag`）を `%hn` で書いて `win` に届く | `levels_x64/lv12_fmt_write.py` |
 | [番外](#番外編その他のパターン) | ret2win / 正しい修正 / グローバル変数 / `gets` | さまざま | — | さまざま | `levels_x64/lv07_ret2win.py` ほか |
 
 💡 **「脆弱な `scanf` は本当に脆弱なのか？」への答えを先に**: `scanf` のバッファオーバーフローは確かに本物の脆弱性です。
@@ -57,6 +71,7 @@
 ## 目次
 
 - [このリポジトリで学べること](#このリポジトリで学べること)
+- [5分で試す](#5分で試す)
 - [いまの状態（aarch64 / x64 / armhf）](#いまの状態aarch64--x64--armhf)
 - [0. 前提知識：スタックオーバーフローと用語](#0-前提知識スタックオーバーフローと用語)
 - [1. 題材の `hello.c` とバグ](#1-題材の-helloc-とバグ)
