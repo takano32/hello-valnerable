@@ -7,6 +7,8 @@ import json
 import re
 import subprocess
 
+import time
+
 from pwn import asm, context, flat, log, p32
 
 context.clear(arch="arm", os="linux")
@@ -203,5 +205,5 @@ __all__ = [
     "shellcode", "gadget_address", "elf_facts", "checksec", "preflight",
     "make_payload", "runs_code",
     "LIBC_PATH", "libc_base", "libc_elf", "find_gadget", "clean_addr",
-    "binary", "process", "spawn", "asm", "flat", "p32", "log",
+    "binary", "process", "spawn", "asm", "flat", "p32", "log", "time",
 ]

@@ -1761,6 +1761,10 @@ PASS=3 FAIL=0
 - **Lv6（入力が `read` だと canary が漏れる）**: 題材は `hello_armhf_read_def`（`read(0, buf, 512)` + `printf("%s\n", buf)`、canary / PIE / NX / full RELRO）。`read` は NUL 終端しないので printf が buf の先まで読む。実測の2段階:
   - **256 バイト送る** → canary の下位バイトが 0x00 なので、出力はちょうど 257 バイト（256 + `\n`）で止まる
   - **257 バイト送る**（下位バイトを `A` で潰す）→ 止まらず3バイト伸びて、**canary の残り3バイトが漏れる**（canary = `0x00 | (漏れた3バイト << 8)`）
+- **Lv7（部分 RELRO の GOT 書き換え）**: 題材は `hello_armhf_fmt_lazy`（部分 RELRO / canary 無し / No PIE）。`printf@got`（`0x30010`）に `system` を `%hn` 2回で書く。書き込み先のアドレスは buf+96 に置き、位置指定は **`%28$`（buf+96）/ `%29$`（buf+100）**（実測）
+  - **最初の `%hn` は素で書くと 0 が入る**（その時点で出力 0 文字）。0x4089 を書くには先に 0x4089 文字を出す必要があり、`%16521c` のような非位置指定を先に置くと glibc が `invalid %N$ use` で abort する。位置指定の幅 `%29$16521c` で確保する
+  - 書き換えた後、`echo${IFS}PWNED_ARMHF_LV7` を送ると `system` が `echo PWNED_ARMHF_LV7` として実行する（空白を含まないので `scanf("%s")` で切れない）
+- **Lv8（fork サーバの canary 総当たり）**: 題材は `hello_armhf_fork`（「長さ2バイト＋本体」のバイナリ入力、`char buf[64]` に memcpy、canary 有効）。canary は fork で子にコピーされるので子ごとに同じ値 → 「間違うと `child signal 6`／当たると `child exit 0`」で1バイトずつ確定できる。32bit の canary は4バイトで LSB が `0x00` と分かっているので **3バイト × 平均128回**（実測 2.3 秒）
 
 ### D.4 qemu 越しのデバッグ
 

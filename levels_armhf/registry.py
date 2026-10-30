@@ -40,6 +40,18 @@ LEVELS = {
         "marker": "PWNED_ARMHF_LV6",
         "desc": "入力が read だと NUL 終端しない: 256 で止まる → 1 バイト潰すと canary の残りが漏れる",
     },
+    "Lv7": {
+        "mod": "lv07_got_overwrite", "binary": "hello_armhf_fmt_lazy", "aslr": True,
+        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
+        "marker": "PWNED_ARMHF_LV7",
+        "desc": "部分 RELRO: %hn で printf@got を system に書き換え、次の入力をシェルで実行",
+    },
+    "Lv8": {
+        "mod": "lv08_fork_canary", "binary": "hello_armhf_fork", "aslr": True,
+        "expect": {"relro": "partial", "canary": "yes", "nx": "yes", "pie": "no"},
+        "marker": "PWNED_ARMHF_LV8",
+        "desc": "fork サーバの canary を1バイトずつ総当たり（32bit は3バイト×平均128回）",
+    },
 }
 
-ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6"]
+ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8"]
