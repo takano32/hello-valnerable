@@ -65,8 +65,14 @@ LEVELS = {
         "mod": "lv10_fmt_read", "binary": "hello_armhf_fmt_lazy", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": "PWNED_ARMHF_LV10",
-        "desc": "`%s` で putchar@got を読み、libc のベースを出す（maps と一致するか検算）",
+        "desc": "`%s` で GOT を読み、libc のベースを出す（maps と一致するか検算）",
+    },
+    "Lv11": {
+        "mod": "lv11_full_relro", "binary": "hello_armhf_fmt_full", "aslr": True,
+        "expect": {"relro": "full", "canary": "no", "nx": "yes", "pie": "no"},
+        "marker": "PWNED_ARMHF_LV11",
+        "desc": "Full RELRO の陰性対照: 同じ GOT 書き換えが部分 RELRO では通り、Full では通らない",
     },
 }
 
-ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10"]
+ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11"]
