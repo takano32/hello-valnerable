@@ -41,28 +41,29 @@
 ただし **「どれだけ危険か」** は、緩和策（カナリア / NX / PIE / ASLR / RELRO）と入出力の作り込み次第で**桁違いに変わります**。
 「いつでも乗っ取れる」でも「いつも安全」でもない――それを以下のレベル 1〜6 で実際に見ていきます。
 
-**AArch64（ARM64）も同じ扱い**で、第5章に Lv1〜Lv20 を置いています。Lv1〜Lv6 と番外（ret2win / safe / global）は x86_64 と同じ並びで、そこに ARM だけの拡張（Lv10 ret2libc / Lv11 ROP チェーン / Lv12 `%hn` 書き込み / Lv13 fork サーバの canary 総当たり / Lv14 SROP / Lv15 部分 RELRO の GOT 書き換え / Lv16 フレームポインタ経由のピボット / Lv17 `mprotect` で NX 解除 / Lv18 PIE の部分書き換え / Lv19 `%s` の任意読み出し / Lv20 静的リンクで syscall 直叩き）を足してあります。ビルドは `make aarch64`、検証は `make verify` が20段階ぶん通します。
+**AArch64（ARM64）も同じ扱い**で、第5章に Lv1〜Lv22 を置いています。Lv1〜Lv6 と番外（ret2win / safe / global）は x86_64 と同じ並びで、そこに ARM だけの拡張（Lv10 ret2libc / Lv11 ROP チェーン / Lv12 `%hn` 書き込み / Lv13 fork サーバの canary 総当たり / Lv14 SROP / Lv15 部分 RELRO の GOT 書き換え / Lv16 フレームポインタ経由のピボット / Lv17 `mprotect` で NX 解除 / Lv18 PIE の部分書き換え / Lv19 `%s` の任意読み出し / Lv20 静的リンクで syscall 直叩き）を足してあります。ビルドは `make aarch64`、検証は `make verify` が22段階ぶん通します。
 
 ---
 
 
-## いまの状態（aarch64 と x64）
+## いまの状態（aarch64 / x64 / armhf）
 
 - **AArch64（ネイティブ）**: Lv1〜Lv22 の22段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で 10/10
 `./verify_x64.sh` で Lv2〜Lv7・Lv1b（mprotect 版）・SROP（終了コード 42）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）・Lv16（`leave; ret` のピボット）・Lv21（ret2dlresolve）・Lv13（fork の canary 総当たり）・Lv18（PIE の下位2バイト書き換え）・Lv22（FORTIFY が止めるもの）が PASS。
-- **まとめて回す**: `make verify-all`
+- **armhf（32bit ARM・qemu-arm 越し）**: **Lv1〜Lv12 の12段階が PASS**。`./verify_armhf.sh`（Lv1 と Lv5 は各10回で 10/10）。ネイティブ実行は不可（CPU が AArch32 非対応で rc=127）なので、全部 `qemu-arm -L /usr/arm-linux-gnueabihf` 経由
+- **まとめて回す**: `make verify-all`（aarch64 ネイティブ → x64 → armhf の順）
 - qemu 越しの検証をどこまで信用するかは [付録D.5](#d5-qemu-越しの検証をどこまで信用するか) に実測つきでまとめた
 
 ## 目次
 
 - [このリポジトリで学べること](#このリポジトリで学べること)
-- [いまの状態（aarch64 と x64）](#いまの状態aarch64-と-x64)
+- [いまの状態（aarch64 / x64 / armhf）](#いまの状態aarch64--x64--armhf)
 - [0. 前提知識：スタックオーバーフローと用語](#0-前提知識スタックオーバーフローと用語)
 - [1. 題材の `hello.c` とバグ](#1-題材の-helloc-とバグ)
 - [2. 「本当に脆弱？」― 緩和策という綱引き](#2-本当に脆弱--緩和策という綱引き)
 - [3. 環境を準備する](#3-環境を準備する)
 - [4. x86_64 を攻略する（Lv1〜Lv14＋番外）](#4-x86_64-を攻略するlv1lv14番外)
-- [5. AArch64（ARM64）を攻略する（Lv1〜Lv21）](#5-aarch64arm64版を攻略する)
+- [5. AArch64（ARM64）を攻略する（Lv1〜Lv22）](#5-aarch64arm64版を攻略する)
 - [6. まとめ：危険度は文脈しだい](#6-まとめ危険度は文脈しだい)
 - [検証（`make verify`）](#検証make-verify)
 - [付録A. ビルドと実行コマンド一覧](#付録a-ビルドと実行コマンド一覧)
