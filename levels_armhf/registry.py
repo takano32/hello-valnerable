@@ -79,6 +79,12 @@ LEVELS = {
         "marker": "PWNED_ARMHF_LV12",
         "desc": "番外: `%255s` なら 300/4096 バイトでも 255 文字で切り詰められて溢れない",
     },
+    "Lv13": {
+        "mod": "lv13_global", "binary": "hello_armhf_global", "aslr": True,
+        "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
+        "marker": "PWNED_ARMHF_LV13",
+        "desc": "番外: 溢れる先が .bss のグローバルなら、300/4096 バイトでも落ちない（exit 0）",
+    },
 }
 
-ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11", "Lv12"]
+ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11", "Lv12", "Lv13"]

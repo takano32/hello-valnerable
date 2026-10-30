@@ -12,7 +12,7 @@ AARCH64_CC ?= cc
 ARMHF_CC ?= arm-linux-gnueabihf-gcc
 ARMHF_BINS = hello_armhf hello_armhf_aslr hello_armhf_nx hello_armhf_read \
              hello_armhf_read_def hello_armhf_fmt hello_armhf_fmt_lazy hello_armhf_fork \
-             hello_armhf_static hello_armhf_fmt_full hello_armhf_safe
+             hello_armhf_static hello_armhf_fmt_full hello_armhf_safe hello_armhf_global
 QUICK ?=
 
 TARGET = hello
@@ -129,6 +129,7 @@ $(ARMHF_BINS): hello.c gadgets_armhf.S
 	$(ARMHF_CC) -Wall -fno-stack-protector -static -no-pie -O0 -g -o hello_armhf_static hello.c gadgets_armhf.S
 	$(ARMHF_CC) -Wall -fno-stack-protector -no-pie -Wl,-z,relro,-z,now -O0 -g -o hello_armhf_fmt_full hello_armhf_fmt.c gadgets_armhf.S
 	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O0 -g -o hello_armhf_safe hello_armhf_safe.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O0 -g -o hello_armhf_global hello_armhf_global.c gadgets_armhf.S
 
 all: $(TARGET)
 variants: $(VARIANTS)
