@@ -7,6 +7,10 @@
   2. 相対パスのリンク（`](./file.py)`）が、実在するファイルを指しているか
   3. 目次（`## 目次` の節）に載っている章が、実際の `## ` 見出しと一致するか
   4. 目次から漏れている `## ` 見出し（警告のみ）
+  5. 本文に出てくる段階数（`Lv1〜LvN` / `N段階`）が、registry の実数と一致するか
+
+5 は「段階を足したのに README の数字が古い」を捕まえるためにある。実際に aarch64 が
+20 段階のまま/22 段階に統一し忘れ、x64 の PASS 数が 16 のまま、といった食い違いが何度も出た。
 
 2 は「モジュールを分割・改名したのに README のリンクが古い」を捕まえるためにある
 （実際に `levels/` → `levels_aarch64/` の改名で見落としが出た）。
@@ -19,6 +23,12 @@ import re
 import sys
 
 README = "README.md"
+_COUNTS = None
+# `python3 tools/check_readme.py` で走らせると sys.path が tools/ になるので、
+# リポジトリ直下（registry のある場所）を足しておく。
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 
 
 def slug(text: str) -> str:
@@ -28,6 +38,49 @@ def slug(text: str) -> str:
     s = re.sub(r"[^\w\u3040-\u30ff\u4e00-\u9fff \-]", "", s)
     s = s.replace(" ", "-")
     return s
+
+
+def arch_counts() -> dict:
+    """registry から各アーキの段階数を取る（pwntools が無い環境では空を返して検査を飛ばす）。"""
+    global _COUNTS
+    if _COUNTS is not None:
+        return _COUNTS
+    try:
+        from levels_aarch64 import LEVELS as A
+        from levels_x64 import LEVELS as X
+        from levels_armhf import LEVELS as H
+    except Exception as e:                      # noqa: BLE001
+        print(f"段階数の検査: 飛ばした（registry を読めない: {e.__class__.__name__}）")
+        return {}
+    _COUNTS = {"aarch64": len(A), "x64": len(X), "armhf": len(H)}
+    return _COUNTS
+
+
+def check_stage_counts(src: str) -> list:
+    """README の段階数が registry と合っているか。食い違いの一覧を返す。
+
+    本文には「Lv1〜Lv6 と番外」のような部分的な言及も多いので、**段階数を名乗っている
+    決まった文型だけ**を見る（曖昧な正規表現にすると誤検出で埋もれる）。
+    """
+    counts = arch_counts()
+    if not counts:
+        return []
+    patterns = [
+        (r"第5章に Lv1〜Lv(\d+) を置いています", "aarch64"),
+        (r"Lv1〜Lv(\d+) の\d+段階が ALL PASS", "aarch64"),
+        (r"AArch64（ARM64）を攻略する（Lv1〜Lv(\d+)）", "aarch64"),
+        (r"\*\*armhf[^*]*Lv1〜Lv(\d+)", "armhf"),
+        (r"\*\*Lv1〜Lv(\d+) を移植してある\*\*", "armhf"),
+    ]
+    bad = []
+    for line in src.splitlines():
+        for pat, arch in patterns:
+            m = re.search(pat, line)
+            if not m:
+                continue
+            if int(m.group(1)) != counts[arch]:
+                bad.append(f"{arch}: `Lv1〜Lv{m.group(1)}` だが registry は {counts[arch]} 段階 → {line.strip()[:60]}")
+    return bad
 
 
 def main() -> int:
@@ -79,7 +132,17 @@ def main() -> int:
         for t in missing:
             print("  -", t)
 
-    return 1 if (bad or missing_files) else 0
+    stage_bad = check_stage_counts(src)
+    if stage_bad:
+        print(f"段階数の食い違い {len(stage_bad)} 件:")
+        for b in stage_bad:
+            print("  -", b)
+    else:
+        counts = arch_counts()
+        if counts:
+            print("段階数: " + " / ".join(f"{k}={v}" for k, v in counts.items()) + " で README と一致")
+
+    return 1 if (bad or missing_files or stage_bad) else 0
 
 
 if __name__ == "__main__":

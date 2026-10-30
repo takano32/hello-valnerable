@@ -1753,7 +1753,7 @@ hello                                    (rc=0)
 
 - **ネイティブでは動かない。** CPU が AArch32 を持たないので exec 自体が失敗する（観測したメッセージは `required file not found`。`file` は正しく 32bit ARM と判定しているのに実行できない、という形で出る）
 - **`qemu-arm` は入っているが、binfmt には登録されていない。** この箱の `binfmt_misc` にあるのは `qemu-armeb`（big-endian）などで、little-endian の `qemu-arm` は登録されていない。だから `./hello_armhf` を直接叩くのではなく、`qemu-arm -L /usr/arm-linux-gnueabihf` を明示して呼ぶ
-**Lv1〜Lv3 を移植してある**（`levels_armhf/`）。aarch64 と同じ並びだが、ARM32 はフレームもコードも別物なので、実測した値を残す。
+**Lv1〜Lv15 を移植してある**（`levels_armhf/`）。aarch64 と同じ並びだが、ARM32 はフレームもコードも別物なので、実測した値を残す。
 
 ```console
 $ make armhf && ./verify_armhf.sh

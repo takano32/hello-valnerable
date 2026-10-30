@@ -1,0 +1,36 @@
+# -*- coding: utf-8 -*-
+"""README の段階数チェック（tools/check_readme.py）が効いているか。
+
+数字の食い違いは実際に何度も出た（aarch64 が 20 のまま、x64 の PASS が 16 のまま、
+armhf の「Lv1〜Lv3 を移植」が 15 段階になっても残っていた）ので、
+「検出できること」自体をテストで固定する。
+"""
+import os
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import check_readme  # noqa: E402
+
+
+def test_real_readme_has_no_mismatch():
+    src = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    assert check_readme.check_stage_counts(src) == []
+
+
+@pytest.mark.parametrize("text", [
+    "第5章に Lv1〜Lv20 を置いています。",          # aarch64 は 22
+    "**AArch64（ネイティブ）**: Lv1〜Lv21 の21段階が ALL PASS。",
+    "**Lv1〜Lv3 を移植してある**（`levels_armhf/`）。",  # armhf は 15
+])
+def test_detects_stale_counts(text):
+    assert check_readme.check_stage_counts(text), f"古い段階数を検出できていない: {text}"
+
+
+def test_ignores_partial_mentions():
+    # 「Lv1〜Lv6 と番外」のような部分的な言及は段階数の主張ではない
+    text = "Lv1〜Lv6 と番外（ret2win / safe / global）は x86_64 と同じ並びです。"
+    assert check_readme.check_stage_counts(text) == []
