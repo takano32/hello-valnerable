@@ -1403,7 +1403,45 @@ FORTIFY_WRITE_BLOCKED
 - **Lv12（`%hn` で戻り先を書く）と Lv15（GOT 書き換え）は FORTIFY があると不可能**（書き込み口が消える）。リーク側は素の `%p` 連打で残る
 - checksec は `fortify_source: yes` を報告する（この段階の `expect` には `fortify_source` も入れてある）
 
+
 ## 6. まとめ：危険度は文脈しだい
+
+### 3アーキの対応表（同じ講義を、同じ順で）
+
+aarch64 が本編、x86_64 は同じ話をなぞる移植編、armhf は ARM32 の制約（Thumb・`lr`・qemu の限界）を
+足した版です。**同じ「緩和策 → 破り方」の組を、3アーキで並べるとこうなります。**
+
+| 何を示す段階 | aarch64 | x86_64 | armhf |
+| --- | :---: | :---: | :---: |
+| 緩和策なし・スタックのコードが走る | Lv1 | Lv1（qemu では SKIP） | Lv1 |
+| PIE / ASLR の対照 | Lv2 | Lv2 | Lv2（ASLR は qemu が効かせないので PIE の対照） |
+| NX の対照（同じペイロードで止まる） | Lv3 | Lv3 | Lv3 |
+| 既定防御で届かないことの確認 | Lv4 | Lv4 | Lv11（Full RELRO の陰性対照） |
+| 書式文字列でリーク | Lv5 | Lv5 | Lv5 |
+| `read()` は NUL 終端しない | Lv6 | Lv6 | Lv6 |
+| ret2win（リーク不要） | Lv7 | Lv7 | Lv14（番外） |
+| 正しい書き方（`%255s`） | Lv8 | Lv8 | Lv12（番外） |
+| グローバル配列にはカナリアが付かない | Lv9 | Lv9 | Lv13（番外） |
+| ret2libc | Lv10 | Lv3 / Lv5 | Lv4 |
+| ROP チェーンで syscall を組む | Lv11 | Lv20 | Lv9 |
+| 書式文字列の**書き込み**（`%hn`） | Lv12 | Lv12 | Lv7 |
+| fork サーバの canary 総当たり | Lv13 | Lv13 | Lv8 |
+| SROP（`rt_sigreturn`） | Lv14 | SROP | **なし**（qemu-arm が実装しない） |
+| 部分 RELRO の GOT 書き換え | Lv15 | Lv15 | Lv7 |
+| フレームを壊してピボット | Lv16 | Lv16 | **なし**（未移植） |
+| `mprotect` で NX を外す | Lv17 | Lv1b | Lv16 |
+| PIE の下位バイト書き換え | Lv18 | Lv18 | **なし**（未移植） |
+| `%s` で任意読み出し | Lv19 | Lv19 | Lv10 |
+| 静的リンクで libc 無し | Lv20 | Lv20 | Lv9 |
+| ret2dlresolve | Lv21 | Lv21 | **なし**（下記） |
+| FORTIFY_SOURCE | Lv22 | Lv22 | Lv15 |
+
+**armhf に3つ無い理由（すべて実測）**
+
+- **SROP**: `rt_sigreturn` を qemu-arm が自分で処理してしまい、こちらの積んだフレームを読まない（`errno=513 (Successful exit from sigreturn)` → SIGSEGV）。ネイティブの ARM32 なら動くはずだが、この箱では実演できない
+- **ピボット / PIE の部分書き換え**: 未移植。ARM32 は `pop {…, pc}` が `lr` を設定しないため、多段のチェーンには工夫が要る（Lv16 の mprotect がその一例）
+- **ret2dlresolve**: 偽の `Elf32_Rel` / `Elf32_Sym` を置ける「書き込み可能でアドレスが分かる場所」が要る。armhf の題材は溢れ先がスタックだけで、qemu はゲストのスタックを `/proc/<pid>/maps` に見せないため、構造体のアドレスを確定できない
+
 ry=スタックカナリア / NX=実行不可スタック / PIE=実行ファイルの配置ランダム化 / ASLR=ライブラリ等の配置ランダム化。
 「リーク口」列 … アドレスや秘密値を漏らせる出力経路があるか。
 
