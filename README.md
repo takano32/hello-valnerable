@@ -1326,6 +1326,8 @@ reloc_arg = 3 * (&GOT[n] - &GOT[2]) - 24
 
 Lv1〜Lv6 と番外は x86_64 版と同じ並び。Lv10 は x86_64 版の Lv3 の後半（libc に落とす）に対応する。aarch64 側だけの拡張だった Lv11〜Lv13・Lv14〜Lv21 は、x64 側にも対応する段階を足してある（Lv14 → 付録D.6、Lv15 → レベル7、Lv16 → レベル10、Lv19 → レベル8、Lv20 → レベル9、Lv21 → レベル11、Lv13 → レベル12）。x64 側に独立段階を作っていないのは Lv11 だけで、これは Lv20 のチェーンが同じことを `.text` ガジェットだけで示しているため。Lv18 は題材を fork サーバにして、ネイティブの ASLR でも実測で通した（ネイティブのベースは 4KB 境界までしか揃わず、20 回で 11 通り）。
 
+armhf（32bit ARM）の段階と aarch64 の対応は [付録D.3](#d3-32bit-armarmhf) に表でまとめてある。
+
 `global` の差は面白いところで、aarch64 では `buf` の後ろの `.bss` に壊すと困るものが無いためか、300 バイト書いても exit 0 で終わる。x86_64 版の「カナリア対象外 → SIGSEGV」はそのままは成立しない。
 
 **5.25. 測定: ASLR と canary のエントロピー**
@@ -1773,6 +1775,24 @@ PASS=3 FAIL=0
   - 出力の**先頭4バイトが漏れた値**（`%s` の結果）。漏れが 3 バイトで終わる（アドレスに 0x00 がある）場合は次の候補へ進む
 - **Lv11（Full RELRO の陰性対照）**: Lv7 と同じペイロードを、`-Wl,-z,relro,-z,now` で作った `hello_armhf_fmt_full` に撃つ。GOT は起動時に読み取り専用になるので書けず、system は呼ばれない（部分 RELRO 側では同じペイロードが通る）。「RELRO を full にする」だけで GOT 書き換えが封じられることを、同じペイロードで切り分けている
 - **ret2dlresolve は armhf に未移植**。ELF32 の `JMPREL` / `SYMTAB` / `STRTAB` のオフセットを偽の `Elf32_Rel` / `Elf32_Sym` で指す必要があり、しかも qemu では**ゲストのスタックが `/proc/<pid>/maps` に出ない**（ホストの `[stack]` しか見えない）ので、偽構造体をスタックに置く定石が使えない。書ける場所は `.got` のページ（`0x30000-0x31000`）だけで、そこへ書くには先に read を呼ぶ ROP が要る。aarch64 / x64 にはあるが、armhf はここまで（理由つきで未移植）
+
+**armhf の段階と aarch64 の対応**
+
+| armhf | aarch64 の対応 | バイナリ | 実測結果 |
+| --- | --- | --- | --- |
+| Lv1 緩和なし | Lv1 | `hello_armhf` | PC 奪取 → `exit(7)`（オフセット 260、`bx sp` 経由） |
+| Lv2 PIE | Lv2 | `hello_armhf_aslr` | 固定アドレスは No PIE で通る／PIE では `rc=-11`（qemu はゲスト ASLR を効かせない） |
+| Lv3 NX | Lv3 | `hello_armhf_nx` | execstack は通る／NX は `rc=-11` |
+| Lv4 ret2libc | Lv10 | `hello_armhf_read` | `pop {r0, r4, pc}` → `puts('/bin/sh')`（出力で確認） |
+| Lv5 書式文字列リーク | Lv5 | `hello_armhf_fmt` | `%p` 連打で canary（69番目）+ PIE 戻り先（71番目）→ `win` |
+| Lv6 `read` のリーク | Lv6 | `hello_armhf_read_def` | 256 バイトで止まる／1 バイト潰すと canary の残り3バイトが漏れる |
+| Lv7 GOT 書き換え | Lv15 | `hello_armhf_fmt_lazy` | `%hn` 2回で `printf@got` → `system`（`0x30010`） |
+| Lv8 fork の canary 総当たり | Lv13 | `hello_armhf_fork` | 3バイト × 平均128回（実測 2.3 秒） |
+| Lv9 静的リンクの syscall | Lv20 | `hello_armhf_static` | `write(1, msg, 15)` → `exit(7)`（`svc` チェーン） |
+| Lv10 `%s` の任意読み出し | Lv19 | `hello_armhf_fmt_lazy` | GOT から libc ベース（maps と一致するか検算） |
+| Lv11 Full RELRO の対照 | （Lv7 の陰性対照） | `hello_armhf_fmt_full` | 同じペイロードで GOT が書けず system が呼ばれない |
+| — | Lv21 ret2dlresolve | — | 未移植（理由は上に書いた） |
+
 
 ### D.4 qemu 越しのデバッグ
 
