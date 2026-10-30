@@ -23,10 +23,10 @@ LEVELS = {
         "desc": "NX: execstack なら走るスタックのシェルコードが、NX では同じペイロードで止まる",
     },
     "Lv4": {
-        "mod": "lv04_ret2libc", "binary": "hello_armhf_nx", "aslr": False,
+        "mod": "lv04_ret2libc", "binary": "hello_armhf_read", "aslr": False,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": "PWNED_ARMHF_LV4",
-        "desc": "ret2libc: libc の `pop {r0, r4, pc}` で puts('/bin/sh') を呼ぶ（NX 回避）",
+        "desc": "ret2libc: read 版の題材で libc の `pop {r0, r4, pc}` から puts('/bin/sh') を呼ぶ（NX 回避）",
     },
 }
 

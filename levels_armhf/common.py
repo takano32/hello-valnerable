@@ -21,6 +21,10 @@ OFF_PC = 260
 GADGET_JUMP_SP = 0x00010488
 # ガジェットが飛ぶ先は「pc を pop した直後の sp」= buf+264。
 OFF_SHELLCODE = OFF_PC + 4
+# read() 版（hello_armhf_read, Lv4）は局所変数が1つ増えるので戻り先が 4 バイトずれる。
+# vuln の epilogue は `add r7, r7, #264 ; mov sp, r7 ; pop {r7, pc}` で、
+# buf = r7+4 なので pc は buf+268 から読まれる（実測: 264 に書いた値が pc になった）。
+OFF_PC_READ = 264
 # スタック上のコードが「本当に走った」ことの証拠にする終了コード。
 # marker 文字列は使わない: ペイロードの中に marker を置くと、題材の
 # `printf("%s\n", buf)` がそのまま出力してしまい、実行していなくても
@@ -195,7 +199,7 @@ def clean_addr(addr: int) -> bool:
     return not any(b in (9, 10, 11, 12, 13, 32) for b in addr.to_bytes(4, "little"))
 
 __all__ = [
-    "OFF_PC", "OFF_SHELLCODE", "GADGET_JUMP_SP", "EXIT_CODE",
+    "OFF_PC", "OFF_PC_READ", "OFF_SHELLCODE", "GADGET_JUMP_SP", "EXIT_CODE",
     "shellcode", "gadget_address", "elf_facts", "checksec", "preflight",
     "make_payload", "runs_code",
     "LIBC_PATH", "libc_base", "libc_elf", "find_gadget", "clean_addr",
