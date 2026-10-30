@@ -89,6 +89,18 @@ LEVELS = {
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": "DLRESOLVE_LV21", "desc": "ret2dlresolve",
     },
+    "Lv8": {
+        "mod": "lv08_safe", "binary": "hello_safe", "aslr": True,
+        "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
+        "marker": "SAFE_INPUT_LV8",
+        "desc": "番外: scanf(\"%255s\") なら 300/4096 バイトでも 1 回の読み取りは 255 文字（exit 0）",
+    },
+    "Lv9": {
+        "mod": "lv09_global", "binary": "hello_global", "aslr": True,
+        "expect": {"relro": "full", "canary": "no", "nx": "yes", "pie": "yes"},
+        "marker": "GLOBAL_NO_CANARY_LV9",
+        "desc": "番外: 溢れる先が .bss なら カナリアが付かず、300/4096 バイトでも落ちない",
+    },
     "Lv12": {
         "mod": "lv12_fmt_write", "binary": "hello_fmt_write", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
@@ -105,5 +117,5 @@ LEVELS = {
 }
 
 # 実行順（verify_x64.sh と同じ並び）
-ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv1b", "SROP",
+ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv1b", "Lv8", "Lv9", "SROP",
          "Lv15", "Lv19", "Lv12", "Lv20", "Lv16", "Lv21", "Lv13", "Lv18", "Lv22"]

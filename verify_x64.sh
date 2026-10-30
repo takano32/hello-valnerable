@@ -63,6 +63,9 @@ run "SROP" "SROP_EXIT_42"
 run "Lv15" "GOT_OVERWRITE_LV15"
 # Lv19: %s で GOT を読み、libc の先頭が ELF であることまで確かめる（任意読み出し）
 run "Lv19" "ARBITRARY_READ_LV19"
+# Lv8 / Lv9: 番外（正しい書き方 / グローバル変数）。aarch64 の Lv8 / Lv9 と対
+run "Lv8" "SAFE_INPUT_LV8"
+run "Lv9" "GLOBAL_NO_CANARY_LV9"
 # Lv12: 書式文字列の書き込み側。Full RELRO で GOT は不可 → アプリのデータ(g_flag)を %hn で書く
 run "Lv12" "FMT_WRITE_LV12"
 # Lv20: 静的リンク（libc.so 無し）で execve を syscall 直叩き。判定はシェルの id 出力
