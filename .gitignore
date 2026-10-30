@@ -62,3 +62,4 @@ qemu_*.core
 /hello_aarch64_global
 /hello_armhf_win
 /hello_armhf_fmt_fortify
+/hello_armhf_pivot

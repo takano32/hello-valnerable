@@ -104,6 +104,12 @@ LEVELS = {
         "marker": "PWNED_ARMHF_LV16",
         "desc": "NX を ROP で mprotect(スタックのページ, RWX) してから、スタック上のコードを走らせる",
     },
+    "Lv17": {
+        "mod": "lv17_pivot", "binary": "hello_armhf_pivot", "aslr": True,
+        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
+        "marker": "PWNED_ARMHF_LV17",
+        "desc": "保存 lr を奪って sp を .bss の2段目チェーンへ移す（_dl_fixup 用に 4KB 確保）",
+    },
 }
 
-ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11", "Lv12", "Lv13", "Lv14", "Lv15", "Lv16"]
+ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11", "Lv12", "Lv13", "Lv14", "Lv15", "Lv16", "Lv17"]

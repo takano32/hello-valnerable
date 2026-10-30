@@ -13,7 +13,7 @@ ARMHF_CC ?= arm-linux-gnueabihf-gcc
 ARMHF_BINS = hello_armhf hello_armhf_aslr hello_armhf_nx hello_armhf_read \
              hello_armhf_read_def hello_armhf_fmt hello_armhf_fmt_lazy hello_armhf_fork \
              hello_armhf_static hello_armhf_fmt_full hello_armhf_safe hello_armhf_global \
-             hello_armhf_win hello_armhf_fmt_fortify
+             hello_armhf_win hello_armhf_fmt_fortify hello_armhf_pivot
 QUICK ?=
 
 TARGET = hello
@@ -120,24 +120,45 @@ VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(MPROTECT) $(SROP) $(STATIC) $(PIVOT
 # gadgets_armhf.S の `bx sp` を経由してスタック上のシェルコードへ飛ばす題材。
 armhf: $(ARMHF_BINS)
 
-$(ARMHF_BINS): hello.c gadgets_armhf.S
-	$(ARMHF_CC) -Wall -fno-stack-protector -z execstack -no-pie -O0 -g -o hello_armhf hello.c gadgets_armhf.S
-	$(ARMHF_CC) -Wall -fno-stack-protector -z execstack -fPIE -pie -O0 -g -o hello_armhf_aslr hello.c gadgets_armhf.S
-	$(ARMHF_CC) -Wall -fno-stack-protector -no-pie -O0 -g -o hello_armhf_nx hello.c gadgets_armhf.S
-	$(ARMHF_CC) -Wall -fno-stack-protector -no-pie -O0 -g -o hello_armhf_read hello_armhf_read.c gadgets_armhf.S
-	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O0 -g -o hello_armhf_fmt hello_armhf_fmt.c gadgets_armhf.S
-	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O0 -g -o hello_armhf_read_def hello_armhf_read.c gadgets_armhf.S
-	$(ARMHF_CC) -Wall -fno-stack-protector -no-pie -Wl,-z,relro,-z,lazy -O0 -g -o hello_armhf_fmt_lazy hello_armhf_fmt.c gadgets_armhf.S
-	$(ARMHF_CC) -Wall -fstack-protector-all -no-pie -Wl,-z,relro,-z,lazy -O0 -g -o hello_armhf_fork hello_armhf_fork.c gadgets_armhf.S
-	$(ARMHF_CC) -Wall -fno-stack-protector -static -no-pie -O0 -g -o hello_armhf_static hello.c gadgets_armhf.S
-	$(ARMHF_CC) -Wall -fno-stack-protector -no-pie -Wl,-z,relro,-z,now -O0 -g -o hello_armhf_fmt_full hello_armhf_fmt.c gadgets_armhf.S
-	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O0 -g -o hello_armhf_safe hello_armhf_safe.c gadgets_armhf.S
-	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O0 -g -o hello_armhf_global hello_armhf_global.c gadgets_armhf.S
-	# この題材だけ -marm。armhf の gcc は既定で Thumb を出すので、戻り先に置く win の
-	# アドレスが Thumb ビット付き（奇数）になり、ret2win のときに扱いが紛れる。
-	$(ARMHF_CC) -Wall -marm -fno-stack-protector -no-pie -O0 -g -o hello_armhf_win hello_armhf_win.c gadgets_armhf.S
-	# Lv15: FORTIFY_SOURCE（x64/aarch64 の Lv22 と対）。-O1 以上でないと __printf_chk にならない。
-	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O1 -D_FORTIFY_SOURCE=2 -g -o hello_armhf_fmt_fortify hello_armhf_fmt.c gadgets_armhf.S
+# armhf: 題材ごとに 1 規則にする。以前は 15 目標を 1 レシピにまとめていたため、
+# (a) 題材の .c を直しても再ビルドされない（前提が hello.c と gadgets だけ）、
+# (b) make -B で 15 行 × 15 目標 = 225 回コンパイルされていた（実測）。
+hello_armhf: hello.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fno-stack-protector -z execstack -no-pie -O0 -g -o $@ hello.c gadgets_armhf.S
+hello_armhf_aslr: hello.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fno-stack-protector -z execstack -fPIE -pie -O0 -g -o $@ hello.c gadgets_armhf.S
+hello_armhf_nx: hello.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fno-stack-protector -no-pie -O0 -g -o $@ hello.c gadgets_armhf.S
+hello_armhf_read: hello_armhf_read.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fno-stack-protector -no-pie -O0 -g -o $@ hello_armhf_read.c gadgets_armhf.S
+hello_armhf_fmt: hello_armhf_fmt.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O0 -g -o $@ hello_armhf_fmt.c gadgets_armhf.S
+hello_armhf_read_def: hello_armhf_read.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O0 -g -o $@ hello_armhf_read.c gadgets_armhf.S
+hello_armhf_fmt_lazy: hello_armhf_fmt.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fno-stack-protector -no-pie -Wl,-z,relro,-z,lazy -O0 -g -o $@ hello_armhf_fmt.c gadgets_armhf.S
+hello_armhf_fork: hello_armhf_fork.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fstack-protector-all -no-pie -Wl,-z,relro,-z,lazy -O0 -g -o $@ hello_armhf_fork.c gadgets_armhf.S
+hello_armhf_static: hello.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fno-stack-protector -static -no-pie -O0 -g -o $@ hello.c gadgets_armhf.S
+hello_armhf_fmt_full: hello_armhf_fmt.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fno-stack-protector -no-pie -Wl,-z,relro,-z,now -O0 -g -o $@ hello_armhf_fmt.c gadgets_armhf.S
+hello_armhf_safe: hello_armhf_safe.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O0 -g -o $@ hello_armhf_safe.c gadgets_armhf.S
+hello_armhf_global: hello_armhf_global.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O0 -g -o $@ hello_armhf_global.c gadgets_armhf.S
+# この題材だけ -marm。armhf の gcc は既定で Thumb を出すので、戻り先に置く win の
+# アドレスが Thumb ビット付き（奇数）になり、ret2win のときに扱いが紛れる。
+hello_armhf_win: hello_armhf_win.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -marm -fno-stack-protector -no-pie -O0 -g -o $@ hello_armhf_win.c gadgets_armhf.S
+
+# Lv15: FORTIFY_SOURCE（x64/aarch64 の Lv22 と対）。-O1 以上でないと __printf_chk にならない。
+hello_armhf_fmt_fortify: hello_armhf_fmt.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O1 -D_FORTIFY_SOURCE=2 -g -o $@ hello_armhf_fmt.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O1 -D_FORTIFY_SOURCE=2 -g -o $@ hello_armhf_fmt.c gadgets_armhf.S
+hello_armhf_pivot: hello_armhf_pivot.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fno-stack-protector -no-pie -O0 -g -o $@ hello_armhf_pivot.c gadgets_armhf.S
+
 
 all: $(TARGET)
 variants: $(VARIANTS)

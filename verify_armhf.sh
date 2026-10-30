@@ -35,7 +35,7 @@ fi
 
 pass=0
 fail=0
-LEVELS="1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16"
+LEVELS="1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17"
 
 for lv in $LEVELS; do
     i=1

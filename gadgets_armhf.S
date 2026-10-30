@@ -63,6 +63,25 @@ armhf_sp_page:
 	pop	{pc}
 	.size armhf_sp_page, .-armhf_sp_page
 
+@ ---- Lv17（フレームを壊してピボット）用 --------------------------------------
+@ `pop {r0, pc}` … ピボット先（.bss の stage）を受け取る。
+	.global armhf_pop_r0
+	.type armhf_pop_r0, %function
+	.p2align 2
+armhf_pop_r0:
+	pop	{r0, pc}
+	.size armhf_pop_r0, .-armhf_pop_r0
+
+@ `mov sp, r0 ; pop {r4, r5, r6, r7, pc}` … sp を攻撃者の用意した領域へ移す。
+@ 移した先に「2段目のチェーン」を置いておく（aarch64 の `leave; ret` 相当）。
+	.global armhf_pivot
+	.type armhf_pivot, %function
+	.p2align 2
+armhf_pivot:
+	mov	sp, r0
+	pop	{r4, r5, r6, r7, pc}
+	.size armhf_pivot, .-armhf_pivot
+
 @ 出力の証拠にする文字列（バイナリ内なので固定アドレスで指せる）。
 	.global armhf_msg_lv9
 armhf_msg_lv9:
