@@ -1768,6 +1768,9 @@ PASS=3 FAIL=0
 - **Lv9（静的リンクで syscall 直叩き）**: 題材は `hello_armhf_static`（`-static -no-pie`）。`gadgets_armhf.S` に足した `armhf_pop_syscall`（`pop {r0, r1, r2, r7, pc}`）と `armhf_svc_continue`（`svc #0 ; pop {r0, r7, pc}`）で、`write(1, "PWNED_ARMHF_LV9", 15)` → `exit(7)` を積む。証拠は marker の出力と **exit(7)** の両方
   - **Lv4 で多段が組めなかった制約を、ここで回避している**。関数へ飛ぶと `lr` が汚れて戻れないが、`svc #0` を使うチェーンは `lr` を必要としない
   - 静的リンクなので `checksec` は canary を `yes` と報告する（libc.a の `__stack_chk_fail` が見えるため）。題材の関数にはカナリアが入っていない —— 台帳にもその旨を書いてある（付録C の「checksec を信じすぎない」と同じ）
+- **Lv10（`%s` で任意の場所を読む）**: 同じ題材で、書式文字列の後ろに GOT のアドレスを置き `%28$s` で読む。漏れた値を「libc のシンボルのオフセット」で引いて libc ベースを出し、**`/proc/<pid>/maps` のベースと一致するか検算**する
+  - **未解決の GOT を読むと PLT のスタブが返る**。部分 RELRO（lazy）だと、まだ呼ばれていない関数の GOT には `0x000103ec` のような PLT 側の値が入っている（`puts` で実際に踏んだ）。だから「すでに呼ばれた関数（setvbuf / printf / scanf）」から順に試す
+  - 出力の**先頭4バイトが漏れた値**（`%s` の結果）。漏れが 3 バイトで終わる（アドレスに 0x00 がある）場合は次の候補へ進む
 
 ### D.4 qemu 越しのデバッグ
 

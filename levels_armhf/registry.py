@@ -61,6 +61,12 @@ LEVELS = {
         "marker": "PWNED_ARMHF_LV9",
         "desc": "静的リンクで syscall 直叩き: ROP で write(1, msg, 15) → exit(7)",
     },
+    "Lv10": {
+        "mod": "lv10_fmt_read", "binary": "hello_armhf_fmt_lazy", "aslr": True,
+        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
+        "marker": "PWNED_ARMHF_LV10",
+        "desc": "`%s` で putchar@got を読み、libc のベースを出す（maps と一致するか検算）",
+    },
 }
 
-ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9"]
+ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10"]
