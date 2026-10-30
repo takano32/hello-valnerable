@@ -10,7 +10,18 @@ cd "$(dirname "$0")" || exit 1
 
 PY=/usr/bin/python3
 quick=0
-[ "${1:-}" = "--quick" ] && quick=1
+repeat=1
+prev=""
+for a in "$@"; do
+    [ "$a" = "--quick" ] && quick=1
+    [ "$prev" = "--repeat" ] && repeat="$a"
+    prev="$a"
+done
+case "$repeat" in
+    ''|*[!0-9]*|0) echo "usage: $0 [--quick] [--repeat N]（N は 1 以上の整数）" >&2; exit 2 ;;
+esac
+[ "$repeat" -gt 1 ] && echo "[repeat] 全段階を $repeat 回ずつ回す"
+[ "$quick" -eq 1 ] && echo "[quick] 10回の再現性は省略"
 
 echo "== ビルド =="
 if ! make armhf; then
@@ -27,13 +38,28 @@ fail=0
 LEVELS="1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16"
 
 for lv in $LEVELS; do
-    out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1)
-    rc=$?
-    if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q "RESULT: Lv$lv PASS"; then
-        printf 'PASS Lv%s\n' "$lv"
+    i=1
+    ok=1
+    while [ "$i" -le "$repeat" ]; do
+        out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1)
+        rc=$?
+        if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q "RESULT: Lv$lv PASS"; then
+            :
+        else
+            ok=0
+            break
+        fi
+        i=$((i + 1))
+    done
+    if [ "$ok" -eq 1 ]; then
+        if [ "$repeat" -gt 1 ]; then
+            printf 'PASS Lv%s (%s 回とも)\n' "$lv" "$repeat"
+        else
+            printf 'PASS Lv%s\n' "$lv"
+        fi
         pass=$((pass + 1))
     else
-        printf 'FAIL Lv%s (rc=%s)\n' "$lv" "$rc"
+        printf 'FAIL Lv%s (rc=%s, %s 回目)\n' "$lv" "$rc" "$i"
         printf '%s\n' "$out" | tail -6
         fail=$((fail + 1))
     fi

@@ -11,13 +11,23 @@ fail=0
 # push/PR の快速ゲート用。夜間のフルは既定のまま（各10回）。
 quick=0
 assert_skips=0
-for a in "$@"; do
-    case "$a" in
+repeat=1
+while [ "$#" -gt 0 ]; do
+    case "$1" in
     --quick) quick=1 ;;
     --assert-skips) assert_skips=1 ;;
+    --repeat)
+        shift
+        repeat="${1:-1}"
+        case "$repeat" in
+        ''|*[!0-9]*|0) echo "usage: $0 [--quick] [--assert-skips] [--repeat N]" >&2; exit 2 ;;
+        esac
+        ;;
     esac
+    shift || break
 done
 [ "${QUICK:-0}" = "1" ] && quick=1
+[ "$repeat" -gt 1 ] && echo "[repeat] 全段階を $repeat 回ずつ回す"
 
 # SKIP_LEVELS="2 14": この環境では実演できない段階（qemu 越しなど）を明示して飛ばす。
 # SKIP_REASON に理由を入れる。理由なしの SKIP を作らないための仕掛け。
@@ -44,10 +54,25 @@ for lv in $(seq 1 22); do
         continue
         ;;
     esac
-    if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/lv$lv.log" 2>&1; then
-        printf 'Lv%s PASS\n' "$lv"
+    i=1
+    ok=1
+    while [ "$i" -le "$repeat" ]; do
+        if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/lv$lv.log" 2>&1; then
+            :
+        else
+            ok=0
+            break
+        fi
+        i=$((i + 1))
+    done
+    if [ "$ok" -eq 1 ]; then
+        if [ "$repeat" -gt 1 ]; then
+            printf 'Lv%s PASS (%s 回とも)\n' "$lv" "$repeat"
+        else
+            printf 'Lv%s PASS\n' "$lv"
+        fi
     else
-        printf 'Lv%s FAIL  (%s)\n' "$lv" "$LOGDIR/lv$lv.log"
+        printf 'Lv%s FAIL  (%s 回目, %s)\n' "$lv" "$i" "$LOGDIR/lv$lv.log"
         tail -15 "$LOGDIR/lv$lv.log" | sed 's/^/    /'
         fail=1
     fi

@@ -12,23 +12,49 @@ CLI=exploit_x64.py
 
 # --quick（または QUICK=1）: 確率要素のある段階の10回集計を省く（push/PR 用）。
 # 夜間は各10回。aarch64 側（verify.sh）と同じ扱いに揃えてある。
+# --repeat N: **全段階を N 回ずつ**回す（既定 1）。1発勝負の段階に残る
+#   タイミング依存の取りこぼしを炙り出すためのもので、夜間は 2 を渡す。
 quick=0
+repeat=1
+prev=""
 for a in "$@"; do
     [ "$a" = "--quick" ] && quick=1
+    if [ "$prev" = "--repeat" ]; then
+        repeat="$a"
+    fi
+    prev="$a"
 done
+case "$repeat" in
+    ''|*[!0-9]*|0) echo "usage: $0 [--quick] [--repeat N]（N は 1 以上の整数）" >&2; exit 2 ;;
+esac
 [ "${QUICK:-0}" = "1" ] && quick=1
 [ "$quick" -eq 1 ] && echo "[quick] 確率要素のある段階の10回集計は省略"
+[ "$repeat" -gt 1 ] && echo "[repeat] 全段階を $repeat 回ずつ回す（1発勝負の段階の取りこぼし検出用）"
 
 pass=0; fail=0; skip=0
 
 # 1段階を回して、終了コードと判定マーカーの両方を見る。
 run() {
-    local name="$1" marker="$2" log="/tmp/x64_$1.log"
-    if timeout 120 "$PY" "$CLI" --level="$name" > "$log" 2>&1 && grep -q "$marker" "$log"; then
-        echo "PASS $name"
+    local name="$1" marker="$2" log="/tmp/x64_$1.log" i=1 ok=1
+    # --repeat N のときは N 回とも通ることを要求する（1 回でも落ちたら FAIL）。
+    while [ "$i" -le "$repeat" ]; do
+        if timeout 120 "$PY" "$CLI" --level="$name" > "$log" 2>&1 && grep -q "$marker" "$log"; then
+            :
+        else
+            ok=0
+            break
+        fi
+        i=$((i + 1))
+    done
+    if [ "$ok" -eq 1 ]; then
+        if [ "$repeat" -gt 1 ]; then
+            echo "PASS $name ($repeat 回とも)"
+        else
+            echo "PASS $name"
+        fi
         pass=$((pass + 1))
     else
-        echo "FAIL $name  ログ: $log"
+        echo "FAIL $name  ($i 回目で落ちた)  ログ: $log"
         # CI のログだけで原因が分かるように、失敗した段階のログ末尾をここに出す
         tail -15 "$log" 2>/dev/null | sed 's/^/    /'
         fail=$((fail + 1))

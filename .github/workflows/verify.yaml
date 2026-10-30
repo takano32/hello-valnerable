@@ -75,12 +75,14 @@ jobs:
         if: matrix.arch == 'aarch64'
         run: |
           make x64
-          ./verify_x64.sh $([ "$QUICK" = "1" ] && echo --quick || true)
+          # 夜間（QUICK=0）は全段階を2回ずつ。1発勝負の段階に残るタイミング依存の
+          # 取りこぼし（実際に Lv21 が並列負荷で1回落ちた）を炙り出す。
+          ./verify_x64.sh $([ "$QUICK" = "1" ] && echo --quick || echo "--repeat 2")
 
       # armhf（32bit ARM）。ネイティブ実行は CPU が AArch32 非対応で不可なので、
       # どちらのホストでも qemu-arm 越しになる（手元と同じ経路）。
       - name: armhf（32bit ARM。qemu-arm 越し）
-        run: ./verify_armhf.sh $([ "$QUICK" = "1" ] && echo --quick || true)
+        run: ./verify_armhf.sh $([ "$QUICK" = "1" ] && echo --quick || echo "--repeat 2")
 
       # aarch64 を qemu 越しに回す（逆向きの経路。両アーキの段階が、どちらのホストでも
       # 少なくとも 1 回は実際に走るようにするため）。

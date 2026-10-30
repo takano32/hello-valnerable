@@ -5,12 +5,12 @@
 # 無い。ログは .verify-all/<arch>.log に分けて、最後にアーキごとの結果だけ出す。
 # 失敗したアーキはログの末尾をその場で表示する（CI のログを掘らずに原因が分かる）。
 #
-# 使い方:
-#   tools/verify_all.sh           # フル（確率系は10回）
-#   tools/verify_all.sh --quick   # 確率系を省略
+# 使い方（引数はそのまま3つのスクリプトへ渡る）:
+#   tools/verify_all.sh                  # フル（確率系は10回）
+#   tools/verify_all.sh --quick          # 確率系を省略
+#   tools/verify_all.sh --repeat 2       # 全段階を2回ずつ（1発勝負の段階の取りこぼし検出）
 set -u
 
-QUICK="${1:-}"
 LOGDIR=".verify-all"
 ARCHES="aarch64 x64 armhf"
 
@@ -24,11 +24,7 @@ for arch in $ARCHES; do
         x64)     cmd="./verify_x64.sh" ;;
         armhf)   cmd="./verify_armhf.sh" ;;
     esac
-    if [ -n "$QUICK" ]; then
-        "$cmd" "$QUICK" > "$LOGDIR/$arch.log" 2>&1 &
-    else
-        "$cmd" > "$LOGDIR/$arch.log" 2>&1 &
-    fi
+    "$cmd" "$@" > "$LOGDIR/$arch.log" 2>&1 &
     PID[$arch]=$!
 done
 
