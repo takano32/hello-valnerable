@@ -72,9 +72,20 @@ def check_stage_counts(src: str) -> list:
         (r"\*\*armhf[^*]*Lv1〜Lv(\d+)", "armhf"),
         (r"\*\*Lv1〜Lv(\d+) を移植してある\*\*", "armhf"),
         (r"いまは Lv(\d+) だけ", "armhf"),
+        (r"clean build してから (\d+) 段階", "aarch64"),
     ]
     bad = []
     for line in src.splitlines():
+        # 「21 段階 PASS + SKIP 1」は合計が、「21/22」は分母が全段階数と合うことを見る
+        # （逆向きの実測が 20/21 や 20 段階 PASS のまま古くなっていた）。
+        want = counts["aarch64"]
+        m = re.search(r"(\d+) 段階 PASS \+ SKIP (\d+)", line)
+        if m:
+            if int(m.group(1)) + int(m.group(2)) != want:
+                bad.append(f"aarch64: `{m.group(0)}` の合計が {want} でない → {line.strip()[:60]}")
+        m = re.search(r"逆向き.*?(\d+)/(\d+)", line)
+        if m and int(m.group(2)) != want:
+            bad.append(f"aarch64: `{m.group(1)}/{m.group(2)}` の分母が {want} でない → {line.strip()[:60]}")
         for pat, arch in patterns:
             m = re.search(pat, line)
             if not m:
