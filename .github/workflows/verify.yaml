@@ -16,6 +16,11 @@ on:
   schedule:
     - cron: "0 18 * * *"        # UTC 18:00 = JST 03:00。夜間は確率系を10回ずつ回す
   workflow_dispatch:
+    inputs:
+      full:
+        description: "夜間と同じ重い通し（確率系10回＋--repeat 2）"
+        type: boolean
+        default: false
 
 jobs:
   verify:
@@ -30,8 +35,9 @@ jobs:
           - os: ubuntu-26.04-arm
             arch: aarch64
     env:
-      # push / PR は快速ゲート（各段階1回）。夜間と手動はフル（確率系を10回）。
-      QUICK: ${{ github.event_name == 'schedule' && '0' || '1' }}
+      # push / PR は快速ゲート（各段階1回）。夜間（schedule）と、
+      # workflow_dispatch で full=true を選んだときはフル（確率系10回＋--repeat 2）。
+      QUICK: ${{ (github.event_name == 'schedule' || inputs.full) && '0' || '1' }}
     steps:
       - uses: actions/checkout@v7
 
