@@ -42,6 +42,8 @@ FMT_LAZY = hello_fmt_lazy
 # 暗黙に任せず明示する（どの環境でも同じ意味になるように）。printf は __printf_chk になり、
 # 書き込み可能な書式では %n と位置指定 %N$ の両方が abort になる（素の %p 連打は通る）。
 FORTIFY = hello_fmt_fortify
+# x64 の Lv12: 書式文字列の書き込み側（Full RELRO なので GOT ではなく戻り先を壊す）。
+FMT_WRITE = hello_fmt_write
 
 # 入力 API 違い: read(2) は NUL 終端しない → 安全な echo でも leak が起きる(デフォルト防御フル)
 READ = hello_read
@@ -112,7 +114,7 @@ AARCH64_WIN = hello_aarch64_win
 AARCH64_GLOBAL = hello_aarch64_global
 
 # 検証で使う全バイナリをまとめてビルド
-VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(MPROTECT) $(SROP) $(STATIC) $(PIVOT) $(DL) $(FORK) $(PIE) $(FMT) $(FMT_LAZY) $(FORTIFY) $(READ) $(SAFE) $(WIN) $(GLOBAL)
+VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(MPROTECT) $(SROP) $(STATIC) $(PIVOT) $(DL) $(FORK) $(PIE) $(FMT) $(FMT_LAZY) $(FORTIFY) $(FMT_WRITE) $(READ) $(SAFE) $(WIN) $(GLOBAL)
 
 # armhf: 緩和策なし（-z execstack, -fno-stack-protector, -no-pie）。
 # gadgets_armhf.S の `bx sp` を経由してスタック上のシェルコードへ飛ばす題材。
@@ -141,7 +143,7 @@ variants: $(VARIANTS)
 # x86_64 版を `x64/` にクロスビルドする（ホストの aarch64 版を壊さないように別ディレクトリ）。
 # aarch64 ホストでは qemu-x86_64 -L /usr/x86_64-linux-gnu で実行する。verify_x64.sh 参照。
 X64BINS = hello hello_vuln hello_vuln_aslr hello_vuln_nx hello_mprotect hello_srop hello_static \
-          hello_pivot hello_dl hello_fork hello_pie hello_fmt hello_fmt_lazy hello_fmt_fortify \
+          hello_pivot hello_dl hello_fork hello_pie hello_fmt hello_fmt_lazy hello_fmt_fortify hello_fmt_write \
           hello_read hello_safe hello_win hello_global
 
 x64:
@@ -196,6 +198,9 @@ $(FMT_LAZY): hello_fmt.c
 
 $(FORTIFY): hello_fmt.c
 	$(CC) $(CFLAGS) -O1 -D_FORTIFY_SOURCE=2 -o $@ $<
+
+$(FMT_WRITE): hello_fmt_write.c
+	$(CC) $(CFLAGS) -o $@ $<
 
 $(READ): hello_read.c
 	$(CC) $(CFLAGS) -o $@ $<

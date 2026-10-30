@@ -89,6 +89,12 @@ LEVELS = {
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": "DLRESOLVE_LV21", "desc": "ret2dlresolve",
     },
+    "Lv12": {
+        "mod": "lv12_fmt_write", "binary": "hello_fmt_write", "aslr": True,
+        "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
+        "marker": "FMT_WRITE_LV12",
+        "desc": "書式文字列の書き込み側: Full RELRO で GOT は不可 → アプリのデータ(g_flag)を %hn で書く",
+    },
     "Lv22": {
         "mod": "lv22_fortify", "binary": "hello_fmt_fortify", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes",
@@ -100,4 +106,4 @@ LEVELS = {
 
 # 実行順（verify_x64.sh と同じ並び）
 ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv1b", "SROP",
-         "Lv15", "Lv19", "Lv20", "Lv16", "Lv21", "Lv13", "Lv18", "Lv22"]
+         "Lv15", "Lv19", "Lv12", "Lv20", "Lv16", "Lv21", "Lv13", "Lv18", "Lv22"]

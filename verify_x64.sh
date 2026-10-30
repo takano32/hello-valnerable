@@ -63,6 +63,8 @@ run "SROP" "SROP_EXIT_42"
 run "Lv15" "GOT_OVERWRITE_LV15"
 # Lv19: %s で GOT を読み、libc の先頭が ELF であることまで確かめる（任意読み出し）
 run "Lv19" "ARBITRARY_READ_LV19"
+# Lv12: 書式文字列の書き込み側。Full RELRO で GOT は不可 → アプリのデータ(g_flag)を %hn で書く
+run "Lv12" "FMT_WRITE_LV12"
 # Lv20: 静的リンク（libc.so 無し）で execve を syscall 直叩き。判定はシェルの id 出力
 run "Lv20" "STATIC_SYSCALL_LV20"
 # Lv16: 保存 rbp を壊して leave; ret で .bss へピボット（保存 RIP には届かない）
