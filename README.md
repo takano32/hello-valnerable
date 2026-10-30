@@ -50,7 +50,7 @@
 
 - **AArch64（ネイティブ）**: Lv1〜Lv22 の22段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で 10/10
 `./verify_x64.sh` で Lv2〜Lv7・Lv1b（mprotect 版）・SROP（終了コード 42）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）・Lv16（`leave; ret` のピボット）・Lv21（ret2dlresolve）・Lv13（fork の canary 総当たり）・Lv18（PIE の下位2バイト書き換え）・Lv22（FORTIFY が止めるもの）が PASS。
-- **armhf（32bit ARM・qemu-arm 越し）**: **Lv1〜Lv16 の16段階が PASS**。`./verify_armhf.sh`（Lv1 と Lv5 は各10回で 10/10）。ネイティブ実行は不可（CPU が AArch32 非対応で rc=127）なので、全部 `qemu-arm -L /usr/arm-linux-gnueabihf` 経由
+- **armhf（32bit ARM・qemu-arm 越し）**: **Lv1〜Lv16 の16段階が PASS**。`./verify_armhf.sh`（確率系は Lv1/Lv5/Lv7/Lv10 が各10回、Lv8 が3回。実測はすべて 10/10・3/3）。ネイティブ実行は不可（CPU が AArch32 非対応で rc=127）なので、全部 `qemu-arm -L /usr/arm-linux-gnueabihf` 経由
 - **まとめて回す**: `make verify-all`（3アーキを**並列**で。実測 69 秒 vs 直列 128 秒、`--quick` 時）
 - qemu 越しの検証をどこまで信用するかは [付録D.5](#d5-qemu-越しの検証をどこまで信用するか) に実測つきでまとめた
 
@@ -1663,6 +1663,14 @@ AArch64 版（5 章）:
 - **pwntools は全大文字の引数を勝手に食べる。** `pwnlib.args` は `sys.argv` から「大文字と数字だけの識別子」を取り除く（`LOG_LEVEL=debug` のような設定を想定している）。段階名 `SROP` を `--level SROP` と渡すと、argparse に届く前に消えて `error: argument --level: expected one argument` になる。`--level=SROP` のように `=` で繋ぐか、小文字（`srop`）で渡す。`normalize()` は大文字小文字を吸収するので `--level=srop` で通る
 - **Intel CET（シャドースタック / IBT）も CI の x64 runner では実演できない**（実測、run 39458834296）。`cet_probe.c` で測ると、CPU は SHSTK を持っている（`cpuid` の CET_SS=1）のに、カーネルが公開していない（`AT_HWCAP2 = 0x2` で SHSTK ビットが無い）。`arch_prctl(ARCH_SHSTK_STATUS)` は成功するが `status=0` で、shadow stack は有効にならない。`-fcf-protection=full` を付けたバイナリには `GNU_PROPERTY` の `IBT, SHSTK` と `endbr64` 22 個が入るのに、実行時に守られない — 「バイナリ側の準備」と「実際に守られるか」は別物だという良い例。IBT は CPU 側も 0
 - **Lv6 を一度「再現しない」と誤判定した**。送信長を1条件だけ見て結論していた。257 バイトで LSB を潰す条件を試すと 7 バイト漏れる
+
+- **`bic r0, r0, #0xfff` はアセンブルできない**。gas が `Error: invalid constant (fff) after fixup` で止まる（ARM の即値は 8 ビット + ローテートなので `0xfff` は表現できない）。**正体**: `lsr r0, r0, #12 ; lsl r0, r0, #12` に置き換える（下位 12 ビットを落とす）
+- **`mprotect` の長さ `0x2000` は `scanf("%s")` で切れる**。リトルエンディアンで `00 20 00 00` になり、**0x20 が空白バイト**。実測では SIGSEGV になり、`0x3000`（`00 30 00 00`）にしたら通った。**正体**: ペイロードの数値も「空白バイトを含まないか」を検査する必要がある（アドレスだけ見ていると踏む）
+- **armhf の関数アドレスは奇数（Thumb ビット付き）**。`win` のシンボルが `0x1050d` になり、戻り先に置くと **SIGILL**。`armhf` の gcc は既定で Thumb を出すため。**正体**: その題材だけ `-marm` でビルドする（Lv14）、または ELF のシンボル値をそのまま使う
+- **`scanf("%s")` は NUL を書く**。切れるのは**空白バイト（`0x09`〜`0x0d` と `0x20`）だけ**で、`0x00` は普通のデータとして書かれる。armhf の戻り先 `0x00010514` が壊れたのを「NUL で切れたから」と誤診しかけたが、実際の原因は `0x0c`（フォームフィード = 空白）。**正体**: 「NUL で切れる」は `printf` 側の話で、`scanf` は切らない
+- **`hello_global` は 5000 バイトでも落ちない**。落ちるのは 20000 バイトで、しかも SIGSEGV ではなく **`malloc(): corrupted top size`（rc=-6）**。**正体**: 溢れた先が glibc のヒープ管理領域に届くと、ヒープ側の検査が先に落とす。README の「5000 で SIGSEGV」は誤りで、実測に直した
+- **FORTIFY はアーキで「先に発火する検査」が違う**。x64 / aarch64 では `%hn` が `*** %n in writable segments ***` になるが、**armhf では位置指定の検査が先に走って** `*** invalid %N$ use detected ***` になる。`%n` のメッセージを見るには非位置指定で撃つ（`%65c%n`）。**正体**: 位置指定と `%n` の検査は別物で、両方を含むペイロードではどちらが先か分からない
+- **`rm -f hello_armhf*` はソースも消す**。生成物だけ消すつもりの glob が `hello_armhf_*.c`（題材のソース）にも当たり、4 本消した（`git checkout -- .` で復旧）。**正体**: 生成物を消すときは `.gitignore` にある名前を列挙する
 
 ## 付録D. 実行環境をまたぐ（クロスビルド＋qemu）
 
