@@ -22,6 +22,7 @@
 /hello_armhf_fork
 /hello_armhf_static
 /hello_armhf_fmt_full
+/hello_armhf_safe
 /hello_static
 /hello_pivot
 /hello_dl

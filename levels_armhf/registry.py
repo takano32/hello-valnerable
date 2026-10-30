@@ -73,6 +73,12 @@ LEVELS = {
         "marker": "PWNED_ARMHF_LV11",
         "desc": "Full RELRO の陰性対照: 同じ GOT 書き換えが部分 RELRO では通り、Full では通らない",
     },
+    "Lv12": {
+        "mod": "lv12_safe", "binary": "hello_armhf_safe", "aslr": True,
+        "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
+        "marker": "PWNED_ARMHF_LV12",
+        "desc": "番外: `%255s` なら 300/4096 バイトでも 255 文字で切り詰められて溢れない",
+    },
 }
 
-ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11"]
+ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11", "Lv12"]

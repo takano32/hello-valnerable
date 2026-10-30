@@ -24,7 +24,7 @@ fi
 
 pass=0
 fail=0
-LEVELS="1 2 3 4 5 6 7 8 9 10 11"
+LEVELS="1 2 3 4 5 6 7 8 9 10 11 12"
 
 for lv in $LEVELS; do
     out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1)
