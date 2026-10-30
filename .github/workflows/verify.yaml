@@ -37,14 +37,17 @@ jobs:
 
       - name: 依存を入れる
         run: |
+          # pwntools は apt 版（4.15.0-1）を使う。pip で入れると 13MB の wheel 取得だけで
+          # 実測 149 秒かかる（PyPI が遅い時間帯）。apt 版があればそれを優先する。
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential python3-pip python3-pytest checksec qemu-user \
+            build-essential python3-pip python3-pytest python3-pwntools checksec qemu-user \
             gcc-x86-64-linux-gnu libc6-dev-amd64-cross binutils-x86-64-linux-gnu \
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu \
             gcc-arm-linux-gnueabihf libc6-dev-armhf-cross binutils-arm-linux-gnueabihf
-          # pwntools は apt に無い版があるので pip も許す（スクリプトは /usr/bin/python3 で動く）
+          # 保険: apt に pwntools が無いリリースでも動くようにする（通常は上の apt で入る）
           python3 -c 'import pwn' 2>/dev/null || pip install --break-system-packages pwntools
+          python3 -c 'import pwn; print("pwntools", pwn.version.__version__)'
 
       - name: ツールの版を記録
         run: |
