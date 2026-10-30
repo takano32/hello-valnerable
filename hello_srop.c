@@ -2,6 +2,13 @@
 #include <unistd.h>
 
 /*
+ * この題材は「わざと溢れさせる / 書式文字列をそのまま渡す」のが目的なので、
+ * コンパイラの警告（Wstringop-overflow）はここで抑制する。挙動は変えない。
+ */
+#pragma GCC diagnostic ignored "-Wstringop-overflow"
+
+
+/*
  * x86_64 版 Lv-SROP: read(0, buf, 2048) でスタックを溢れさせる題材。
  *
  * SROP（sigreturn-oriented programming）は、rt_sigreturn に食わせるフレームを

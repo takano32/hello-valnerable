@@ -279,6 +279,16 @@ x64lv:
 armhflv:
 	/usr/bin/python3 exploit_armhf.py --level="$(LV)"
 
+# 3アーキをビルドし直して、コンパイラの警告が 0 件であることを確かめる。
+# 題材は「わざと溢れさせる」ものが多いので、警告は各ファイルで pragma を当てて抑制し、
+# 新しく警告が出たらここで落とす（抑制の理由は各ファイルのコメントに書いてある）。
+warncheck:
+	@for arch in aarch64 x64 armhf; do \
+	  n=$$($(MAKE) -B $$arch 2>&1 | grep -c "warning:" || true); \
+	  echo "$$arch: 警告 $$n 件"; \
+	  if [ "$$n" -ne 0 ]; then exit 1; fi; \
+	done
+
 # 静的な自己点検: シェル・Python の構文、README の内部リンク、C の警告
 lint:
 	@if command -v shellcheck >/dev/null 2>&1; then \
@@ -317,4 +327,4 @@ verify-all: aarch64 x64 armhf
 
 .PHONY: verify
 
-.PHONY: all variants aarch64 armhf clean
+.PHONY: all variants aarch64 armhf clean warncheck

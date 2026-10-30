@@ -1,5 +1,12 @@
 #include <stdio.h>
 
+/*
+ * この題材は「わざと溢れさせる / 書式文字列をそのまま渡す」のが目的なので、
+ * コンパイラの警告（Wformat-security）はここで抑制する。挙動は変えない。
+ */
+#pragma GCC diagnostic ignored "-Wformat-security"
+
+
 int main(void)
 {
     char buf[256];

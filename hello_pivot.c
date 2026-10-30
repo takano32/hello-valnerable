@@ -2,6 +2,13 @@
 #include <unistd.h>
 
 /*
+ * この題材は「わざと溢れさせる / 書式文字列をそのまま渡す」のが目的なので、
+ * コンパイラの警告（Wstringop-overflow）はここで抑制する。挙動は変えない。
+ */
+#pragma GCC diagnostic ignored "-Wstringop-overflow"
+
+
+/*
  * x86_64 版 Lv16: フレームポインタ経由のスタックピボット。
  *
  * vuln() は 72 バイトしか読まないので、保存 RIP（buf+72）には届かない。

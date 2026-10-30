@@ -57,6 +57,11 @@ jobs:
       - name: 静的な自己点検（shellcheck・Python の構文・README のリンク）
         run: make lint
 
+      # 題材は「わざと溢れさせる」ものが多いので、警告は各ファイルの pragma で抑え、
+      # 新しい警告が出たらここで落とす（3アーキとも 0 件が現在値）。
+      - name: C の警告が 0 件か（3アーキ）
+        run: make warncheck
+
       - name: 部品の単体テスト（fmtpayload など）
         run: make test
 

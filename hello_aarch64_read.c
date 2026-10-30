@@ -2,6 +2,13 @@
 #include <unistd.h>
 
 /*
+ * この題材は「わざと溢れさせる / 書式文字列をそのまま渡す」のが目的なので、
+ * コンパイラの警告（Wstringop-overflow）はここで抑制する。挙動は変えない。
+ */
+#pragma GCC diagnostic ignored "-Wstringop-overflow"
+
+
+/*
  * AArch64 版 Lv6: 入力 API が read(2)。
  * x86_64 版 hello_read.c と同じく read(0, buf, 512) で buf[256] を越えて読む。
  *   - scanf("%s") は読み込んだトークンを必ず NUL 終端する

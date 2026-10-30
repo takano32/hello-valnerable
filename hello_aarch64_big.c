@@ -2,6 +2,13 @@
 #include <unistd.h>
 
 /*
+ * この題材は「わざと溢れさせる / 書式文字列をそのまま渡す」のが目的なので、
+ * コンパイラの警告（Wstringop-overflow）はここで抑制する。挙動は変えない。
+ */
+#pragma GCC diagnostic ignored "-Wstringop-overflow"
+
+
+/*
  * AArch64 版 Lv14: SROP 用。
  *
  * Lv6 の read(0, buf, 512) だと aarch64 の rt_sigframe（600 バイト）が入りきらないので、

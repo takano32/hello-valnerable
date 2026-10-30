@@ -11,7 +11,9 @@
  * PWNED_ARMHF_LV5 を書いて exit する。
  */
 
-__attribute__((noinline)) static void win(void)
+/* バックドア。呼ばれていないように見えるが、戻り先を書き換えて到達させる題材なので
+ * 「未使用」警告を抑える（実際には exploit から飛ばれる）。 */
+__attribute__((noinline, used)) static void win(void)
 {
     puts("PWNED_ARMHF_LV5");
     fflush(stdout);
@@ -25,7 +27,10 @@ static void vuln(void)
     /* 幅指定なし: 256 バイトを超える入力でスタックバッファオーバーフローする。
      * 同時に printf(buf) が書式文字列バグ（リークと書き込みの両方）。 */
     while (scanf("%s", buf) == 1) {
-        printf(buf);
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-security"
+        printf(buf);        /* ← 書式文字列バグ（題材の核）。警告は意図的に抑える */
+#pragma GCC diagnostic pop
     }
 }
 

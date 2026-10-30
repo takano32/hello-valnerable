@@ -18,7 +18,12 @@ static void vuln(void)
     char buf[256];
     ssize_t n;
 
+    /* 256 バイトのバッファに 512 読むのが題材（意図的な溢れ）。コンパイラの
+     * 「溢れる」警告はここでは邪魔なので、この関数だけ抑制する。 */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wstringop-overflow"
     while ((n = read(0, buf, 512)) > 0) {
+#pragma GCC diagnostic pop
         printf("%s\n", buf);
     }
 }

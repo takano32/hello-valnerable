@@ -1,6 +1,13 @@
 #include <unistd.h>
 
 /*
+ * この題材は「わざと溢れさせる / 書式文字列をそのまま渡す」のが目的なので、
+ * コンパイラの警告（Wstringop-overflow）はここで抑制する。挙動は変えない。
+ */
+#pragma GCC diagnostic ignored "-Wstringop-overflow"
+
+
+/*
  * x86_64 版 Lv20: 静的リンク（libc.a を内部に取り込む）。
  *
  * 動的リンクの題材は「libc を漏らして system を呼ぶ」方向に伸びたが、静的リンクでは
