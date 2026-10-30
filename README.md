@@ -1599,7 +1599,9 @@ $ make test                             # 切り出した部品の pytest（fmtp
 $ make lint                             # shellcheck・Python 構文・README の内部リンク
 $ make lv LV=12                         # aarch64 の単段階
 $ make x64lv LV=Lv18                   # x64 の単段階
+$ /usr/bin/python3 exploit_armhf.py --level Lv5  # armhf の単段階（qemu-arm 越し）
 $ /usr/bin/python3 exploit_aarch64.py --list     # 段階と題材・緩和策の一覧
+$ /usr/bin/python3 exploit_armhf.py --all        # armhf の16段階をまとめて（実測 40 秒）
 $ /usr/bin/python3 entropy.py --arch x64 --n 50  # ベースの下位16ビットが何通りか
 ```
 
@@ -1661,6 +1663,7 @@ AArch64 版（5 章）:
 - `fmtpayload.py` … `%hn` ラダーの組み立て（`halves_of` / `ladder` / `build_payload` / `written_values`）。x64 Lv15 と aarch64 Lv12・Lv15 が使う。テストは `tests/test_fmtpayload.py`（`make test`）。
 - `aarch64qemu.py` … aarch64 の題材を起動するヘルパー。aarch64 ホストでは素で、それ以外では `qemu-aarch64 -L …` 越しに起動する（`HELLO_QEMU=1` で強制）。
 - `armhfqemu.py` … armhf の題材を `qemu-arm -L /usr/arm-linux-gnueabihf` 越しに起動するヘルパー。**env を空にする**のが要点（ゲストのスタック位置が固定になり、buf のアドレスが毎回同じになる）。
+- `exploit_armhf.py` … armhf の入口（`--level Lv5` / `--all` / `--list` / `--verbose`）。実行は必ず `qemu-arm -L /usr/arm-linux-gnueabihf` 越し。
 - `levels_armhf/` … armhf の段階（**Lv1〜Lv16**、1段階 = 1モジュール `lvNN_*.py`）。`common.py` にオフセット 260・`bx sp` ガジェットのアドレス・空白バイトを避けたシェルコード・`elf_facts()`（readelf から緩和策を読む。CI の checksec は ARM32 を読めない）・`fortify_source` 判定が入っている。
 - `gadgets_armhf.S` … armhf の固定ガジェット（`bx sp` / `pop {r0,r1,r2,r7,pc}` / `svc #0; pop {r0,r7,pc}` / `pop {r1,r2,r7,pc}` / `mov r0,sp` をページ境界に切り下げる）。`-no-pie` でビルドするのでアドレスが固定になる。
 - `entropy.py` … ASLR と canary のエントロピー測定（`--arch aarch64|x64`）。ベースの下位16ビットが何通りかを出す。`entropy_aarch64.py` は互換の入口。
