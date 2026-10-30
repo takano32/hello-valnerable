@@ -38,6 +38,31 @@ armhf_svc_continue:
 	pop	{r0, r7, pc}
 	.size armhf_svc_continue, .-armhf_svc_continue
 
+@ ---- Lv16（mprotect で NX を外す）用 -------------------------------------------
+@ `pop {r1, r2, r7, pc}` … r0 を保ったまま、mprotect の残りの引数と番号を積む。
+@ `pop {r0, r1, r2, r7, pc}` だと r0（ページアドレス）を潰してしまうので分けてある。
+	.global armhf_pop_r1r2r7
+	.type armhf_pop_r1r2r7, %function
+	.p2align 2
+armhf_pop_r1r2r7:
+	pop	{r1, r2, r7, pc}
+	.size armhf_pop_r1r2r7, .-armhf_pop_r1r2r7
+
+@ `mov r0, sp ; bic r0, r0, #0xfff` … いま自分が載っているページを r0 に入れる。
+@ これがあるので、スタックのアドレスをリークしなくても mprotect を呼べる
+@ （qemu のゲストスタックは /proc/<pid>/maps に出ないので、リーク手段が無い）。
+	.global armhf_sp_page
+	.type armhf_sp_page, %function
+	.p2align 2
+armhf_sp_page:
+	mov	r0, sp
+	@ ARM の即値は 0xfff を直接エンコードできない（invalid constant after fixup）ので、
+	@ 12 ビット右シフトしてから戻す。下位 12 ビットが 0 になる = ページ境界。
+	lsr	r0, r0, #12
+	lsl	r0, r0, #12
+	pop	{pc}
+	.size armhf_sp_page, .-armhf_sp_page
+
 @ 出力の証拠にする文字列（バイナリ内なので固定アドレスで指せる）。
 	.global armhf_msg_lv9
 armhf_msg_lv9:

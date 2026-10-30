@@ -30,6 +30,11 @@ def test_detects_stale_counts(text):
     assert check_readme.check_stage_counts(text), f"古い段階数を検出できていない: {text}"
 
 
+def test_detects_only_one_stage_claim():
+    # 「いまは Lv1 だけ」は段階数を名乗っている（実数は 16）
+    assert check_readme.check_stage_counts("`levels_armhf/` … armhf の段階（いまは Lv1 だけ）。")
+
+
 def test_ignores_partial_mentions():
     # 「Lv1〜Lv6 と番外」のような部分的な言及は段階数の主張ではない
     text = "Lv1〜Lv6 と番外（ret2win / safe / global）は x86_64 と同じ並びです。"

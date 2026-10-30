@@ -98,6 +98,12 @@ LEVELS = {
         "marker": "PWNED_ARMHF_LV15",
         "desc": "FORTIFY_SOURCE: 素の %p 連打は通るが、位置指定 %N$ と %n の書き込みは abort",
     },
+    "Lv16": {
+        "mod": "lv16_mprotect", "binary": "hello_armhf_nx", "aslr": True,
+        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
+        "marker": "PWNED_ARMHF_LV16",
+        "desc": "NX を ROP で mprotect(スタックのページ, RWX) してから、スタック上のコードを走らせる",
+    },
 }
 
-ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11", "Lv12", "Lv13", "Lv14", "Lv15"]
+ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11", "Lv12", "Lv13", "Lv14", "Lv15", "Lv16"]

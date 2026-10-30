@@ -71,6 +71,7 @@ def check_stage_counts(src: str) -> list:
         (r"AArch64（ARM64）を攻略する（Lv1〜Lv(\d+)）", "aarch64"),
         (r"\*\*armhf[^*]*Lv1〜Lv(\d+)", "armhf"),
         (r"\*\*Lv1〜Lv(\d+) を移植してある\*\*", "armhf"),
+        (r"いまは Lv(\d+) だけ", "armhf"),
     ]
     bad = []
     for line in src.splitlines():

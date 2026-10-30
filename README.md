@@ -50,7 +50,7 @@
 
 - **AArch64（ネイティブ）**: Lv1〜Lv22 の22段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で 10/10
 `./verify_x64.sh` で Lv2〜Lv7・Lv1b（mprotect 版）・SROP（終了コード 42）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）・Lv16（`leave; ret` のピボット）・Lv21（ret2dlresolve）・Lv13（fork の canary 総当たり）・Lv18（PIE の下位2バイト書き換え）・Lv22（FORTIFY が止めるもの）が PASS。
-- **armhf（32bit ARM・qemu-arm 越し）**: **Lv1〜Lv15 の15段階が PASS**。`./verify_armhf.sh`（Lv1 と Lv5 は各10回で 10/10）。ネイティブ実行は不可（CPU が AArch32 非対応で rc=127）なので、全部 `qemu-arm -L /usr/arm-linux-gnueabihf` 経由
+- **armhf（32bit ARM・qemu-arm 越し）**: **Lv1〜Lv16 の16段階が PASS**。`./verify_armhf.sh`（Lv1 と Lv5 は各10回で 10/10）。ネイティブ実行は不可（CPU が AArch32 非対応で rc=127）なので、全部 `qemu-arm -L /usr/arm-linux-gnueabihf` 経由
 - **まとめて回す**: `make verify-all`（3アーキを**並列**で。実測 69 秒 vs 直列 128 秒、`--quick` 時）
 - qemu 越しの検証をどこまで信用するかは [付録D.5](#d5-qemu-越しの検証をどこまで信用するか) に実測つきでまとめた
 
@@ -1599,8 +1599,8 @@ AArch64 版（5 章）:
 - `fmtpayload.py` … `%hn` ラダーの組み立て（`halves_of` / `ladder` / `build_payload` / `written_values`）。x64 Lv15 と aarch64 Lv12・Lv15 が使う。テストは `tests/test_fmtpayload.py`（`make test`）。
 - `aarch64qemu.py` … aarch64 の題材を起動するヘルパー。aarch64 ホストでは素で、それ以外では `qemu-aarch64 -L …` 越しに起動する（`HELLO_QEMU=1` で強制）。
 - `armhfqemu.py` … armhf の題材を `qemu-arm -L /usr/arm-linux-gnueabihf` 越しに起動するヘルパー。**env を空にする**のが要点（ゲストのスタック位置が固定になり、buf のアドレスが毎回同じになる）。
-- `levels_armhf/` … armhf の段階（いまは Lv1 だけ）。`common.py` にオフセット 260・`bx sp` ガジェットのアドレス・空白バイトを避けたシェルコード・checksec 照合が入っている。
-- `gadgets_armhf.S` … armhf の固定ガジェット（`bx sp`）。`-no-pie` でビルドするのでアドレスが固定になる。
+- `levels_armhf/` … armhf の段階（**Lv1〜Lv16**、1段階 = 1モジュール `lvNN_*.py`）。`common.py` にオフセット 260・`bx sp` ガジェットのアドレス・空白バイトを避けたシェルコード・`elf_facts()`（readelf から緩和策を読む。CI の checksec は ARM32 を読めない）・`fortify_source` 判定が入っている。
+- `gadgets_armhf.S` … armhf の固定ガジェット（`bx sp` / `pop {r0,r1,r2,r7,pc}` / `svc #0; pop {r0,r7,pc}` / `pop {r1,r2,r7,pc}` / `mov r0,sp` をページ境界に切り下げる）。`-no-pie` でビルドするのでアドレスが固定になる。
 - `entropy.py` … ASLR と canary のエントロピー測定（`--arch aarch64|x64`）。ベースの下位16ビットが何通りかを出す。`entropy_aarch64.py` は互換の入口。
 - `cet_probe.c` … CET（SHSTK/IBT）が CPU・カーネル・実行ファイルのどこまで有効かを測る道具（段階にする前の前提確認）。
 - `tools/check_readme.py` … この README の内部リンク切れを見る自己点検（`make lint`）。
@@ -1753,15 +1753,37 @@ hello                                    (rc=0)
 
 - **ネイティブでは動かない。** CPU が AArch32 を持たないので exec 自体が失敗する（観測したメッセージは `required file not found`。`file` は正しく 32bit ARM と判定しているのに実行できない、という形で出る）
 - **`qemu-arm` は入っているが、binfmt には登録されていない。** この箱の `binfmt_misc` にあるのは `qemu-armeb`（big-endian）などで、little-endian の `qemu-arm` は登録されていない。だから `./hello_armhf` を直接叩くのではなく、`qemu-arm -L /usr/arm-linux-gnueabihf` を明示して呼ぶ
-**Lv1〜Lv15 を移植してある**（`levels_armhf/`）。aarch64 と同じ並びだが、ARM32 はフレームもコードも別物なので、実測した値を残す。
+**Lv1〜Lv16 を移植してある**（`levels_armhf/`）。aarch64 と同じ並びだが、ARM32 はフレームもコードも別物なので、実測した値を残す。
+
+| 段階 | 相当 | 題材 | 実測 |
+| --- | --- | --- | --- |
+| Lv1 緩和なし | Lv1 | `hello_armhf` | 260 バイトで `lr` を奪い `bx sp` → スタック上のコード（exit 7）|
+| Lv2 PIE の対照 | Lv2 | `hello_armhf_aslr` | No PIE は固定アドレスで通る／PIE は同じペイロードで `rc=-11`。qemu はゲスト ASLR を効かせないので「PIE の効果」として扱う |
+| Lv3 NX の対照 | Lv3 | `hello_armhf_nx` | execstack は走る／NX は `rc=-11` |
+| Lv4 ret2libc | Lv3 後半 | `hello_armhf_read` | `pop {r0, r4, pc}`（`0x723f4`）→ `puts(/bin/sh)`。libc base は maps から |
+| Lv5 書式文字列リーク | Lv5 | `hello_armhf_fmt` | 素の `%p` 69 番が canary、71 番が PIE 戻り先。同じプロセスに撃ち直す |
+| Lv6 read のリーク | Lv6 | `hello_armhf_read_def` | NUL 終端しないので 257 バイトで canary の残りが漏れる |
+| Lv7 部分 RELRO の GOT | Lv15 | `hello_armhf_fmt_lazy` | `%hn` 2回で `printf@got` → `system` |
+| Lv8 fork canary | Lv13 | `hello_armhf_fork` | 3 バイト × 平均 128 回（実測 2.3 秒）|
+| Lv9 静的リンク | Lv20 | `hello_armhf_static` | `pop {r0,r1,r2,r7,pc}` + `svc #0` で `write(1, msg, …)` |
+| Lv10 `%s` 任意読み | Lv19 | `hello_armhf_fmt_lazy` | GOT を読んで libc base を出す（maps と照合）|
+| Lv11 Full RELRO の陰性対照 | Lv15 の対照 | `hello_armhf_fmt_full` | 同じ GOT 書き換えが通らないことの確認 |
+| Lv12 番外（安全な書き方）| Lv8 | `hello_armhf_safe` | `%255s` なら 300/4096 バイトでも 255 文字で切り詰め |
+| Lv13 番外（グローバル）| Lv9 | `hello_armhf_global` | 溢れるが落ちない（300/4096 とも exit 0）|
+| Lv14 番外（ret2win）| Lv7 | `hello_armhf_win` | canary 無し・No PIE なので offset 264 に `win`（`0x10514`）|
+| Lv15 FORTIFY | Lv22 | `hello_armhf_fmt_fortify` | 素の `%p` は通る（canary は 68 番）／位置指定は `invalid %N$ use`／`%n` は `%n in writable segments` で abort |
+| Lv16 NX 解除 | Lv17 | `hello_armhf_nx` | ROP で `mprotect(sp のページ, 0x3000, 7)` → `bx sp` でスタック上のコード（exit 7）。mprotect 無しの対照は SIGSEGV |
+
+> ⚠️ Lv16 の長さは `0x2000` ではなく **`0x3000`**。`0x2000` は `00 20 00 00` で **0x20（空白）を含み、`scanf("%s")` がそこで切れる**（実測で SIGSEGV）。
 
 ```console
 $ make armhf && ./verify_armhf.sh
 PASS Lv1
-PASS Lv2
-PASS Lv3
+...
+PASS Lv16
 Lv1 10回: 10/10
-PASS=3 FAIL=0
+Lv5 10回: 10/10
+PASS=16 FAIL=0
 ```
 
 - **Lv1（緩和策なし）**: オフセットは **260**。`char buf[256]` に対して保存 `lr` が buf+260（`pop {r4, pc}` の pc）。cyclic を食わせて `qemu-arm -g` + `gdb-multiarch` で `pc = 0x63616170` を見て `cyclic_find` で確定した。x64 の 72 / aarch64 の 272 とは別物
@@ -1771,7 +1793,7 @@ PASS=3 FAIL=0
   - **marker 文字列を `write()` すると偽陽性になる**。marker をペイロードに置くことになり、題材の `printf("%s\n", buf)` が先にそのまま出力してしまうので、実行していなくても「成功」に見える（実際に2回踏んだ）。終了コード 7 なら取り違えようがない
 - **空白バイトとの戦い**: `mov r2, #15`（write の長さ）は **Rd=2 なので必ず `0x20` が入る**。1個だけの `pop {r2}` は gas が `ldr r2, [sp], #4`（Rt=2 → 0x20）にする。`pop {r2, r3}` は reglist が `0x0c`（CR）になる。`pop {r2, r8}` なら `0x0104` で空白が消える —— ただし長さワードの位置を命令列に合わせて手で持つ必要があり、`mov r0, #7` を1行足しただけで 4 バイトずれて `write(1, …, 0)` になった（`-strace` で発見）。最終的には **長さを扱わない `exit(7)` だけ**にして、この種の脆さを消した
 - **Lv2（PIE の対照）**: No PIE なら固定アドレスで走る（exit 7）が、PIE 版（`hello_armhf_aslr`）は同じペイロードで `rc=-11`。**これは PIE の効果であって ASLR ではない** —— qemu-arm はゲストの ASLR を効かせない（PIE ベース `0x40050d`、libc の `printf` `0x4089dce5` が 5/5 同値、`setarch -R` でも同じ）。「毎回アドレスが変わる」ことは qemu 上では観察できないので、段階の名前もそのように書いてある
-- **Lv3（NX の対照）**: `-z execstack` 版は走る（exit 7）が、`hello_armhf_nx` は同じペイロードで `rc=-11`。NX を回避する ret2libc / ROP は armhf にはまだ無い
+- **Lv3（NX の対照）**: `-z execstack` 版は走る（exit 7）が、`hello_armhf_nx` は同じペイロードで `rc=-11`（NX が効いている）。回避は Lv4（ret2libc）と Lv16（`mprotect` で NX を外す）で示す
 - **Lv4（ret2libc で NX を回避）**: スタックを実行せず、libc 内の `pop {r0, r4, pc}`（オフセット `0x723f4`）へ戻して `puts` に libc 内の `/bin/sh` を渡す。出力に `/bin/sh` が出るのが証拠（**ペイロードに文字列を入れていない**ので echo による偽陽性にならない）
 - **Lv4 の題材だけ `read(2)` 版**（`hello_armhf_read`）にしてある。`scanf("%s")` 版では libc のアドレスに空白バイト（0x0a / 0x0c など）が入った環境で入力が切れる —— CI のランナーでは libc base が `0x41050000` になり、`puts` の下位バイトが 0x0a になった（手元は `0x40860000` で全部きれいだった）。`read` なら生バイトを置けるので環境差に強い
 - **フレームは 4 バイトずれる**: `read` 版は局所変数が1つ増えて `vuln` の epilogue が `add r7, r7, #264 ; mov sp, r7 ; pop {r7, pc}` になり、pc は buf+268 ではなく **buf+264** から読まれる（実測: 264 に書いた値が pc になった）
