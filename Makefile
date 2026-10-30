@@ -157,7 +157,7 @@ x64:
 	rm -rf .x64build
 	@echo "built: $$(ls x64 | tr '\n' ' ')"
 
-.PHONY: x64 verify-all verify-native stress test lint lv x64lv armhflv
+.PHONY: x64 verify-all verify-native stress test lint lv x64lv armhflv tools
 
 $(TARGET): hello.c
 	$(CC) $(CFLAGS) -o $@ $<
@@ -218,6 +218,7 @@ $(GLOBAL): hello_global.c
 
 clean:
 	rm -f $(TARGET) $(VARIANTS) $(AARCH64_BINS) $(ARMHF_BINS)
+	rm -rf $(TOOLDIR)
 	rm -rf x64
 
 $(AARCH64): hello_aarch64.c gadgets_aarch64.S
@@ -330,6 +331,34 @@ verify-native:
 	    echo "== native: x86_64 =="; $(MAKE) x64 X64CC=cc && ./verify_x64.sh $(if $(QUICK),--quick) ;; \
 	  *) echo "未対応のアーキテクチャ: $$(uname -m)" >&2; exit 1 ;; \
 	esac
+
+# 計測用の道具（段階ではない）。README に書いてある手順をターゲットにしただけのもの。
+# アーキごとに正しいクロスコンパイラで作り、`tools/` に置く（生成物は gitignore）。
+TOOLDIR = tools/bin
+SIGDUMP_A64 = $(TOOLDIR)/sigframe_dump
+SIGDUMP_X64 = $(TOOLDIR)/sigframe_dump_x64
+SIGDUMP_ARMHF = $(TOOLDIR)/sigframe_dump_armhf
+CETPROBE = $(TOOLDIR)/cet_probe
+
+tools: $(SIGDUMP_A64) $(SIGDUMP_X64) $(SIGDUMP_ARMHF) $(CETPROBE)
+	@echo "built: $(SIGDUMP_A64) $(SIGDUMP_X64) $(SIGDUMP_ARMHF) $(CETPROBE)"
+
+$(SIGDUMP_A64): sigframe_dump.c
+	@mkdir -p $(TOOLDIR)
+	$(AARCH64_CC) -Wall -O0 -o $@ $<
+
+$(SIGDUMP_X64): sigframe_dump_x64.c
+	@mkdir -p $(TOOLDIR)
+	$(X64CC) -Wall -O0 -o $@ $<
+
+$(SIGDUMP_ARMHF): sigframe_dump_armhf.c
+	@mkdir -p $(TOOLDIR)
+	$(ARMHF_CC) -Wall -O0 -o $@ $<
+
+# CET は x86_64 の CPU 機能なので、x86_64 向けにビルドする（動かすのは x64 ホスト上）。
+$(CETPROBE): cet_probe.c
+	@mkdir -p $(TOOLDIR)
+	$(X64CC) -Wall -O0 -o $@ $<
 
 # 3アーキをまとめて回す。ビルドは先に済ませ、検証は tools/verify_all.sh が並列で走らせる
 # （3つは独立なので直列に並べる理由がない。ログは .verify-all/<arch>.log）。

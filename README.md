@@ -1510,6 +1510,7 @@ ALL PASS
 | `./verify.sh --quick` / `QUICK=1 make verify` | 確率要素のある段階の10回集計を省く（各1回） | push/PR の快速ゲート |
 | `./verify_x64.sh --repeat 2` | 全段階を2回ずつ。1回でも落ちたら FAIL（夜間で使う） | タイミング依存の取りこぼし検出 |
 | `make stress` | 夜間 cron と同じ条件をローカルで（3アーキ並列・`--repeat 2`・確率系10回） | 出す前の重い通し確認 |
+| `make tools` | 計測用の道具（`sigframe_dump` 系と `cet_probe`）をアーキごとの正しいコンパイラで `tools/bin/` に作る | 付録C の実測を自分で取り直すとき |
 
 `make x64 X64CC=cc` のように `X64CC` を差し替えると、x86_64 ホストでは cross の gcc 無しで x64 をビルドできる。
 
@@ -1624,7 +1625,7 @@ AArch64 版（5 章）:
   - `lv01_no_mitigation.py` … Lv1／`lv02_aslr.py`・`lv03_nx.py` … 対照つきの Lv2/3／`lv04_default_prot.py`／`lv05_fmt_leak.py`・`lv12_fmt_write.py`・`lv15_got_overwrite.py`・`lv19_fmt_read.py` … 書式文字列系／`lv06_read_leak.py`・`lv10_ret2libc.py`・`lv17_mprotect.py` … `read` リーク系／`lv11_rop_chain.py`・`lv16_pivot.py`・`lv20_static_syscall.py`・`lv21_dlresolve.py` … ROP 系／`lv13_fork_canary.py`・`lv18_pie_partial.py` … 総当たり系／`lv14_srop.py`／`lv07_ret2win.py`・`lv08_safe_version.py`・`lv09_global_buf.py` … 番外
   - `expect.py` … 「期待どおり動くか」だけを見る段階（1/4/7/8/9）の共通本体
   - 段階を足すときは「実装モジュール（`lvNN_*.py`）・`registry.py`」の2か所（配線の取りこぼしは `tests/test_levels_wiring.py` が捕まえる）
-- `sigframe_dump.c` … カーネルが積む `rt_sigframe` を保存する道具（Lv14 の調査用）。
+- `sigframe_dump.c` … カーネルが積む `rt_sigframe` を保存する道具（Lv14 の調査用）。`make tools` で `tools/bin/sigframe_dump` ができる。
 - `verify.sh` … `make verify` の実体。clean build から全段階を検証する。
 - `x64qemu.py` … x86_64 の題材を qemu-user 越しに起動するヘルパー（`setarch -R`、ゲスト libc のベース取得）。
 - `hello_srop.c` … x64 の SROP 用題材（`read(0, buf, 2048)`、NX 有効・No PIE・カナリア無し）。
@@ -1636,7 +1637,7 @@ AArch64 版（5 章）:
 - `hello_dl.c` / `levels_x64/lv21_dlresolve.py` … x64 の Lv21（レベル11）。No PIE + Partial RELRO で ret2dlresolve。`-fcf-protection=none` で `.plt.sec` を消すのが前提。
 - `hello_pivot.c` / `levels_x64/lv16_pivot.py` … x64 の Lv16（レベル10）。保存 rbp を .bss の stage に向け、`middle` の `leave; ret` で sp を移す（保存 RIP には届かない設定）。
 - `hello_static.c` / `levels_x64/lv20_static_syscall.py` … x64 の Lv20（レベル9）。`-static -no-pie` で libc.so を無くし、`gadgets.S` の `pop rdi/rsi/rdx/rax` + `syscall` で `execve("/bin/sh", ["-c", …])` を直に組む。
-- `sigframe_dump_x64.c` … x86_64 の `rt_sigframe` を保存する道具（レイアウトの実測用）。
+- `sigframe_dump_x64.c` … x86_64 の `rt_sigframe` を保存する道具（レイアウトの実測用）。`make tools` で `tools/bin/sigframe_dump_x64`（aarch64 ホストでは `qemu-x86_64 -L /usr/x86_64-linux-gnu` で走らせる）。
 - `verify_x64.sh` … x64 の段階を qemu 越しに回す検証（`make x64` のあとに実行）。
 - `verify_armhf.sh` … armhf の段階を qemu-arm 越しに回す検証（`make armhf` のあとに実行。ネイティブ実行は不可）。
 
@@ -1647,7 +1648,7 @@ AArch64 版（5 章）:
 - `gadgets_armhf.S` … armhf の固定ガジェット（`bx sp` / `pop {r0,r1,r2,r7,pc}` / `svc #0; pop {r0,r7,pc}` / `pop {r1,r2,r7,pc}` / `mov r0,sp` をページ境界に切り下げる）。`-no-pie` でビルドするのでアドレスが固定になる。
 - `entropy.py` … ASLR と canary のエントロピー測定（`--arch aarch64|x64`）。ベースの下位16ビットが何通りかを出す。`entropy_aarch64.py` は互換の入口。
 - `sigframe_dump_armhf.c` … armhf の `rt_sigreturn` が読むフレームのオフセットを実測する道具（`uc_mcontext`=uc+20、`arm_pc`=uc+92、`arm_cpsr`=uc+96）。armhf の SROP が qemu で成立しないことの根拠を取るのに使った。
-- `cet_probe.c` … CET（SHSTK/IBT）が CPU・カーネル・実行ファイルのどこまで有効かを測る道具（段階にする前の前提確認）。
+- `cet_probe.c` … CET（SHSTK/IBT）が CPU・カーネル・実行ファイルのどこまで有効かを測る道具（段階にする前の前提確認）。`make tools` で `tools/bin/cet_probe`。
 - `tools/check_readme.py` … この README の内部リンク切れを見る自己点検（`make lint`）。
 
 **両アーキで同じ規則**（片方だけ直す事故を防ぐため）:

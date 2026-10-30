@@ -36,6 +36,7 @@ __pycache__/
 *.pyc
 /.pytest_cache/
 /.verify-all/
+/tools/bin/
 core
 core.*
 /hello_aarch64
