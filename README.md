@@ -51,7 +51,7 @@
 - **AArch64（ネイティブ）**: Lv1〜Lv22 の22段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で 10/10
 `./verify_x64.sh` で Lv2〜Lv7・Lv1b（mprotect 版）・SROP（終了コード 42）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）・Lv16（`leave; ret` のピボット）・Lv21（ret2dlresolve）・Lv13（fork の canary 総当たり）・Lv18（PIE の下位2バイト書き換え）・Lv22（FORTIFY が止めるもの）が PASS。
 - **armhf（32bit ARM・qemu-arm 越し）**: **Lv1〜Lv15 の15段階が PASS**。`./verify_armhf.sh`（Lv1 と Lv5 は各10回で 10/10）。ネイティブ実行は不可（CPU が AArch32 非対応で rc=127）なので、全部 `qemu-arm -L /usr/arm-linux-gnueabihf` 経由
-- **まとめて回す**: `make verify-all`（aarch64 ネイティブ → x64 → armhf の順）
+- **まとめて回す**: `make verify-all`（3アーキを**並列**で。実測 69 秒 vs 直列 128 秒、`--quick` 時）
 - qemu 越しの検証をどこまで信用するかは [付録D.5](#d5-qemu-越しの検証をどこまで信用するか) に実測つきでまとめた
 
 ## 目次
@@ -1467,7 +1467,7 @@ ALL PASS
 | 入口 | 何を回すか | 使いどころ |
 | --- | --- | --- |
 | `make verify-native` | **ホストのアーキの段階をネイティブに**（aarch64 ホストなら `verify.sh`、x86_64 ホストなら `x64` をホストの `cc` でビルドして `verify_x64.sh`） | 手元と CI の共通入口。全段階がそのアーキの実機で走る |
-| `make verify-all` | aarch64 ネイティブ ＋ x64 ＋ armhf（どちらも aarch64 ホストでは qemu 越し） | この箱での通し確認 |
+| `make verify-all` | aarch64 ネイティブ ＋ x64 ＋ armhf（どちらも aarch64 ホストでは qemu 越し）。中身は `tools/verify_all.sh` で、3つを**並列**に走らせてログを `.verify-all/<arch>.log` に分ける | この箱での通し確認（実測 69 秒 / 直列 128 秒、`--quick`） |
 | `./verify.sh --quick` / `QUICK=1 make verify` | 確率要素のある段階の10回集計を省く（各1回） | push/PR の快速ゲート |
 
 `make x64 X64CC=cc` のように `X64CC` を差し替えると、x86_64 ホストでは cross の gcc 無しで x64 をビルドできる。
@@ -1531,7 +1531,7 @@ $ make clean           # 生成物を削除（aarch64 のビルドと x64/ も�
 ```console
 $ make verify-native                    # ホストのアーキをネイティブに（手元と CI の共通入口）
 $ QUICK=1 make verify-native            # 確率系の10回集計を省く（約1分半）
-$ make verify-all                       # aarch64 ネイティブ＋x64＋armhf（この箱では qemu 越し）
+$ make verify-all                       # aarch64 ネイティブ＋x64＋armhf を並列で（この箱では qemu 越し）
 $ ./verify_armhf.sh                     # armhf だけ（Lv1 は10回の再現性も見る）
 $ make test                             # 切り出した部品の pytest（fmtpayload など）
 $ make lint                             # shellcheck・Python 構文・README の内部リンク

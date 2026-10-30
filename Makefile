@@ -304,7 +304,7 @@ warncheck:
 # 静的な自己点検: シェル・Python の構文、README の内部リンク、C の警告
 lint:
 	@if command -v shellcheck >/dev/null 2>&1; then \
-	    shellcheck -S warning verify.sh verify_x64.sh; \
+	    shellcheck -S warning verify.sh verify_x64.sh verify_armhf.sh tools/*.sh; \
 	else \
 	    echo "shellcheck が無いのでシェル検査はスキップ"; \
 	fi
@@ -331,11 +331,10 @@ verify-native:
 	  *) echo "未対応のアーキテクチャ: $$(uname -m)" >&2; exit 1 ;; \
 	esac
 
-# aarch64（ネイティブ）と x64（qemu 越し）をまとめて回す。x64 側は `make x64` が前提。
+# 3アーキをまとめて回す。ビルドは先に済ませ、検証は tools/verify_all.sh が並列で走らせる
+# （3つは独立なので直列に並べる理由がない。ログは .verify-all/<arch>.log）。
 verify-all: aarch64 x64 armhf
-	./verify.sh $(if $(QUICK),--quick)
-	./verify_x64.sh $(if $(QUICK),--quick)
-	./verify_armhf.sh $(if $(QUICK),--quick)
+	./tools/verify_all.sh $(if $(QUICK),--quick)
 
 .PHONY: verify
 
