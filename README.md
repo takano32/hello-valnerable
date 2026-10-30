@@ -1717,6 +1717,9 @@ AArch64 版（5 章）:
 
 - **qemu-arm は `rt_sigreturn` を自分で処理してしまい、SROP が成立しない**。armhf の SROP を組もうとして、`rt_sigframe`（`siginfo_t` 128 バイト + `ucontext`）を実測どおりに積み（`uc_mcontext` は uc+20、`arm_pc` は uc+92、`arm_cpsr` は uc+96）、`r7=173` で `svc #0` を撃ったところ、`-strace` に **`rt_sigreturn((nil)) = -1 errno=513 (Successful exit from sigreturn)`** の後に SIGSEGV が出た。**正体**: qemu-user はゲストのフレームを読まず、ホスト側のシグナル復帰として扱う（aarch64 を qemu 越しに回すと Lv14 SROP が落ちるのと同じ構造）。**armhf に SROP の段階は作っていない**（作っても qemu では実演できない）。フレームのオフセットは `sigframe_dump_armhf.c` で測れる
 
+- **`log.error()` は例外を投げる**。pwntools の `log.error` は `PwnlibException` を raise するので、失敗経路に置くと「失敗」ではなくトレースバックで落ちる（並列実行の負荷で Lv6 がこれで落ちた）。**正体**: 失敗として扱いたいときは `log.failure()` を使う
+- **`read(1024)` と `read(512)` が続くと、まとめて届いた2通が1回目に飲まれる**。ret2dlresolve（Lv21）は「偽の構造体 → 戻り先」の2回に分けて送るが、1回目の read が両方を読むと崩れる。**正体**: 1回目の送信を**ちょうど 1024 バイト**に埋めれば、read(1024) は必ず1通目で満ちる（並列実行で落ちていたのが直った）。加えて3回までやり直す
+
 ## 付録D. 実行環境をまたぐ（クロスビルド＋qemu）
 
 この教材は同じソースを x86_64 と AArch64 の両方で動かすので、手元のアーキと違うバイナリを作って走らせる場面が出る。実測した手順を、向きごとに分けて置いておく。
