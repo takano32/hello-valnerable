@@ -85,6 +85,12 @@ LEVELS = {
         "marker": "PWNED_ARMHF_LV13",
         "desc": "番外: 溢れる先が .bss のグローバルなら、300/4096 バイトでも落ちない（exit 0）",
     },
+    "Lv14": {
+        "mod": "lv14_ret2win", "binary": "hello_armhf_win", "aslr": True,
+        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
+        "marker": "PWNED_ARMHF_LV14",
+        "desc": "番外: canary 無し・No PIE なら、戻り先を win() に置くだけで勝てる（offset 264）",
+    },
 }
 
-ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11", "Lv12", "Lv13"]
+ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11", "Lv12", "Lv13", "Lv14"]
