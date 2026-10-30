@@ -24,7 +24,7 @@ fi
 
 pass=0
 fail=0
-LEVELS="1 2 3 4"
+LEVELS="1 2 3 4 5"
 
 for lv in $LEVELS; do
     out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1)
@@ -40,17 +40,19 @@ for lv in $LEVELS; do
 done
 
 if [ "$quick" -eq 0 ]; then
-    echo "== 10回の再現性（Lv1 の 260 バイトの当たりは毎回同じはず）=="
-    ok=0
-    for _ in $(seq 1 10); do
-        if timeout 120 "$PY" exploit_armhf.py --level=Lv1 >/dev/null 2>&1; then
-            ok=$((ok + 1))
+    echo "== 10回の再現性（Lv1 は毎回同じはず／Lv5 は canary の空白でやり直しが入る）=="
+    for lv in 1 5; do
+        ok=0
+        for _ in $(seq 1 10); do
+            if timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" >/dev/null 2>&1; then
+                ok=$((ok + 1))
+            fi
+        done
+        printf 'Lv%s 10回: %d/10\n' "$lv" "$ok"
+        if [ "$ok" -lt 10 ]; then
+            fail=$((fail + 1))
         fi
     done
-    printf 'Lv1 10回: %d/10\n' "$ok"
-    if [ "$ok" -lt 10 ]; then
-        fail=$((fail + 1))
-    fi
 fi
 
 echo "PASS=$pass FAIL=$fail"

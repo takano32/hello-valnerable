@@ -10,7 +10,7 @@ X64CC ?= x86_64-linux-gnu-gcc
 AARCH64_CC ?= cc
 # armhf（32bit ARM・hard-float）。この箱の CPU は AArch32 を実行できないので実行は qemu-arm 越し。
 ARMHF_CC ?= arm-linux-gnueabihf-gcc
-ARMHF_BINS = hello_armhf hello_armhf_aslr hello_armhf_nx hello_armhf_read
+ARMHF_BINS = hello_armhf hello_armhf_aslr hello_armhf_nx hello_armhf_read hello_armhf_fmt
 QUICK ?=
 
 TARGET = hello
@@ -120,6 +120,7 @@ $(ARMHF_BINS): hello.c gadgets_armhf.S
 	$(ARMHF_CC) -Wall -fno-stack-protector -z execstack -fPIE -pie -O0 -g -o hello_armhf_aslr hello.c gadgets_armhf.S
 	$(ARMHF_CC) -Wall -fno-stack-protector -no-pie -O0 -g -o hello_armhf_nx hello.c gadgets_armhf.S
 	$(ARMHF_CC) -Wall -fno-stack-protector -no-pie -O0 -g -o hello_armhf_read hello_armhf_read.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O0 -g -o hello_armhf_fmt hello_armhf_fmt.c gadgets_armhf.S
 
 all: $(TARGET)
 variants: $(VARIANTS)

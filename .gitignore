@@ -16,6 +16,7 @@
 /hello_armhf_aslr
 /hello_armhf_nx
 /hello_armhf_read
+/hello_armhf_fmt
 /hello_static
 /hello_pivot
 /hello_dl

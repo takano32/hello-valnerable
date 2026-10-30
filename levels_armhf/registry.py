@@ -28,6 +28,12 @@ LEVELS = {
         "marker": "PWNED_ARMHF_LV4",
         "desc": "ret2libc: read 版の題材で libc の `pop {r0, r4, pc}` から puts('/bin/sh') を呼ぶ（NX 回避）",
     },
+    "Lv5": {
+        "mod": "lv05_fmt_leak", "binary": "hello_armhf_fmt", "aslr": True,
+        "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
+        "marker": "PWNED_ARMHF_LV5",
+        "desc": "書式文字列で canary（69番目）と PIE 戻り先（71番目）を漏らし、win へ戻す",
+    },
 }
 
-ORDER = ["Lv1", "Lv2", "Lv3", "Lv4"]
+ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5"]
