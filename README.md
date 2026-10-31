@@ -1364,7 +1364,7 @@ reloc_arg = 3 * (&GOT[n] - &GOT[2]) - 24
 | [Lv11](#レベル-11-ret2dlresolve-で-libc-を漏らさず-system-を呼ぶaarch64-の-lv21-と対) | Lv21 | `hello_aarch64_dl` / `hello_dl` | ret2dlresolve（libc のリーク無し・両アーキで実測） |
 | [レベル14](#レベル-14-fortify_source-が止めるものaarch64-の-lv22-と対) | Lv22 | `hello_aarch64_fmt_fortify` / `hello_fmt_fortify` | FORTIFY は `%n` と位置指定 `%N$` を止めるが、素の `%p` 連打は通る（両アーキで実測） |
 
-Lv1〜Lv6 と番外は x86_64 版と同じ並び。Lv10 は x86_64 版の Lv3 の後半（libc に落とす）に対応する。aarch64 側だけの拡張だった Lv11〜Lv13・Lv14〜Lv21 は、x64 側にも対応する段階を足してある（Lv14 → 付録D.6、Lv15 → レベル7、Lv16 → レベル10、Lv19 → レベル8、Lv20 → レベル9、Lv21 → レベル11、Lv13 → レベル12、Lv12 → レベル15）。x64 側に独立段階を作っていないのは Lv11 だけで、これは Lv20 のチェーンが同じことを `.text` ガジェットだけで示しているため。Lv18 は題材を fork サーバにして、ネイティブの ASLR でも実測で通した（ネイティブのベースは 4KB 境界までしか揃わず、20 回で 11 通り）。
+x64 の段階番号は**講義番号**（aarch64 と同じ並び）で、第4章の「レベル N」とは別の番号です。対応は、レベル1〜6 → `Lv1`〜`Lv6`、レベル7 → `Lv15`（GOT）、レベル8 → `Lv19`（`%s` 読み）、レベル9 → `Lv20`（静的リンク）、レベル10 → `Lv16`（ピボット）、レベル11 → `Lv21`（ret2dlresolve）、レベル12 → `Lv13`（fork の canary）、レベル13 → `Lv18`（PIE の下位2バイト）、レベル14 → `Lv22`（FORTIFY）、レベル15 → `Lv12`（書式文字列の書き込み）。`Lv7`/`Lv8`/`Lv9`（ret2win・safe・global）と `Lv10`（ret2plt で漏らしてから ret2libc）、`Lv11`（引数を積んで `puts` を呼ぶ ROP チェーン）、`Lv14`（SROP、付録D.6）は独立した節を持たず、台帳と `--list` に出ます。`make list` が3アーキを講義番号で横に並べた正です。
 
 armhf（32bit ARM）の段階と aarch64 の対応は [付録D.3](#d3-32bit-armarmhf) に表でまとめてある。
 
