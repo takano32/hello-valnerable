@@ -17,7 +17,7 @@
 $ git clone git@github.com:takano32/hello-exploit.git && cd hello-exploit
 $ make aarch64 && ./verify.sh --quick      # 22段階を1回ずつ（実測 34 秒）
 $ ./exploit_aarch64.py --level Lv5         # 1段階だけログを読みながら見る
-$ make list                                # 3アーキの全65段階を、講義番号で横に揃えて見る
+$ make list                                # 3アーキの全66段階を、講義番号で横に揃えて見る
 ```
 
 x86_64 は `make x64 && ./verify_x64.sh --quick`、armhf（32bit ARM）は `make armhf && ./verify_armhf.sh --quick`。
@@ -1443,7 +1443,7 @@ aarch64 が本編、x86_64 は同じ話をなぞる移植編、armhf は ARM32 �
 | ret2win（リーク不要） | Lv7 | Lv7 | Lv7（番外） |
 | 正しい書き方（`%255s`） | Lv8 | Lv8 | Lv8（番外） |
 | グローバル配列にはカナリアが付かない | Lv9 | Lv9 | Lv9（番外） |
-| ret2libc | Lv10 | Lv3 / Lv5 | Lv10 |
+| ret2libc | Lv10 | Lv10 | Lv10 |
 | ROP チェーンで syscall を組む | Lv11 | Lv11 | Lv11 |
 | 書式文字列の**書き込み**（`%hn`） | Lv12 | Lv12 | Lv12 |
 | fork サーバの canary 総当たり | Lv13 | Lv13 | Lv13 |
@@ -1483,7 +1483,7 @@ qemu-arm と題材のリンカ配置の都合で、この箱では実演でき�
 | `make stress` | 夜間 cron と同じ条件をローカルで（3アーキ並列・`--repeat 2`・確率系10回） | 出す前の重い通し確認 |
 | `make clone-check` | まっさらな clone を作り、3アーキのビルド→quick 検証→lint→test→list まで通す（実測 4 分）。git への入れ忘れは手元では出ないので、出す前に1回 | 読者の初回体験の確認 |
 | `make list` | **講義番号で横に揃えた表**（`lessons.py`）。同じ行が同じ講義で、そのアーキに無いものは `—` | 不足が一目で分かる |
-| `make list-by-arch` | アーキごとの縦一覧（題材・緩和策・説明つき、合計65段階） | 1アーキを掘るとき |
+| `make list-by-arch` | アーキごとの縦一覧（題材・緩和策・説明つき、合計66段階） | 1アーキを掘るとき |
 | `make tools` | 計測用の道具（`sigframe_dump` 系と `cet_probe`）をアーキごとの正しいコンパイラで `tools/bin/` に作る | 付録C の実測を自分で取り直すとき |
 
 `make x64 X64CC=cc` のように `X64CC` を差し替えると、x86_64 ホストでは cross の gcc 無しで x64 をビルドできる。

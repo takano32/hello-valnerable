@@ -92,6 +92,7 @@ run "Lv19" "ARBITRARY_READ_LV19"
 # Lv8 / Lv9: 番外（正しい書き方 / グローバル変数）。aarch64 の Lv8 / Lv9 と対
 run "Lv8" "SAFE_INPUT_LV8"
 run "Lv9" "GLOBAL_NO_CANARY_LV9"
+run "Lv10" "PWNED_X64_LV10"
 run "Lv11" "PWNED_X64_LV11"
 # Lv12: 書式文字列の書き込み側。Full RELRO で GOT は不可 → アプリのデータ(g_flag)を %hn で書く
 run "Lv12" "FMT_WRITE_LV12"

@@ -102,6 +102,12 @@ LEVELS = {
         "marker": "GLOBAL_NO_CANARY_LV9",
         "desc": "番外: 溢れる先が .bss なら カナリアが付かず、300/4096 バイトでも落ちない",
     },
+    "Lv10": {
+        "mod": "lv10_ret2libc", "binary": "hello_vuln_nx", "aslr": True,
+        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
+        "marker": "PWNED_X64_LV10",
+        "desc": "ret2plt で libc を漏らしてから ret2libc（Lv3 は NX の対照）",
+    },
     "Lv11": {
         "mod": "lv11_rop_chain", "binary": "hello_vuln_nx", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
@@ -127,6 +133,5 @@ LEVELS = {
 # 並びは講義番号（lessons.py）の順。x64 は Lv10（ret2libc）と Lv11（ROP チェーン）を
 # 独立段階にせず、Lv3/Lv5（ret2libc）と Lv20（ROP で syscall）で兼ねている。
 # 講義10（ret2libc）は Lv3 が兼ねる（x64 は NX の対照と ret2libc が同じ題材の同じ手順）
-ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9",
-         "Lv11", "Lv12", "Lv13", "Lv14", "Lv15", "Lv16", "Lv17", "Lv18", "Lv19",
-         "Lv20", "Lv21", "Lv22"]
+ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11",
+         "Lv12", "Lv13", "Lv14", "Lv15", "Lv16", "Lv17", "Lv18", "Lv19", "Lv20", "Lv21", "Lv22"]
