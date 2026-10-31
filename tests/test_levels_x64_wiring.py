@@ -17,7 +17,10 @@ def test_order_covers_every_level():
 
 def test_each_entry_is_complete():
     for key, e in LEVELS.items():
-        assert set(e) == KEYS, key
+        # 台帳の必須キー + 任意の skip（この環境では実演できない段階だけが持つ）
+        assert set(e) - {"skip"} == KEYS, key
+        if "skip" in e:
+            assert isinstance(e["skip"], str) and len(e["skip"]) > 10, key
         assert e["binary"], key
         assert e["desc"], key
         assert e["marker"], key

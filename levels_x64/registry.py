@@ -12,7 +12,9 @@ LEVELS = {
     "Lv1": {
         "mod": "lv01_shellcode", "binary": "hello_vuln", "aslr": False,
         "expect": {"relro": "partial", "canary": "no", "nx": "no", "pie": "no"},
-        "marker": 'uid=', "desc": '緩和なし。スタックのシェルコードで /bin/sh（qemu では SKIP）',
+        "marker": "uid=",
+        "desc": "緩和なし: スタックのコード（jmp rsp）が走る（qemu では execstack が効かない）",
+        "skip": "qemu-user は PT_GNU_STACK の実行ビットを見ないので、この箱では実演できない（ネイティブの CI では通る）",
     },
     "Lv2": {
         "mod": "lv02_aslr", "binary": "hello_vuln_aslr", "aslr": True,
