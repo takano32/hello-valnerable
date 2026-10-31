@@ -16,6 +16,8 @@ KEEP="${1:-}"
 echo "== clone: $REPO → $DIR"
 if ! HOME=/home/takano32 git clone -q "$REPO" "$DIR"; then
     echo "clone に失敗した（SSH_AUTH_SOCK を確認: ls -t ~/.ssh/agent/*.agent.*）" >&2
+    # 失敗時も一時ディレクトリを残さない（前は 146MB の clone が /tmp に残った）
+    cd / && rm -rf "$DIR"
     exit 1
 fi
 cd "$DIR" || exit 1
