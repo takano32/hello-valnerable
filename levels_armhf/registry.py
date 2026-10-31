@@ -110,6 +110,29 @@ LEVELS = {
         "marker": "PWNED_ARMHF_LV17",
         "desc": "保存 lr を奪って sp を .bss の2段目チェーンへ移す（_dl_fixup 用に 4KB 確保）",
     },
+    # 以下3件は「この環境では実演できない」ことを実測で確かめる段階（理由つき SKIP）。
+    # 講義としては aarch64/x64 側にあり、armhf では qemu か題材のリンカ配置が邪魔をする。
+    "Lv18": {
+        "mod": "lv18_srop_blocked", "binary": "hello_armhf_win", "aslr": True,
+        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
+        "marker": "SKIP_SROP_ARMHF",
+        "desc": "SROP: qemu-arm が rt_sigreturn を自分で処理するため実演不可（errno=513 を実測）",
+        "skip": "qemu-arm が rt_sigreturn を自分で処理し、積んだ rt_sigframe を読まない",
+    },
+    "Lv19": {
+        "mod": "lv19_pie_partial_blocked", "binary": "hello_armhf_fmt", "aslr": True,
+        "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
+        "marker": "SKIP_PIE_PARTIAL_ARMHF",
+        "desc": "PIE 部分書き換え: qemu-arm はベース固定なので総当たりが成立しない（3回同値を実測）",
+        "skip": "qemu-arm はゲストの PIE ベースを固定するため、下位2バイトの総当たりが成立しない",
+    },
+    "Lv20": {
+        "mod": "lv20_dlresolve_blocked", "binary": "hello_armhf_pivot", "aslr": True,
+        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
+        "marker": "SKIP_DLRESOLVE_ARMHF",
+        "desc": "ret2dlresolve: .rel.plt と .bss が約130KB 離れており reloc_arg が届かない（SIGSEGV を実測）",
+        "skip": ".rel.plt と .bss が約130KB 離れており、32bit の reloc_arg では _dl_fixup が辿れない",
+    },
 }
 
-ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11", "Lv12", "Lv13", "Lv14", "Lv15", "Lv16", "Lv17"]
+ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11", "Lv12", "Lv13", "Lv14", "Lv15", "Lv16", "Lv17", "Lv18", "Lv19", "Lv20"]

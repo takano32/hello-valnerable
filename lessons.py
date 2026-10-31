@@ -27,14 +27,14 @@ LESSONS = [
     ("ROP チェーンで syscall を組む",            {"aarch64": "Lv11", "x64": "Lv20", "armhf": "Lv9"}),
     ("書式文字列の書き込み（%hn）",              {"aarch64": "Lv12", "x64": "Lv12", "armhf": "Lv7"}),
     ("fork サーバの canary 総当たり",            {"aarch64": "Lv13", "x64": "Lv13", "armhf": "Lv8"}),
-    ("SROP（rt_sigreturn）",                     {"aarch64": "Lv14", "x64": "SROP", "armhf": None}),
+    ("SROP（rt_sigreturn）",                     {"aarch64": "Lv14", "x64": "SROP", "armhf": "Lv18"}),
     ("部分 RELRO の GOT 書き換え",               {"aarch64": "Lv15", "x64": "Lv15", "armhf": "Lv7"}),
     ("フレームを壊してピボット",                 {"aarch64": "Lv16", "x64": "Lv16", "armhf": "Lv17"}),
     ("mprotect で NX を外す",                    {"aarch64": "Lv17", "x64": "Lv1b", "armhf": "Lv16"}),
-    ("PIE の下位バイト書き換え",                 {"aarch64": "Lv18", "x64": "Lv18", "armhf": None}),
+    ("PIE の下位バイト書き換え",                 {"aarch64": "Lv18", "x64": "Lv18", "armhf": "Lv19"}),
     ("%s で任意読み出し",                        {"aarch64": "Lv19", "x64": "Lv19", "armhf": "Lv10"}),
     ("静的リンクで libc 無し",                   {"aarch64": "Lv20", "x64": "Lv20", "armhf": "Lv9"}),
-    ("ret2dlresolve",                            {"aarch64": "Lv21", "x64": "Lv21", "armhf": None}),
+    ("ret2dlresolve",                            {"aarch64": "Lv21", "x64": "Lv21", "armhf": "Lv20"}),
     ("FORTIFY_SOURCE",                           {"aarch64": "Lv22", "x64": "Lv22", "armhf": "Lv15"}),
 ]
 

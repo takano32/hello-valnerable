@@ -35,7 +35,8 @@ fi
 
 pass=0
 fail=0
-LEVELS="1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17"
+skip=0
+LEVELS="1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20"
 
 for lv in $LEVELS; do
     i=1
@@ -43,7 +44,8 @@ for lv in $LEVELS; do
     while [ "$i" -le "$repeat" ]; do
         out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1)
         rc=$?
-        if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q "RESULT: Lv$lv PASS"; then
+        # SKIP は「この環境では実演できないことを実測で確かめた」段階なので、通った扱いにする
+        if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qE "RESULT: Lv$lv (PASS|SKIP)"; then
             :
         else
             ok=0
@@ -52,6 +54,11 @@ for lv in $LEVELS; do
         i=$((i + 1))
     done
     if [ "$ok" -eq 1 ]; then
+        if printf '%s' "$out" | grep -q "RESULT: Lv$lv SKIP"; then
+            printf 'SKIP Lv%s  %s\n' "$lv" "$(printf '%s' "$out" | grep -o 'SKIP  (.*)' | head -1)"
+            skip=$((skip + 1))
+            continue
+        fi
         if [ "$repeat" -gt 1 ]; then
             printf 'PASS Lv%s (%s 回とも)\n' "$lv" "$repeat"
         else
@@ -97,5 +104,5 @@ if [ "$quick" -eq 0 ]; then
     fi
 fi
 
-echo "PASS=$pass FAIL=$fail"
+echo "PASS=$pass FAIL=$fail SKIP=$skip"
 exit "$fail"

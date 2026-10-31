@@ -45,7 +45,7 @@ def test_every_stage_is_in_some_lesson():
 def test_gap_count_is_reported():
     """未実装の数が想定どおり（増減したらここを直す＝気づける）。"""
     g = gaps()
-    assert len(g) == 3, [f"{a}: {n}" for n, a in g]
+    assert len(g) == 0, [f"{a}: {n}" for n, a in g]   # 全講義に段階がある（armhf の3つは SKIP 段階）
 
 
 def test_readme_matrix_matches_lessons():

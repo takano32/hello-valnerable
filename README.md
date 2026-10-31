@@ -65,7 +65,7 @@ x86_64 は `make x64 && ./verify_x64.sh --quick`、armhf（32bit ARM）は `make
 
 - **AArch64（ネイティブ）**: Lv1〜Lv22 の22段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で 10/10
 `./verify_x64.sh` で Lv2〜Lv7・Lv1b（mprotect 版）・SROP（終了コード 42）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）・Lv16（`leave; ret` のピボット）・Lv21（ret2dlresolve）・Lv13（fork の canary 総当たり）・Lv18（PIE の下位2バイト書き換え）・Lv22（FORTIFY が止めるもの）が PASS。
-- **armhf（32bit ARM・qemu-arm 越し）**: **Lv1〜Lv17 の17段階が PASS**。`./verify_armhf.sh`（確率系は Lv1/Lv5/Lv7/Lv10 が各10回、Lv8 が3回。実測はすべて 10/10・3/3）。ネイティブ実行は不可（CPU が AArch32 非対応で rc=127）なので、全部 `qemu-arm -L /usr/arm-linux-gnueabihf` 経由
+- **armhf（32bit ARM・qemu-arm 越し）**: **Lv1〜Lv20 の20段階（PASS=17 / SKIP=3）**。`./verify_armhf.sh`（確率系は Lv1/Lv5/Lv7/Lv10 が各10回、Lv8 が3回。実測はすべて 10/10・3/3）。ネイティブ実行は不可（CPU が AArch32 非対応で rc=127）なので、全部 `qemu-arm -L /usr/arm-linux-gnueabihf` 経由
 - **まとめて回す**: `make verify-all`（3アーキを**並列**で。実測 69 秒 vs 直列 128 秒、`--quick` 時）。夜間と同じ重い条件は `make stress`（`--repeat 2` ＋確率系10回、実測 14 分・全緑）
 - qemu 越しの検証をどこまで信用するかは [付録D.5](#d5-qemu-越しの検証をどこまで信用するか) に実測つきでまとめた
 
@@ -1447,25 +1447,28 @@ aarch64 が本編、x86_64 は同じ話をなぞる移植編、armhf は ARM32 �
 | ROP チェーンで syscall を組む | Lv11 | Lv20 | Lv9 |
 | 書式文字列の**書き込み**（`%hn`） | Lv12 | Lv12 | Lv7 |
 | fork サーバの canary 総当たり | Lv13 | Lv13 | Lv8 |
-| SROP（`rt_sigreturn`） | Lv14 | SROP | **なし**（qemu-arm が実装しない） |
+| SROP（`rt_sigreturn`） | Lv14 | SROP | Lv18（**SKIP**: qemu-arm が実装しない） |
 | 部分 RELRO の GOT 書き換え | Lv15 | Lv15 | Lv7 |
 | フレームを壊してピボット | Lv16 | Lv16 | Lv17 |
 | `mprotect` で NX を外す | Lv17 | Lv1b | Lv16 |
-| PIE の下位バイト書き換え | Lv18 | Lv18 | **なし**（下記） |
+| PIE の下位バイト書き換え | Lv18 | Lv18 | Lv19（**SKIP**: ベース固定で総当たり不可） |
 | `%s` で任意読み出し | Lv19 | Lv19 | Lv10 |
 | 静的リンクで libc 無し | Lv20 | Lv20 | Lv9 |
-| ret2dlresolve | Lv21 | Lv21 | **なし**（下記） |
+| ret2dlresolve | Lv21 | Lv21 | Lv20（**SKIP**: リンカ配置が離れすぎ） |
 | FORTIFY_SOURCE | Lv22 | Lv22 | Lv15 |
 
-**armhf に無い講義は3つ（すべて実測で理由が分かっている）**
+**armhf の3講義は「SKIP 段階」として実装してある（実測で理由を確かめる）**
 
-| 講義 | 無い理由 |
-| --- | --- |
-| SROP（`rt_sigreturn`） | qemu-arm が `rt_sigreturn` を自分で処理してしまい、こちらの積んだフレームを読まない（`errno=513 (Successful exit from sigreturn)` → SIGSEGV） |
-| PIE の下位バイト書き換え | qemu-arm はゲストの PIE ベースを固定するので「下位 2 バイトを総当たり」が成立しない（Lv2 で実測）。ベースを漏らしてから書くと Lv5 の縮小版になる |
-| ret2dlresolve | 偽の `Elf32_Rel` を置く `.bss`（`0x30044`）と `.rel.plt`（`0x10370`）が約 130KB 離れており、pwntools も `likely impossible ... too big gap between text and writable sections` と判定する |
+qemu-arm と題材のリンカ配置の都合で、この箱では実演できません。ただ「できない」と書くだけでは
+根拠が残らないので、**Lv18〜Lv20 は「その理由が本当かを毎回測る段階」**にしてあります
+（`--level Lv18` で走らせると `RESULT: Lv18 SKIP (<理由>)`、理由が崩れたら FAIL）。
 
-この3つは `make list` の表で `—` として出る（`lessons.py` が唯一の正）。
+| 段階 | 講義 | 何を測って「実演できない」と言うか |
+| --- | --- | --- |
+| Lv18 | SROP | `r7=173` で `svc #0` → `-strace` に `rt_sigreturn((nil)) = -1 errno=513 (Successful exit from sigreturn)` が出て SIGSEGV（qemu がフレームを読まない） |
+| Lv19 | PIE の部分書き換え | `%71$p` の PIE 戻り先が3回とも同値（qemu はベース固定）＝ 総当たりの余地が無い |
+| Lv20 | ret2dlresolve | `.rel.plt=0x10370` と `.bss=0x30044` の距離が約130KB。pwntools も `Could not satisfy setRegisters({'r0': …})` で組めない（`likely impossible ... too big gap`） |
+
 
 ## 検証（`make verify`）
 
@@ -1788,7 +1791,7 @@ hello                                    (rc=0)
 
 - **ネイティブでは動かない。** CPU が AArch32 を持たないので exec 自体が失敗する（観測したメッセージは `required file not found`。`file` は正しく 32bit ARM と判定しているのに実行できない、という形で出る）
 - **`qemu-arm` は入っているが、binfmt には登録されていない。** この箱の `binfmt_misc` にあるのは `qemu-armeb`（big-endian）などで、little-endian の `qemu-arm` は登録されていない。だから `./hello_armhf` を直接叩くのではなく、`qemu-arm -L /usr/arm-linux-gnueabihf` を明示して呼ぶ
-**Lv1〜Lv17 を移植してある**（`levels_armhf/`）。aarch64 と同じ並びだが、ARM32 はフレームもコードも別物なので、実測した値を残す。
+**Lv1〜Lv20 を移植してある**（`levels_armhf/`。うち Lv18〜Lv20 は理由つき SKIP）。aarch64 と同じ並びだが、ARM32 はフレームもコードも別物なので、実測した値を残す。
 
 | 段階 | 相当 | 題材 | 実測 |
 | --- | --- | --- | --- |
@@ -1807,6 +1810,9 @@ hello                                    (rc=0)
 | Lv13 番外（グローバル）| Lv9 | `hello_armhf_global` | 溢れるが落ちない（300/4096 とも exit 0）|
 | Lv14 番外（ret2win）| Lv7 | `hello_armhf_win` | canary 無し・No PIE なので offset 264 に `win`（`0x10514`）|
 | Lv15 FORTIFY | Lv22 | `hello_armhf_fmt_fortify` | 素の `%p` は通る（canary は 68 番）／位置指定は `invalid %N$ use`／`%n` は `%n in writable segments` で abort |
+| Lv20 ret2dlresolve（**SKIP**）| Lv21 | `hello_armhf_pivot` | `.rel.plt`(0x10370) と `.bss`(0x30044) が約130KB 離れ、reloc_arg が届かない（pwntools も組めない） |
+| Lv19 PIE 部分書き換え（**SKIP**）| Lv18 | `hello_armhf_fmt` | `%71$p` が3回とも同値＝qemu はベース固定で総当たり不可 |
+| Lv18 SROP（**SKIP**）| Lv14 | `hello_armhf_win` | `rt_sigreturn` が `errno=513` を返して SIGSEGV（qemu がフレームを読まない） |
 | Lv17 ピボット | Lv16 | `hello_armhf_pivot` | 保存 lr を奪い、`mov sp, r0` で sp を .bss の2段目チェーンへ。`_dl_fixup` が下方向に作業領域を使うので 4KB 取り、チェーンは `+0xF00` に置く |
 | Lv16 NX 解除 | Lv17 | `hello_armhf_nx` | ROP で `mprotect(sp のページ, 0x3000, 7)` → `bx sp` でスタック上のコード（exit 7）。mprotect 無しの対照は SIGSEGV |
 

@@ -17,16 +17,22 @@ from levels_armhf.registry import LEVELS as RAW  # noqa: E402
 
 EXPECT_KEYS = {"relro", "canary", "nx", "pie"}
 MOD_KEYS = {"mod", "binary", "aslr", "expect", "marker", "desc"}
+# 「この環境では実演できない」ことを実測で確かめる段階だけが `skip` を持つ（理由必須）
+OPTIONAL_KEYS = {"skip"}
 
 
 def test_levels_have_six_keys():
     for key, e in RAW.items():
-        assert set(e) == MOD_KEYS, key
+        extra = set(e) - MOD_KEYS
+        assert extra <= OPTIONAL_KEYS, f"{key}: 余計なキー {extra}"
+        assert MOD_KEYS <= set(e), f"{key}: 足りないキー {MOD_KEYS - set(e)}"
+        if "skip" in e:
+            assert isinstance(e["skip"], str) and len(e["skip"]) > 10, f"{key}: skip の理由が短い"
 
 
 def test_order_matches_registry():
     assert ORDER == sorted(LEVELS, key=lambda k: int(k[2:]))
-    assert ORDER == ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11", "Lv12", "Lv13", "Lv14", "Lv15", "Lv16", "Lv17"]
+    assert ORDER == ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11", "Lv12", "Lv13", "Lv14", "Lv15", "Lv16", "Lv17", "Lv18", "Lv19", "Lv20"]
 
 
 def test_expect_has_core_four():
