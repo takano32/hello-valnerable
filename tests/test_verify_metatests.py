@@ -1,0 +1,199 @@
+"""verify スクリプト自身のメタテスト（わざと失敗させて FAIL を返すか）。
+
+2026-10-31 のレビューで偽陽性を4件見つけた（`lv02` の常時 True／aarch64 が rc だけ見ていた／
+ret2plt の echo 衝突／armhf Lv15）が、どれも手作業で「わざと壊して PASS するか」を試して
+見つけた。ここでは *検証スクリプト側* を固定する:
+
+- 段階が失敗したら verify が非 0 で終わること（`exit "$fail"` 忘れの検出）
+- 段階が 0 で終わっても判定マーカーが無ければ FAIL になること（rc だけで判定する退行の検出）
+- 逆に、段階が成功したときに PASS を返すこと（常に FAIL するスクリプトにしない）
+
+一時ディレクトリに `git ls-files` のコピーを作り、入口の `exploit_*.py` をスタブに差し替えて
+`verify_*.sh` を回す。バイナリのビルドは verify 側がやるので、偽の攻撃でも経路は本番と同じ。
+"""
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+
+# verify は 1 段階あたり最大 120 秒で timeout する。スタブはすぐ返るので待ちは短い。
+TIMEOUT = 300
+
+
+def _copy_repo(dst: Path) -> Path:
+    """追跡ファイルだけを dst に写す（ビルド生成物と .git を持ち込まない）。"""
+    out = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=REPO, capture_output=True, check=True
+    ).stdout
+    for name in out.decode().split("\0"):
+        if not name:
+            continue
+        src = REPO / name
+        target = dst / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, target)  # 実行ビットは保つ
+    return dst
+
+
+def _run(script: str, cwd: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [str(cwd / script), *args],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        timeout=TIMEOUT,
+    )
+
+
+def _stub(path: Path, body: str) -> None:
+    path.write_text(body)
+    path.chmod(0o755)
+
+
+def _markers_of_aarch64(cwd: Path) -> dict:
+    code = (
+        "import json; from levels_aarch64 import LEVELS;"
+        "print(json.dumps({k: (v['marker'] or '') for k, v in LEVELS.items()}))"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code], cwd=cwd, capture_output=True, text=True, check=True
+    ).stdout
+    return json.loads(out)
+
+
+# 段階に渡される `--level` は入口ごとに書式が違う（aarch64 は `--level 5`、x64/armhf は
+# `--level=Lv5`）。スタブはどちらでも受ける。
+_PARSE_LEVEL = """
+def level():
+    args = sys.argv[1:]
+    for i, a in enumerate(args):
+        if a == "--level" and i + 1 < len(args):
+            return args[i + 1]
+        if a.startswith("--level="):
+            return a.split("=", 1)[1]
+    return "1"
+"""
+
+FAIL_STUB = "import sys\nsys.exit(1)\n"
+
+SILENT_STUB = "import sys\nsys.exit(0)\n"
+
+
+def test_aarch64_verify_fails_when_stage_exits_nonzero(tmp_path):
+    work = _copy_repo(tmp_path)
+    _stub(work / "exploit_aarch64.py", FAIL_STUB)
+    r = _run("./verify.sh", work, "--quick")
+    assert r.returncode != 0, f"失敗した段階があるのに exit 0:\n{r.stdout[-2000:]}"
+    assert "FAIL あり" in r.stdout
+    assert "Lv12 FAIL" in r.stdout
+
+
+def test_aarch64_verify_fails_when_marker_is_missing(tmp_path):
+    """rc=0 でもマーカーが無ければ FAIL。rc だけで判定する退行をここで止める。"""
+    work = _copy_repo(tmp_path)
+    _stub(work / "exploit_aarch64.py", SILENT_STUB)
+    r = _run("./verify.sh", work, "--quick")
+    assert r.returncode != 0, f"マーカーが出ていないのに exit 0:\n{r.stdout[-2000:]}"
+    assert "FAIL あり" in r.stdout
+    assert "Lv5 FAIL" in r.stdout
+
+
+def test_aarch64_verify_passes_when_every_marker_appears(tmp_path):
+    work = _copy_repo(tmp_path)
+    markers = _markers_of_aarch64(work)
+    (work / "_markers.json").write_text(json.dumps(markers))
+    _stub(
+        work / "exploit_aarch64.py",
+        "import json, sys\n" + _PARSE_LEVEL + """
+m = json.load(open("_markers.json"))
+lv = level()
+print(m.get(lv if str(lv).startswith("Lv") else f"Lv{lv}", ""))
+""",
+    )
+    r = _run("./verify.sh", work, "--quick")
+    assert r.returncode == 0, f"全段階が成功したのに FAIL:\n{r.stdout[-2000:]}"
+    assert "ALL PASS (skip=0" in r.stdout
+
+
+def _x64_markers(work: Path) -> dict:
+    """verify_x64.sh が `run "LvN" "MARKER"` で要求するマーカーを拾う。
+
+    Lv1 だけは特別扱い（`uid=` を見る）なので、ここでは含めない。
+    """
+    src = (work / "verify_x64.sh").read_text()
+    return dict(re.findall(r'run\s+"([^"]+)"\s+"([^"]+)"', src))
+
+
+def test_x64_verify_fails_when_stage_exits_nonzero(tmp_path):
+    work = _copy_repo(tmp_path)
+    _stub(work / "exploit_x64.py", FAIL_STUB)
+    r = _run("./verify_x64.sh", work, "--quick")
+    assert r.returncode != 0, f"失敗した段階があるのに exit 0:\n{r.stdout[-2000:]}"
+    assert "FAIL あり" in r.stdout
+    assert "FAIL Lv12" in r.stdout
+
+
+def test_x64_verify_fails_when_marker_is_missing(tmp_path):
+    work = _copy_repo(tmp_path)
+    _stub(work / "exploit_x64.py", "import sys\nprint('何も出さない')\n")
+    r = _run("./verify_x64.sh", work, "--quick")
+    assert r.returncode != 0, f"マーカーが出ていないのに exit 0:\n{r.stdout[-2000:]}"
+    assert "FAIL あり" in r.stdout
+
+
+def test_x64_verify_passes_when_every_marker_appears(tmp_path):
+    work = _copy_repo(tmp_path)
+    markers = _x64_markers(work)
+    assert len(markers) >= 20, f"マーカーの抽出に失敗した: {markers}"
+    (work / "_markers.json").write_text(json.dumps(markers))
+    _stub(
+        work / "exploit_x64.py",
+        "import json, sys\n" + _PARSE_LEVEL + """
+m = json.load(open("_markers.json"))
+lv = level()
+print("uid=1000" if lv == "Lv1" else m.get(lv, ""))
+""",
+    )
+    r = _run("./verify_x64.sh", work, "--quick")
+    assert r.returncode == 0, f"全段階が成功したのに FAIL:\n{r.stdout[-2000:]}"
+    assert "ALL PASS" in r.stdout
+
+
+@pytest.mark.skipif(shutil.which("qemu-arm") is None, reason="qemu-arm が無い")
+def test_armhf_verify_fails_when_stage_exits_nonzero(tmp_path):
+    work = _copy_repo(tmp_path)
+    _stub(work / "exploit_armhf.py", FAIL_STUB)
+    r = _run("./verify_armhf.sh", work, "--quick")
+    assert r.returncode != 0, f"失敗した段階があるのに exit 0:\n{r.stdout[-2000:]}"
+    assert re.search(r"FAIL=(?!0\b)\d+", r.stdout), r.stdout[-2000:]
+    assert "FAIL Lv12" in r.stdout
+
+
+@pytest.mark.skipif(shutil.which("qemu-arm") is None, reason="qemu-arm が無い")
+def test_armhf_verify_fails_when_result_line_is_missing(tmp_path):
+    """armhf は `RESULT: LvN PASS|SKIP` を見る。rc=0 だけでは通さない。"""
+    work = _copy_repo(tmp_path)
+    _stub(work / "exploit_armhf.py", SILENT_STUB)
+    r = _run("./verify_armhf.sh", work, "--quick")
+    assert r.returncode != 0, f"RESULT 行が無いのに exit 0:\n{r.stdout[-2000:]}"
+
+
+@pytest.mark.skipif(shutil.which("qemu-arm") is None, reason="qemu-arm が無い")
+def test_armhf_verify_passes_when_every_stage_reports_pass(tmp_path):
+    work = _copy_repo(tmp_path)
+    _stub(
+        work / "exploit_armhf.py",
+        "import sys\n" + _PARSE_LEVEL + """
+print(f"RESULT: {level()} PASS")
+""",
+    )
+    r = _run("./verify_armhf.sh", work, "--quick")
+    assert r.returncode == 0, f"全段階が成功したのに FAIL:\n{r.stdout[-2000:]}"
+    assert "FAIL=0" in r.stdout

@@ -6,7 +6,7 @@ review で見つかった穴（2026-10-31 の2周目）を T.1〜 として起�
 | 番号 | 件名 | 状態 | 依存 |
 |---|---|---|---|
 | T.1 | aarch64 のマーカーを段階ごとに固有にする | **済み** | — |
-| T.2 | verify スクリプトのメタテスト（わざと壊して FAIL することを固定） | 未着手 | — |
+| T.2 | verify スクリプトのメタテスト（わざと壊して FAIL することを固定） | **済み** | — |
 | T.3 | aarch64 章の不足節（Lv4 / Lv7 / Lv9）を書く | 未着手 | — |
 | T.4 | モジュールの成否判定を `MARKER` 定数に統一 | 未着手 | T.1 |
 | T.5 | qemu 依存の注意を付録D.5 に集約し、各節から参照 | 未着手 | — |
@@ -25,7 +25,7 @@ review で見つかった穴（2026-10-31 の2周目）を T.1〜 として起�
 - 結果: aarch64 の重複 0（`PWNED_AARCH64`×6 / `PWNED_ROP_AARCH64`×3 / `uid=`×2 を解消）、
   `./verify.sh` は ALL PASS（skip=0）
 
-## T.2 verify スクリプトのメタテスト
+## T.2 verify スクリプトのメタテスト（済み）
 
 2026-10-31 のレビューで偽陽性を4件見つけた（`lv02` の常時 True／aarch64 の rc 判定／ret2plt の echo 衝突／
 armhf Lv15）が、どれも手作業で「壊して PASS するか」を試して見つけた。自動化する。
@@ -33,6 +33,13 @@ armhf Lv15）が、どれも手作業で「壊して PASS するか」を試し�
 - やること: わざと失敗する段階（存在しない marker を返す等）を一時ディレクトリに作り、
   `verify_*.sh` が FAIL を返すことを pytest で固定する
 - 受け入れ: 新しいテストが通り、壊した状態では落ちることを1回実演して記録
+- やったこと: `tests/test_verify_metatests.py`（9 件）。`git ls-files` のコピーを一時ディレクトリに作り、
+  `exploit_*.py` をスタブに差し替えて `verify_*.sh` を回す（ビルドと段階の経路は本番と同じ）。
+  各アーキで「段階が rc≠0」「rc=0 だがマーカー/RESULT 行が無い」→ FAIL、全段階成功 → PASS を固定
+- 結果: `make test` 115 passed（メタテスト単体 15 秒）。壊して確かめた2件は
+  `verify.sh` の `exit "$fail"` を外す → `test_aarch64_verify_fails_when_stage_exits_nonzero` が失敗、
+  `grep -qF -- "$marker"` を `true` に置換 → `test_aarch64_verify_fails_when_marker_is_missing` が失敗。
+  どちらも復元後に緑
 
 ## T.3 aarch64 章の不足節（Lv4 / Lv7 / Lv9）
 
