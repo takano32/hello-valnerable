@@ -21,7 +21,7 @@ static char g_stage[4096];
 
 __attribute__((noinline, used)) static void win(void)
 {
-    puts("PWNED_ARMHF_LV17");
+    puts("PWNED_ARMHF_LV16");
     fflush(stdout);
     exit(0);
 }

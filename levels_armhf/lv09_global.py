@@ -9,7 +9,7 @@
 """
 from .common import *  # noqa: F401,F403
 
-MARKER = b"PWNED_ARMHF_LV13"
+MARKER = b"PWNED_ARMHF_LV9"
 
 
 def run() -> bool:

@@ -16,7 +16,7 @@
 /* 戻り先に置く固定アドレス。`-marm` でビルドするので Thumb ビットは付かない。 */
 __attribute__((noinline, used)) static void win(void)
 {
-    puts("PWNED_ARMHF_LV14");
+    puts("PWNED_ARMHF_LV7");
     fflush(stdout);
     exit(0);
 }

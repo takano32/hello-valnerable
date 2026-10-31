@@ -11,7 +11,7 @@ from pwn import ELF, context, flat, p32
 
 from .common import *  # noqa: F401,F403
 
-MARKER = b"PWNED_ARMHF_LV14"
+MARKER = b"PWNED_ARMHF_LV7"
 OFF_PC = 264
 
 

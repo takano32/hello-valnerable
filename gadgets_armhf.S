@@ -83,6 +83,14 @@ armhf_pivot:
 	.size armhf_pivot, .-armhf_pivot
 
 @ 出力の証拠にする文字列（バイナリ内なので固定アドレスで指せる）。
+	.global armhf_msg_lv20
+armhf_msg_lv20:
+	.asciz "PWNED_ARMHF_LV20"
+
+	.global armhf_msg_lv11
+armhf_msg_lv11:
+	.asciz "PWNED_ARMHF_LV11"
+
 	.global armhf_msg_lv9
 armhf_msg_lv9:
 	.asciz "PWNED_ARMHF_LV9"

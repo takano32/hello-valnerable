@@ -25,8 +25,14 @@ LEVELS = {
     "Lv10": {
         "mod": "lv10_ret2libc", "binary": "hello_armhf_read", "aslr": False,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": "PWNED_ARMHF_LV4",
+        "marker": "PWNED_ARMHF_LV19",
         "desc": "ret2libc: read 版の題材で libc の `pop {r0, r4, pc}` から puts('/bin/sh') を呼ぶ（NX 回避）",
+    },
+    "Lv4": {
+        "mod": "lv04_default_defenses", "binary": "hello_armhf_prot", "aslr": True,
+        "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
+        "marker": "PWNED_ARMHF_LV4",
+        "desc": "既定の防御（canary+PIE+NX+Full RELRO）では Lv1 の手が通らない（canary で abort）",
     },
     "Lv5": {
         "mod": "lv05_fmt_leak", "binary": "hello_armhf_fmt", "aslr": True,
@@ -41,25 +47,30 @@ LEVELS = {
         "desc": "入力が read だと NUL 終端しない: 256 で止まる → 1 バイト潰すと canary の残りが漏れる",
     },
     "Lv12": {
-        "mod": "lv12_got_overwrite", "binary": "hello_armhf_fmt_lazy", "aslr": True,
-        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": "PWNED_ARMHF_LV7",
-        "desc": "部分 RELRO: %hn で printf@got を system に書き換え、次の入力をシェルで実行",
+        "mod": "lv12_fmt_write", "binary": "hello_armhf_fmt_write", "aslr": True,
+        "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "no"},
+        "marker": "PWNED_ARMHF_LV8",
+        "desc": "書式文字列の書き込みでアプリのデータ(g_flag)を %hn で書き換える（Full RELRO で GOT は不可）",
     },
     "Lv13": {
         "mod": "lv13_fork_canary", "binary": "hello_armhf_fork", "aslr": True,
         "expect": {"relro": "partial", "canary": "yes", "nx": "yes", "pie": "no"},
-        "marker": "PWNED_ARMHF_LV8",
+        "marker": "PWNED_ARMHF_LV9",
         "desc": "fork サーバの canary を1バイトずつ総当たり（32bit は3バイト×平均128回）",
     },
     "Lv11": {
-        "mod": "lv11_static_syscall", "binary": "hello_armhf_static", "aslr": False,
-        # canary は aarch64 / x64 の静的リンク段階と同じく "yes"。これは libc.a を
-        # 静的リンクした副作用で __stack_chk_fail が見えるためで、題材の関数には
-        # カナリアが入っていない（README 付録C の「checksec を信じすぎない」と同じ話）。
+        "mod": "lv11_rop_chain", "binary": "hello_armhf_read", "aslr": True,
+        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
+        "marker": "PWNED_ARMHF_LV11",
+        "desc": "ROP チェーンで引数を積んでから libc の puts を呼ぶ（Lv10 は system 直呼び）",
+    },
+    "Lv20": {
+        "mod": "lv20_static_syscall", "binary": "hello_armhf_static", "aslr": False,
+        # canary は aarch64 / x64 の静的リンク段階と同じく "yes"。libc.a を静的に
+        # リンクした副作用で __stack_chk_fail が見えるため（題材の関数には入っていない）。
         "expect": {"relro": "partial", "canary": "yes", "nx": "yes", "pie": "no"},
-        "marker": "PWNED_ARMHF_LV9",
-        "desc": "静的リンクで syscall 直叩き: ROP で write(1, msg, 15) → exit(7)",
+        "marker": "PWNED_ARMHF_LV20",
+        "desc": "静的リンク（libc.so 無し）で write を syscall 直叩きする",
     },
     "Lv19": {
         "mod": "lv19_fmt_read", "binary": "hello_armhf_fmt_lazy", "aslr": True,
@@ -68,10 +79,10 @@ LEVELS = {
         "desc": "`%s` で GOT を読み、libc のベースを出す（maps と一致するか検算）",
     },
     "Lv15": {
-        "mod": "lv15_full_relro", "binary": "hello_armhf_fmt_full", "aslr": True,
-        "expect": {"relro": "full", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": "PWNED_ARMHF_LV11",
-        "desc": "Full RELRO の陰性対照: 同じ GOT 書き換えが部分 RELRO では通り、Full では通らない",
+        "mod": "lv15_got_overwrite", "binary": "hello_armhf_fmt_lazy", "aslr": True,
+        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
+        "marker": "PWNED_ARMHF_LV22",
+        "desc": "部分 RELRO の GOT を %hn で書き換えて printf を system にする",
     },
     "Lv8": {
         "mod": "lv08_safe", "binary": "hello_armhf_safe", "aslr": True,
@@ -88,7 +99,7 @@ LEVELS = {
     "Lv7": {
         "mod": "lv07_ret2win", "binary": "hello_armhf_win", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": "PWNED_ARMHF_LV14",
+        "marker": "PWNED_ARMHF_LV7",
         "desc": "番外: canary 無し・No PIE なら、戻り先を win() に置くだけで勝てる（offset 264）",
     },
     "Lv22": {
@@ -135,4 +146,6 @@ LEVELS = {
     },
 }
 
-ORDER = ["Lv1", "Lv2", "Lv3", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11", "Lv12", "Lv13", "Lv14", "Lv15", "Lv16", "Lv17", "Lv18", "Lv19", "Lv21", "Lv22"]
+ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10",
+         "Lv11", "Lv12", "Lv13", "Lv14", "Lv15", "Lv16", "Lv17", "Lv18", "Lv19", "Lv20",
+         "Lv21", "Lv22"]

@@ -13,7 +13,8 @@ ARMHF_CC ?= arm-linux-gnueabihf-gcc
 ARMHF_BINS = hello_armhf hello_armhf_aslr hello_armhf_nx hello_armhf_read \
              hello_armhf_read_def hello_armhf_fmt hello_armhf_fmt_lazy hello_armhf_fork \
              hello_armhf_static hello_armhf_fmt_full hello_armhf_safe hello_armhf_global \
-             hello_armhf_win hello_armhf_fmt_fortify hello_armhf_pivot
+             hello_armhf_win hello_armhf_fmt_fortify hello_armhf_pivot hello_armhf_prot \
+             hello_armhf_fmt_write
 QUICK ?=
 
 TARGET = hello
@@ -158,6 +159,15 @@ hello_armhf_fmt_fortify: hello_armhf_fmt.c gadgets_armhf.S
 	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O1 -D_FORTIFY_SOURCE=2 -g -o $@ hello_armhf_fmt.c gadgets_armhf.S
 hello_armhf_pivot: hello_armhf_pivot.c gadgets_armhf.S
 	$(ARMHF_CC) -Wall -fno-stack-protector -no-pie -O0 -g -o $@ hello_armhf_pivot.c gadgets_armhf.S
+
+# Lv4: 既定の防御をフル装備（canary + PIE + NX + Full RELRO）で「勝てない」ことを示す題材。
+hello_armhf_fmt_write: hello_armhf_fmt_write.c gadgets_armhf.S
+	# No PIE にしてある: qemu-arm のこの題材では PIE のリークが取りにくく、
+	# 講義の核（データを %hn で書き換える）には PIE が要らないため。RELRO は full のまま。
+	$(ARMHF_CC) -Wall -fstack-protector-all -no-pie -Wl,-z,relro,-z,now -O0 -g -o $@ hello_armhf_fmt_write.c gadgets_armhf.S
+
+hello_armhf_prot: hello_armhf_prot.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -Wl,-z,relro,-z,now -O0 -g -o $@ hello_armhf_prot.c gadgets_armhf.S
 
 
 all: $(TARGET)

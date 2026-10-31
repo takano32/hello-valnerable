@@ -17,7 +17,7 @@
 $ git clone git@github.com:takano32/hello-exploit.git && cd hello-exploit
 $ make aarch64 && ./verify.sh --quick      # 22段階を1回ずつ（実測 34 秒）
 $ ./exploit_aarch64.py --level Lv5         # 1段階だけログを読みながら見る
-$ make list                                # 3アーキの全62段階を、講義番号で横に揃えて見る
+$ make list                                # 3アーキの全64段階を、講義番号で横に揃えて見る
 ```
 
 x86_64 は `make x64 && ./verify_x64.sh --quick`、armhf（32bit ARM）は `make armhf && ./verify_armhf.sh --quick`。
@@ -65,7 +65,7 @@ x86_64 は `make x64 && ./verify_x64.sh --quick`、armhf（32bit ARM）は `make
 
 - **AArch64（ネイティブ）**: Lv1〜Lv22 の22段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で 10/10
 `./verify_x64.sh` で Lv2〜Lv7・Lv14（SROP、終了コード 42）・Lv17（mprotect 版）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）・Lv16（`leave; ret` のピボット）・Lv21（ret2dlresolve）・Lv13（fork の canary 総当たり）・Lv18（PIE の下位2バイト書き換え）・Lv22（FORTIFY が止めるもの）が PASS。
-- **armhf（32bit ARM・qemu-arm 越し）**: **20段階（PASS=17 / SKIP=3、番号は Lv1〜Lv22 で Lv4 と Lv20 が欠番）**。`./verify_armhf.sh`（確率系は Lv1/Lv5/Lv12/Lv19 が各10回、Lv13 が3回。実測はすべて 10/10・3/3）。ネイティブ実行は不可（CPU が AArch32 非対応で rc=127）なので、全部 `qemu-arm -L /usr/arm-linux-gnueabihf` 経由
+- **armhf（32bit ARM・qemu-arm 越し）**: **Lv1〜Lv22 の22段階（PASS=19 / SKIP=3）**。`./verify_armhf.sh`（確率系は Lv1/Lv5/Lv12/Lv19 が各10回、Lv13 が3回。実測はすべて 10/10・3/3）。ネイティブ実行は不可（CPU が AArch32 非対応で rc=127）なので、全部 `qemu-arm -L /usr/arm-linux-gnueabihf` 経由
 - **まとめて回す**: `make verify-all`（3アーキを**並列**で。実測 69 秒 vs 直列 128 秒、`--quick` 時）。夜間と同じ重い条件は `make stress`（`--repeat 2` ＋確率系10回、実測 14 分・全緑）
 - qemu 越しの検証をどこまで信用するかは [付録D.5](#d5-qemu-越しの検証をどこまで信用するか) に実測つきでまとめた
 
@@ -1437,7 +1437,7 @@ aarch64 が本編、x86_64 は同じ話をなぞる移植編、armhf は ARM32 �
 | 緩和策なし・スタックのコードが走る | Lv1 | Lv1（qemu では SKIP） | Lv1 |
 | PIE / ASLR の対照 | Lv2 | Lv2 | Lv2（ASLR は qemu が効かせないので PIE の対照） |
 | NX の対照（同じペイロードで止まる） | Lv3 | Lv3 | Lv3 |
-| 既定防御で届かないことの確認 | Lv4 | Lv4 | Lv15（Full RELRO の陰性対照） |
+| 既定防御で届かないことの確認（陰性対照） | Lv4 | Lv4 | Lv4 |
 | 書式文字列でリーク | Lv5 | Lv5 | Lv5 |
 | `read()` は NUL 終端しない | Lv6 | Lv6 | Lv6 |
 | ret2win（リーク不要） | Lv7 | Lv7 | Lv7（番外） |
@@ -1448,12 +1448,12 @@ aarch64 が本編、x86_64 は同じ話をなぞる移植編、armhf は ARM32 �
 | 書式文字列の**書き込み**（`%hn`） | Lv12 | Lv12 | Lv12 |
 | fork サーバの canary 総当たり | Lv13 | Lv13 | Lv13 |
 | SROP（`rt_sigreturn`） | Lv14 | Lv14 | Lv14（**SKIP**: qemu-arm が実装しない） |
-| 部分 RELRO の GOT 書き換え | Lv15 | Lv15 | Lv12 |
+| 部分 RELRO の GOT 書き換え | Lv15 | Lv15 | Lv15 |
 | フレームを壊してピボット | Lv16 | Lv16 | Lv16 |
 | `mprotect` で NX を外す | Lv17 | Lv17 | Lv17 |
 | PIE の下位バイト書き換え | Lv18 | Lv18 | Lv18（**SKIP**: ベース固定で総当たり不可） |
 | `%s` で任意読み出し | Lv19 | Lv19 | Lv19 |
-| 静的リンクで libc 無し | Lv20 | Lv20 | Lv11 |
+| 静的リンクで libc 無し | Lv20 | Lv20 | Lv20 |
 | ret2dlresolve | Lv21 | Lv21 | Lv21（**SKIP**: リンカ配置が離れすぎ） |
 | FORTIFY_SOURCE | Lv22 | Lv22 | Lv22 |
 
@@ -1483,7 +1483,7 @@ qemu-arm と題材のリンカ配置の都合で、この箱では実演でき�
 | `make stress` | 夜間 cron と同じ条件をローカルで（3アーキ並列・`--repeat 2`・確率系10回） | 出す前の重い通し確認 |
 | `make clone-check` | まっさらな clone を作り、3アーキのビルド→quick 検証→lint→test→list まで通す（実測 4 分）。git への入れ忘れは手元では出ないので、出す前に1回 | 読者の初回体験の確認 |
 | `make list` | **講義番号で横に揃えた表**（`lessons.py`）。同じ行が同じ講義で、そのアーキに無いものは `—` | 不足が一目で分かる |
-| `make list-by-arch` | アーキごとの縦一覧（題材・緩和策・説明つき、合計62段階） | 1アーキを掘るとき |
+| `make list-by-arch` | アーキごとの縦一覧（題材・緩和策・説明つき、合計64段階） | 1アーキを掘るとき |
 | `make tools` | 計測用の道具（`sigframe_dump` 系と `cet_probe`）をアーキごとの正しいコンパイラで `tools/bin/` に作る | 付録C の実測を自分で取り直すとき |
 
 `make x64 X64CC=cc` のように `X64CC` を差し替えると、x86_64 ホストでは cross の gcc 無しで x64 をビルドできる。
@@ -1558,7 +1558,7 @@ $ make lv LV=12                         # aarch64 の単段階
 $ make x64lv LV=Lv18                   # x64 の単段階
 $ /usr/bin/python3 exploit_armhf.py --level Lv5  # armhf の単段階（qemu-arm 越し）
 $ /usr/bin/python3 exploit_aarch64.py --list     # 段階と題材・緩和策の一覧
-$ /usr/bin/python3 exploit_armhf.py --all        # armhf の20段階をまとめて（実測 18 秒、うち SKIP 3。番号は Lv1〜Lv22 で欠番あり）
+$ /usr/bin/python3 exploit_armhf.py --all        # armhf の22段階をまとめて（実測 20 秒、うち SKIP 3）
 $ /usr/bin/python3 entropy.py --arch x64 --n 50  # ベースの下位16ビットが何通りか
 ```
 
@@ -1621,7 +1621,7 @@ AArch64 版（5 章）:
 - `aarch64qemu.py` … aarch64 の題材を起動するヘルパー。aarch64 ホストでは素で、それ以外では `qemu-aarch64 -L …` 越しに起動する（`HELLO_QEMU=1` で強制）。
 - `armhfqemu.py` … armhf の題材を `qemu-arm -L /usr/arm-linux-gnueabihf` 越しに起動するヘルパー。**env を空にする**のが要点（ゲストのスタック位置が固定になり、buf のアドレスが毎回同じになる）。
 - `exploit_armhf.py` … armhf の入口（`--level Lv5` / `--all` / `--list` / `--verbose`）。実行は必ず `qemu-arm -L /usr/arm-linux-gnueabihf` 越し。
-- `levels_armhf/` … armhf の段階（**Lv1〜Lv22 の番号で20段階**、1段階 = 1モジュール `lvNN_*.py`。Lv14/Lv18/Lv21 は理由つき SKIP、Lv4 と Lv20 は他の段階が兼ねる）。`common.py` にオフセット 260・`bx sp` ガジェットのアドレス・空白バイトを避けたシェルコード・`elf_facts()`（readelf から緩和策を読む。CI の checksec は ARM32 を読めない）・`fortify_source` 判定が入っている。
+- `levels_armhf/` … armhf の段階（**Lv1〜Lv22**、1段階 = 1モジュール `lvNN_*.py`。Lv14/Lv18/Lv21 は理由つき SKIP）。`common.py` にオフセット 260・`bx sp` ガジェットのアドレス・空白バイトを避けたシェルコード・`elf_facts()`（readelf から緩和策を読む。CI の checksec は ARM32 を読めない）・`fortify_source` 判定が入っている。
 - `gadgets_armhf.S` … armhf の固定ガジェット（`bx sp` / `pop {r0,r1,r2,r7,pc}` / `svc #0; pop {r0,r7,pc}` / `pop {r1,r2,r7,pc}` / `mov r0,sp` をページ境界に切り下げる）。`-no-pie` でビルドするのでアドレスが固定になる。
 - `entropy.py` … ASLR と canary のエントロピー測定（`--arch aarch64|x64`）。ベースの下位16ビットが何通りかを出す。`entropy_aarch64.py` は互換の入口。
 - `sigframe_dump_armhf.c` … armhf の `rt_sigreturn` が読むフレームのオフセットを実測する道具（`uc_mcontext`=uc+20、`arm_pc`=uc+92、`arm_cpsr`=uc+96）。armhf の SROP が qemu で成立しないことの根拠を取るのに使った。
@@ -1793,7 +1793,7 @@ hello                                    (rc=0)
 
 - **ネイティブでは動かない。** CPU が AArch32 を持たないので exec 自体が失敗する（観測したメッセージは `required file not found`。`file` は正しく 32bit ARM と判定しているのに実行できない、という形で出る）
 - **`qemu-arm` は入っているが、binfmt には登録されていない。** この箱の `binfmt_misc` にあるのは `qemu-armeb`（big-endian）などで、little-endian の `qemu-arm` は登録されていない。だから `./hello_armhf` を直接叩くのではなく、`qemu-arm -L /usr/arm-linux-gnueabihf` を明示して呼ぶ
-**Lv1〜Lv22 を移植してある**（`levels_armhf/`。うち Lv14/Lv18/Lv21 は理由つき SKIP、Lv4 と Lv20 は他の段階が兼ねる）。aarch64 と同じ並びだが、ARM32 はフレームもコードも別物なので、実測した値を残す。
+**Lv1〜Lv22 を移植してある**（`levels_armhf/`。うち Lv14/Lv18/Lv21 は理由つき SKIP）。aarch64 と同じ並びだが、ARM32 はフレームもコードも別物なので、実測した値を残す。
 
 | 段階 | 相当 | 題材 | 実測 |
 | --- | --- | --- | --- |
@@ -1806,7 +1806,8 @@ hello                                    (rc=0)
 | Lv8 番外（安全な書き方）| Lv8 | `hello_armhf_safe` | `%255s` なら 300/4096 バイトでも 255 文字で切り詰め |
 | Lv9 番外（グローバル）| Lv9 | `hello_armhf_global` | 溢れるが落ちない（300/4096 とも exit 0）|
 | Lv10 ret2libc | Lv3 後半 | `hello_armhf_read` | `pop {r0, r4, pc}`（`0x723f4`）→ `puts(/bin/sh)`。libc base は maps から |
-| Lv11 静的リンク | Lv20 | `hello_armhf_static` | `pop {r0,r1,r2,r7,pc}` + `svc #0` で `write(1, msg, …)` |
+| Lv20 静的リンク | Lv20 | `hello_armhf_static` | `pop {r0,r1,r2,r7,pc}` + `svc #0` で `write(1, msg, …)` → `exit(7)` |
+| Lv11 ROP チェーン | Lv11 | `hello_armhf_read` | 引数を積んでから `puts@plt` を呼ぶ（Lv10 は `system` 直呼び）|
 | Lv12 部分 RELRO の GOT | Lv15 | `hello_armhf_fmt_lazy` | `%hn` 2回で `printf@got` → `system` |
 | Lv13 fork canary | Lv13 | `hello_armhf_fork` | 3 バイト × 平均 128 回（実測 2.3 秒）|
 | Lv14 SROP（**SKIP**）| Lv14 | `hello_armhf_win` | `rt_sigreturn` が `errno=513` を返して SIGSEGV（qemu がフレームを読まない） |

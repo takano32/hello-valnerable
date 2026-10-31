@@ -1,4 +1,4 @@
-"""部分 RELRO の GOT を書き換えて printf を system にする（Lv12）。
+"""部分 RELRO の GOT を書き換えて printf を system にする（Lv15）。
 
 題材は `hello_armhf_fmt_lazy`（`printf(buf)`、**部分 RELRO** / canary 無し / No PIE / NX）。
 `printf@got` が書き込み可能なので、書式文字列の `%hn` で GOT を書き換えられる。
@@ -10,12 +10,12 @@
 - **最初の `%hn` は素で書くと 0 が入る**（その時点で出力 0 文字のため）。0x4089 を書くには
   先に 0x4089 文字を出しておく必要がある。位置指定の幅を使う `%29$16521c` で確保する
   （`%16521c` のような非位置指定を先に置くと glibc が `invalid %N$ use` で abort する）
-- 書き換えた後、次の入力を `system` に渡す。`echo${IFS}PWNED_ARMHF_LV7` は空白を含まないので
-  `scanf("%s")` で切れず、しかもシェルでは `echo PWNED_ARMHF_LV7` に展開される
+- 書き換えた後、次の入力を `system` に渡す。`echo${IFS}PWNED_ARMHF_LV15` は空白を含まないので
+  `scanf("%s")` で切れず、しかもシェルでは `echo PWNED_ARMHF_LV15` に展開される
 """
 from .common import *  # noqa: F401,F403
 
-MARKER = b"PWNED_ARMHF_LV7"
+MARKER = b"PWNED_ARMHF_LV15"
 ADDR_OFF = 96      # 書式文字列の後ろに置くアドレス配列の位置（buf 先頭から）
 IDX_LO = 28        # buf+96 は %28$p に当たる（実測）
 IDX_HI = 29        # buf+100 は %29$p
