@@ -50,6 +50,8 @@ x86_64 は `make x64 && ./verify_x64.sh --quick`、armhf（32bit ARM）は `make
 | [13](#レベル-13-pie-の下位2バイトだけ書き換えるaarch64-の-lv18-と対) | PIE 有効（canary なし） | NX・PIE・ASLR | 難しい | 戻り先の下位2バイトだけ書き換え | `levels_x64/lv18_pie_partial.py` |
 | [14](#レベル-14-fortify_source-が止めるものaarch64-の-lv22-と対) | 防御フル ＋ FORTIFY_SOURCE（`-O1` 以上） | Canary・NX・PIE・RELRO=full ＋ FORTIFY | 難しい | `%p` 連打は通るが、位置指定 `%N$` と `%hn` の**書き込みは abort** | `levels_x64/lv22_fortify.py` |
 | [15](#レベル-15-書式文字列の書き込みでアプリのデータを書き換えるaarch64-の-lv12-と対) | 防御フル ＋ 書式文字列バグ（書き込み側） | Canary・NX・PIE、GOT は RELRO=full で不可 | 難しい | **アプリのデータ**（`g_flag`）を `%hn` で書いて `win` に届く | `levels_x64/lv12_fmt_write.py` |
+| [16](#レベル-16-ret2plt-で-libc-を漏らしてから-ret2libcaarch64-の-lv10-と対) | NX 有効・No PIE（リークは自分で作る） | NX のみ | 普通 | ret2plt で `puts@got` を漏らして libc を出し、2 回目で `system("/bin/sh")` | `levels_x64/lv10_ret2libc.py` |
+| [17](#レベル-17-引数を積んでから-libc-の関数を呼ぶ-rop-チェーンaarch64-の-lv11-と対) | NX 有効・No PIE（ROP で引数を積む） | NX のみ | 普通 | `pop rdi; msg; puts@plt; main` のチェーンで `puts` を呼んで main に戻る | `levels_x64/lv11_rop_chain.py` |
 | [番外](#番外編その他のパターン) | ret2win / 正しい修正 / グローバル変数 / `gets` | さまざま | — | さまざま | `levels_x64/lv07_ret2win.py` ほか |
 
 💡 **「脆弱な `scanf` は本当に脆弱なのか？」への答えを先に**: `scanf` のバッファオーバーフローは確かに本物の脆弱性です。
@@ -929,6 +931,31 @@ payload = b"%83c%15$hn" + b"%17670c%14$hn" + 埋め + p64(g_flag) + p64(g_flag+2
 
 **実測**: 3 回とも 80 バイトのペイロードで `PWNED_X64_LV12`。出力は約 17.8 KB（`%c` の埋め草）。
 
+### レベル 16: ret2plt で libc を漏らしてから ret2libc（aarch64 の Lv10 と対）
+
+題材 `hello_vuln_nx`（No PIE / NX / canary 無し）。レベル3 は「NX で止まる」対照で、
+ここはその答えを**自分でリークしてから**撃つ段階です。
+
+1. まず `pop rdi; puts@got; puts@plt; vuln` を流す。`puts` が GOT の中身を 6 バイト出力するので、
+   そこから libc のベースが出る（`puts` の実アドレス − `libc.symbols["puts"]`）
+2. 戻り先を `vuln` にしてあるので、同じプロセスでもう一度入力できる
+3. 2 回目は `pop rdi; "/bin/sh"; system` を流す
+
+**実測**: オフセットは 264、ガジェットは `gadget_pop_rdi`（`0x401180`）。qemu 越しでも 1 回で当たります
+（aarch64 ホストから見ると `maps` の libc 先頭が固定なので、ベースの検算もしやすい）。
+
+### レベル 17: 引数を積んでから libc の関数を呼ぶ ROP チェーン（aarch64 の Lv11 と対）
+
+「ret2libc で `system` を呼ぶ」だけなら引数は 1 個ですが、チェーンで複数を積む形も見ておきます。
+
+```
+pop rdi → gadget_msg_lv11 → puts@plt → main
+```
+
+`puts(msg)` が `PWNED_X64_LV11` を出したあと `main` に戻って、そのまま正常終了します。
+**実測**: `gadget_pop_rdi=0x401180`、`gadget_msg_lv11` は `gadgets.S` に置いた文字列、
+`puts@plt` と `main` は No PIE なので固定。qemu 越しに 3/3 で通りました。
+
 ### 番外編：その他のパターン
 
 | パターン | 違い | 結果 |
@@ -1364,7 +1391,7 @@ reloc_arg = 3 * (&GOT[n] - &GOT[2]) - 24
 | [Lv11](#レベル-11-ret2dlresolve-で-libc-を漏らさず-system-を呼ぶaarch64-の-lv21-と対) | Lv21 | `hello_aarch64_dl` / `hello_dl` | ret2dlresolve（libc のリーク無し・両アーキで実測） |
 | [レベル14](#レベル-14-fortify_source-が止めるものaarch64-の-lv22-と対) | Lv22 | `hello_aarch64_fmt_fortify` / `hello_fmt_fortify` | FORTIFY は `%n` と位置指定 `%N$` を止めるが、素の `%p` 連打は通る（両アーキで実測） |
 
-x64 の段階番号は**講義番号**（aarch64 と同じ並び）で、第4章の「レベル N」とは別の番号です。対応は、レベル1〜6 → `Lv1`〜`Lv6`、レベル7 → `Lv15`（GOT）、レベル8 → `Lv19`（`%s` 読み）、レベル9 → `Lv20`（静的リンク）、レベル10 → `Lv16`（ピボット）、レベル11 → `Lv21`（ret2dlresolve）、レベル12 → `Lv13`（fork の canary）、レベル13 → `Lv18`（PIE の下位2バイト）、レベル14 → `Lv22`（FORTIFY）、レベル15 → `Lv12`（書式文字列の書き込み）。`Lv7`/`Lv8`/`Lv9`（ret2win・safe・global）と `Lv10`（ret2plt で漏らしてから ret2libc）、`Lv11`（引数を積んで `puts` を呼ぶ ROP チェーン）、`Lv14`（SROP、付録D.6）は独立した節を持たず、台帳と `--list` に出ます。`make list` が3アーキを講義番号で横に並べた正です。
+x64 の段階番号は**講義番号**（aarch64 と同じ並び）で、第4章の「レベル N」とは別の番号です。対応は、レベル1〜6 → `Lv1`〜`Lv6`、レベル7 → `Lv15`（GOT）、レベル8 → `Lv19`（`%s` 読み）、レベル9 → `Lv20`（静的リンク）、レベル10 → `Lv16`（ピボット）、レベル11 → `Lv21`（ret2dlresolve）、レベル12 → `Lv13`（fork の canary）、レベル13 → `Lv18`（PIE の下位2バイト）、レベル14 → `Lv22`（FORTIFY）、レベル15 → `Lv12`（書式文字列の書き込み）、レベル16 → `Lv10`、レベル17 → `Lv11`。`Lv7`/`Lv8`/`Lv9`（ret2win・safe・global）と `Lv10`（レベル16）と `Lv11`（レベル17）、`Lv14`（SROP、付録D.6）は独立した節を持たず、台帳と `--list` に出ます。`make list` が3アーキを講義番号で横に並べた正です。
 
 armhf（32bit ARM）の段階と aarch64 の対応は [付録D.3](#d3-32bit-armarmhf) に表でまとめてある。
 
