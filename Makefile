@@ -178,7 +178,7 @@ x64:
 	rm -rf .x64build
 	@echo "built: $$(ls x64 | tr '\n' ' ')"
 
-.PHONY: x64 verify-all verify-native stress test lint lv x64lv armhflv tools list list-by-arch
+.PHONY: x64 verify-all verify-native stress test lint lv x64lv armhflv tools list list-by-arch clone-check
 
 $(TARGET): hello.c
 	$(CC) $(CFLAGS) -o $@ $<
@@ -352,6 +352,12 @@ verify-native:
 	    echo "== native: x86_64 =="; $(MAKE) x64 X64CC=cc && ./verify_x64.sh $(if $(QUICK),--quick) ;; \
 	  *) echo "未対応のアーキテクチャ: $$(uname -m)" >&2; exit 1 ;; \
 	esac
+
+# まっさらな clone で「読者の初回体験」が通るか（git への入れ忘れを捕まえる）。
+# 手元の作業ツリーでは絶対に出ない事故なので、出す前に1回回す。
+clone-check:
+	@# プロファイル HOME は .home なので、実 HOME の agent ソケットを明示的に選ぶ
+	SSH_AUTH_SOCK=$$(ls -t /home/takano32/.ssh/agent/*.agent.* 2>/dev/null | head -1) ./tools/clone_check.sh
 
 # 3アーキの段階を1枚の表にして出す（README とは独立に registry から直に読む）。
 list:
