@@ -1429,7 +1429,8 @@ FORTIFY_WRITE_BLOCKED
 ### 3アーキの対応表（同じ講義を、同じ順で）
 
 aarch64 が本編、x86_64 は同じ話をなぞる移植編、armhf は ARM32 の制約（Thumb・`lr`・qemu の限界）を
-足した版です。**同じ「緩和策 → 破り方」の組を、3アーキで並べるとこうなります。**
+足した版です。**同じ「緩和策 → 破り方」の組（講義番号 1〜22）を、3アーキで並べるとこうなります。**
+段階番号はアーキごとに独立しているので、**同じ番号が別の講義**を指します（例: `Lv15` は aarch64 では GOT 書き換え、armhf では FORTIFY）。横に並べた正は `lessons.py` で、`make list` が同じ表を出します。
 
 | 何を示す段階 | aarch64 | x86_64 | armhf |
 | --- | :---: | :---: | :---: |
@@ -1456,69 +1457,17 @@ aarch64 が本編、x86_64 は同じ話をなぞる移植編、armhf は ARM32 �
 | ret2dlresolve | Lv21 | Lv21 | **なし**（下記） |
 | FORTIFY_SOURCE | Lv22 | Lv22 | Lv15 |
 
-**armhf に3つ無い理由（すべて実測）**
+**armhf に無い講義は3つ（すべて実測で理由が分かっている）**
 
-- **SROP**: `rt_sigreturn` を qemu-arm が自分で処理してしまい、こちらの積んだフレームを読まない（`errno=513 (Successful exit from sigreturn)` → SIGSEGV）。ネイティブの ARM32 なら動くはずだが、この箱では実演できない
-- **PIE の部分書き換え**: 段階として作っていない。aarch64/x64 の Lv18 は「ベースが 64KB 境界でしか揃わないので、下位 2 バイトだけ書き換えて 16 通り総当たりする」段階だが、**qemu-arm はゲストの PIE ベースを固定**するので総当たりが成立しない（Lv2 で実測）。ベースを漏らしてから 2 バイトだけ書く形にすると、Lv5 の縮小版になって新しいことを示さない
-- **ret2dlresolve**: Lv17 の題材（`.bss` に 4KB 読める）なら構造体は置けるが、**`.rel.plt`（`0x10370`）と `.bss`（`0x30044`）の距離が約 130KB** あり、pwntools も `Ret2dlresolve is likely impossible in this ELF (too big gap between text and writable sections)` と判定する（実測）。32bit の `reloc_arg` は `JMPREL` からの相対なので、この配置では `_dl_fixup` が辿れる範囲に収まらない。**題材のリンカ配置を変えない限り無理**と判断した
+| 講義 | 無い理由 |
+| --- | --- |
+| SROP（`rt_sigreturn`） | qemu-arm が `rt_sigreturn` を自分で処理してしまい、こちらの積んだフレームを読まない（`errno=513 (Successful exit from sigreturn)` → SIGSEGV） |
+| PIE の下位バイト書き換え | qemu-arm はゲストの PIE ベースを固定するので「下位 2 バイトを総当たり」が成立しない（Lv2 で実測）。ベースを漏らしてから書くと Lv5 の縮小版になる |
+| ret2dlresolve | 偽の `Elf32_Rel` を置く `.bss`（`0x30044`）と `.rel.plt`（`0x10370`）が約 130KB 離れており、pwntools も `likely impossible ... too big gap between text and writable sections` と判定する |
 
-ry=スタックカナリア / NX=実行不可スタック / PIE=実行ファイルの配置ランダム化 / ASLR=ライブラリ等の配置ランダム化。
-「リーク口」列 … アドレスや秘密値を漏らせる出力経路があるか。
-
-| バイナリ | `hello.c` との違い | 有効な防御 | リーク口 | 結果（実測） | PoC |
-| --- | --- | --- | :---: | --- | --- |
-| `hello_vuln` | 緩和策を外しただけ | なし | — | シェルコードで一撃 | `levels_x64/lv01_shellcode.py` |
-| `hello_vuln_aslr` | ＋ `gadgets.S` | ASLR | — | 固定 `jmp rsp` で起動 | `levels_x64/lv02_aslr.py` |
-| `hello_vuln_nx` | ＋ `gadgets.S` | NX・ASLR | — | リーク→read→execve で対話シェル | `exploit_x64.py --level Lv3` |
-| **`hello`** | 素のまま | Canary・NX・PIE・ASLR | なし | **乗っ取り不可**（abort 止まり） | `levels_x64/lv04_default_prot.py` |
-| `hello_fmt` | `printf(buf)`（書式文字列バグ） | Canary・NX・PIE・ASLR | あり | リーク→ret2libc で対話シェル | `levels_x64/lv05_fmt_leak.py` |
-| `hello_read` | 入力が `read()` | Canary・NX・PIE・ASLR | あり | 書式バグ無しでもリーク→ret2libc | `levels_x64/lv06_read_leak.py` |
-| `hello_win` | バックドア `win()` | NX・ASLR | — | ret2win（リーク不要） | `levels_x64/lv07_ret2win.py` |
-| `hello_safe` | `scanf("%255s")` | Canary・NX・PIE・ASLR | — | **そもそも溢れない（防御成功）** | — |
-| `hello_global` | `buf` がグローバル | NX・PIE・ASLR | なし | カナリア対象外 → SIGSEGV | — |
-| `gets` | `gets(buf)` | — | — | コンパイル不可（C23 が拒否） | — |
-
-> 同じ防御フル（Canary・NX・PIE・ASLR）でも、**リーク口の有無**で `hello`（なし → 乗っ取り不可）と
-> `hello_fmt`／`hello_read`（あり → 陥落）に真っ二つに分かれているのが分かります。
-
-**同じ「`buf` を溢れさせるバグ」でも、`入力API × 出力 × 防御 × バッファ位置 × バックドア` の組み合わせ次第で、
-結果は「一撃で乗っ取り」から「コンパイルすら通らない／溢れない／abort 止まり」まで全域に散らばります。**
-
-🎯 冒頭の問い『脆弱な `scanf` は本当に脆弱なのか？』への答えは――
-**「確かに脆弱。ただし“どれだけ”は文脈しだいで桁違いに変わる」**。
-
-そして防御側への教訓は明快です：
-
-- **入力は必ずサイズを区切る**（`scanf("%255s")` / `fgets`）。これが根本修正。
-- **緩和策は全部有効に**（カナリア / NX / PIE / Full RELRO + ASLR）。素の `hello` が乗っ取れなかったのはこれらのおかげ。
-- **「情報漏えい」をメモリ破壊と同じくらい重視する**。`printf(buf)` のような書式文字列バグや、`read` の使い方ひとつでリーク口が開き、緩和策は総崩れになる。
-
----
+この3つは `make list` の表で `—` として出る（`lessons.py` が唯一の正）。
 
 ## 検証（`make verify`）
-
-aarch64 の全段階は `make verify` で一括検証できる。clean build してから 22 段階を順に実行し、期待どおりでなければ exit 1 を返す。
-
-```console
-$ make verify
-== clean build ==
-Lv1 PASS
-...
-Lv9 PASS
-== 確率要素のある段階の成功率（各10回） ==
-Lv5 成功率 10/10
-Lv6 成功率 10/10
-ALL PASS
-```
-
-期待値は `exploit_aarch64.py` 側に持たせてある。
-
-- 各段階は実行前に `checksec` で実際の緩和策を確認し、想定と違えば止まる（README の記述と実物がずれないように）
-- Lv4 は「取れない」ことを exit status `-6`（SIGABRT）と `stack smashing detected` の両方で確認する
-- Lv8 / Lv9 は落ちないこと（exit 0）を確認する
-- Lv5 / Lv6 は確率要素があるので 10 回連続で回して成功率も出す
-
-`checksec` が無い環境では緩和策の確認だけスキップして続行する。
 
 ### 入口は3つある（ネイティブ／qemu／まとめて）
 
@@ -1529,7 +1478,8 @@ ALL PASS
 | `./verify.sh --quick` / `QUICK=1 make verify` | 確率要素のある段階の10回集計を省く（各1回） | push/PR の快速ゲート |
 | `./verify_x64.sh --repeat 2` | 全段階を2回ずつ。1回でも落ちたら FAIL（夜間で使う） | タイミング依存の取りこぼし検出 |
 | `make stress` | 夜間 cron と同じ条件をローカルで（3アーキ並列・`--repeat 2`・確率系10回） | 出す前の重い通し確認 |
-| `make list` | 3アーキの全段階（合計58）を、題材・緩和策・説明つきの1枚の表で出す | 全体像を掴む |
+| `make list` | **講義番号で横に揃えた表**（`lessons.py`）。同じ行が同じ講義で、そのアーキに無いものは `—` | 不足が一目で分かる |
+| `make list-by-arch` | アーキごとの縦一覧（題材・緩和策・説明つき、合計59段階） | 1アーキを掘るとき |
 | `make tools` | 計測用の道具（`sigframe_dump` 系と `cet_probe`）をアーキごとの正しいコンパイラで `tools/bin/` に作る | 付録C の実測を自分で取り直すとき |
 
 `make x64 X64CC=cc` のように `X64CC` を差し替えると、x86_64 ホストでは cross の gcc 無しで x64 をビルドできる。
@@ -1672,7 +1622,8 @@ AArch64 版（5 章）:
 - `entropy.py` … ASLR と canary のエントロピー測定（`--arch aarch64|x64`）。ベースの下位16ビットが何通りかを出す。`entropy_aarch64.py` は互換の入口。
 - `sigframe_dump_armhf.c` … armhf の `rt_sigreturn` が読むフレームのオフセットを実測する道具（`uc_mcontext`=uc+20、`arm_pc`=uc+92、`arm_cpsr`=uc+96）。armhf の SROP が qemu で成立しないことの根拠を取るのに使った。
 - `cet_probe.c` … CET（SHSTK/IBT）が CPU・カーネル・実行ファイルのどこまで有効かを測る道具（段階にする前の前提確認）。`make tools` で `tools/bin/cet_probe`。
-- `tools/list_stages.py` … 3アーキの段階を1枚の表にして出す（`make list`）。README の表とは独立に registry から読むので、両者のズレも見える。
+- `lessons.py` … **3アーキ共通の講義番号**（1〜22）と各アーキの段階 ID の対応。未実装は `None` で、`gaps()` が不足を返す。`make list` と ch.6 の対応表がこれを見る（`tests/test_lessons.py` が両方向で見張る）。
+- `tools/list_stages.py` … 段階の一覧（`make list` = 講義番号で横に揃えた表 / `make list-by-arch` = アーキごとの縦一覧）。
 - `tools/verify_all.sh` … 3アーキの検証を並列で回す（`make verify-all` / `make stress`）。
 - `tools/check_readme.py` … この README の内部リンク切れを見る自己点検（`make lint`）。
 
