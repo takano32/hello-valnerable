@@ -2,7 +2,8 @@
 
 `levels_x64/registry.py` と同じ項目・同じ並び。キーは表示名（`"Lv1"` …）。
 `aslr` と `expect` は起動前の `preflight()`（checksec 照合）に使う。
-`marker` は段階が内部で探す文字列の記録で、判定は `run()` の戻り値（終了コード）。
+`marker` は stdout に出る判定マーカー（`verify.sh` が段階ごとに一意な文字列として要求する）。
+段階が内部で照合する文字列もこの値を使う（2026-10-31 に段階ごとへ分割。`tests/test_markers_unique.py`）。
 `marker` が None の段階は「落ちないこと」「溢れないこと」を見る段階。
 """
 
@@ -10,17 +11,17 @@ LEVELS = {
     "Lv1": {
         "mod": "lv01_no_mitigation", "binary": "hello_aarch64", "aslr": False,
         "expect": {"relro": "partial", "canary": "no", "nx": "no", "pie": "no"},
-        "marker": 'PWNED_AARCH64', "desc": '緩和策なし・ASLR 無効。固定ガジェットで一撃',
+        "marker": 'PWNED_AARCH64_LV1', "desc": '緩和策なし・ASLR 無効。固定ガジェットで一撃',
     },
     "Lv2": {
         "mod": "lv02_aslr", "binary": "hello_aarch64", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "no", "pie": "no"},
-        "marker": 'PWNED_AARCH64', "desc": 'ASLR 有効。それでも No PIE なら固定アドレスで届く（PIE との対照つき）',
+        "marker": 'PWNED_AARCH64_LV2', "desc": 'ASLR 有効。それでも No PIE なら固定アドレスで届く（PIE との対照つき）',
     },
     "Lv3": {
         "mod": "lv03_nx", "binary": "hello_aarch64_nx", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": 'PWNED_AARCH64', "desc": 'NX 有効。ガジェット経由は通るが、スタック上のコードは NX が止める（対照つき）',
+        "marker": 'PWNED_AARCH64_LV3', "desc": 'NX 有効。ガジェット経由は通るが、スタック上のコードは NX が止める（対照つき）',
     },
     "Lv4": {
         "mod": "lv04_default_prot", "binary": "hello_aarch64_prot", "aslr": True,
@@ -30,12 +31,12 @@ LEVELS = {
     "Lv5": {
         "mod": "lv05_fmt_leak", "binary": "hello_aarch64_fmt", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": 'PWNED_AARCH64', "desc": '書式文字列で canary と PIE を漏らして陥落',
+        "marker": 'PWNED_AARCH64_LV5', "desc": '書式文字列で canary と PIE を漏らして陥落',
     },
     "Lv6": {
         "mod": "lv06_read_leak", "binary": "hello_aarch64_read", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": 'PWNED_AARCH64', "desc": 'read() の非 NUL 終端でカナリアを戻し、x30 から PIE を漏らす',
+        "marker": 'PWNED_AARCH64_LV6', "desc": 'read() の非 NUL 終端でカナリアを戻し、x30 から PIE を漏らす',
     },
     "Lv7": {
         "mod": "lv07_ret2win", "binary": "hello_aarch64_win", "aslr": True,
@@ -55,17 +56,17 @@ LEVELS = {
     "Lv10": {
         "mod": "lv10_ret2libc", "binary": "hello_aarch64_read", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": 'uid=', "desc": 'read() リークから libc に落として system(cmd)',
+        "marker": 'PWNED_LIBC_AARCH64_LV10', "desc": 'read() リークから libc に落として system(cmd)',
     },
     "Lv11": {
         "mod": "lv11_rop_chain", "binary": "hello_aarch64", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "no", "pie": "no"},
-        "marker": 'PWNED_ROP_AARCH64', "desc": 'ROP チェーンを繋いで execve を組み立てる',
+        "marker": 'PWNED_ROP_AARCH64_LV11', "desc": 'ROP チェーンを繋いで execve を組み立てる',
     },
     "Lv12": {
         "mod": "lv12_fmt_write", "binary": "hello_aarch64_fmt", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": 'PWNED_AARCH64', "desc": '書式文字列の書き込み側。%hn で戻り先を書き換える（GOT は Full RELRO で不可）',
+        "marker": 'PWNED_AARCH64_LV12', "desc": '書式文字列の書き込み側。%hn で戻り先を書き換える（GOT は Full RELRO で不可）',
     },
     "Lv13": {
         "mod": "lv13_fork_canary", "binary": "hello_aarch64_fork", "aslr": True,
@@ -75,7 +76,7 @@ LEVELS = {
     "Lv14": {
         "mod": "lv14_srop", "binary": "hello_aarch64_big", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": 'PWNED_ROP_AARCH64', "desc": 'SROP。rt_sigreturn で全レジスタを復元して execve',
+        "marker": 'PWNED_ROP_AARCH64_LV14', "desc": 'SROP。rt_sigreturn で全レジスタを復元して execve',
     },
     "Lv15": {
         "mod": "lv15_got_overwrite", "binary": "hello_aarch64_fmt_lazy", "aslr": True,
@@ -85,7 +86,7 @@ LEVELS = {
     "Lv16": {
         "mod": "lv16_pivot", "binary": "hello_aarch64_pivot", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": 'PWNED_ROP_AARCH64', "desc": '壊した x29 を outer の mov sp, x29 に食わせるピボット',
+        "marker": 'PWNED_ROP_AARCH64_LV16', "desc": '壊した x29 を outer の mov sp, x29 に食わせるピボット',
     },
     "Lv17": {
         "mod": "lv17_mprotect", "binary": "hello_aarch64_read", "aslr": True,

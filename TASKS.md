@@ -5,21 +5,25 @@ review で見つかった穴（2026-10-31 の2周目）を T.1〜 として起�
 
 | 番号 | 件名 | 状態 | 依存 |
 |---|---|---|---|
-| T.1 | aarch64 のマーカーを段階ごとに固有にする | 未着手 | — |
+| T.1 | aarch64 のマーカーを段階ごとに固有にする | **済み** | — |
 | T.2 | verify スクリプトのメタテスト（わざと壊して FAIL することを固定） | 未着手 | — |
 | T.3 | aarch64 章の不足節（Lv4 / Lv7 / Lv9）を書く | 未着手 | — |
 | T.4 | モジュールの成否判定を `MARKER` 定数に統一 | 未着手 | T.1 |
 | T.5 | qemu 依存の注意を付録D.5 に集約し、各節から参照 | 未着手 | — |
 | T.6 | 夜間 cron（`--repeat 2` 経路）の初回観測 | 待ち（18:00 UTC） | — |
 
-## T.1 aarch64 のマーカーを段階ごとに固有にする
+## T.1 aarch64 のマーカーを段階ごとに固有にする（済み）
 
 `PWNED_AARCH64` を Lv1/Lv2/Lv3/Lv5/Lv6/Lv12、`PWNED_ROP_AARCH64` を Lv11/Lv14/Lv16、
 `uid=` を Lv10/Lv15 が共有している。`verify.sh` は台帳の `marker` が出力に出たかで PASS/FAIL を
 決めるので、共有マーカーは「別段階の出力でも通る」余地になる。
 
-- やること: 各段階のシェルに流す `echo`／`win()` の文字列を段階番号入りにする（例 `PWNED_AARCH64_LV12`）
-- 受け入れ: `make test` の marker 一意テスト（aarch64 にも広げる）が通り、`./verify.sh --quick` が ALL PASS
+- やったこと: `gadgets_aarch64.S` に `stage_cmd` / `stage_exec` マクロを足し、段階ごとに
+  `cmd_lvN` / `argv_lvN` / `gadget_exec_cmd_lvN` を生成（マーカーは `PWNED_AARCH64_LVn`、
+  ROP 系は `PWNED_ROP_AARCH64_LVn`、Lv10 は `PWNED_LIBC_AARCH64_LV10`）。モジュールは
+  自分の段階のシンボルとマーカーを使う。`tests/test_markers_unique.py` で3アーキの一意性を固定
+- 結果: aarch64 の重複 0（`PWNED_AARCH64`×6 / `PWNED_ROP_AARCH64`×3 / `uid=`×2 を解消）、
+  `./verify.sh` は ALL PASS（skip=0）
 
 ## T.2 verify スクリプトのメタテスト
 
