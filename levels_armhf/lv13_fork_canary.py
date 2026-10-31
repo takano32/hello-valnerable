@@ -1,4 +1,4 @@
-"""fork サーバの canary を1バイトずつ総当たりする（Lv8）。
+"""fork サーバの canary を1バイトずつ総当たりする（Lv13）。
 
 題材 `hello_armhf_fork` は「長さ2バイト（リトルエンディアン）＋本体」を受け取り、
 **fork した子**で `char buf[64]` に memcpy する（溢れる）。canary は fork で子に

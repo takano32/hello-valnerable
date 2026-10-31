@@ -1,4 +1,4 @@
-"""番外: canary が無ければ戻り先を `win()` に置くだけで勝てる（Lv14）。
+"""番外: canary が無ければ戻り先を `win()` に置くだけで勝てる（Lv7）。
 
 題材 `hello_armhf_win` は No PIE・canary 無し・NX 有り。`win()` のアドレスは
 ELF のシンボルから取る（`-marm` なので Thumb ビットは付かない）。

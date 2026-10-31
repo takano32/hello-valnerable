@@ -1,4 +1,4 @@
-"""NX を mprotect で外して、スタック上のコードを走らせる（Lv16）。
+"""NX を mprotect で外して、スタック上のコードを走らせる（Lv17）。
 
 aarch64 の Lv17 / x64 の Lv1b と対。題材は `hello_armhf_nx`（NX 有効・canary 無し・
 No PIE）で、Lv3 と同じ題材。Lv3 では「NX だと弾かれる」ことを見たが、ここでは

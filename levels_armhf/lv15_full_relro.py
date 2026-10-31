@@ -1,4 +1,4 @@
-"""Full RELRO なら GOT は書けない（Lv7 の陰性対照、Lv11）。
+"""Full RELRO なら GOT は書けない（Lv12 の陰性対照、Lv15）。
 
 Lv7 と同じ攻撃（`%hn` で `printf@got` を `system` にする）を、**Full RELRO** の題材
 （`hello_armhf_fmt_full`、`-Wl,-z,relro,-z,now`）に撃つと、GOT は起動時に読み取り専用に

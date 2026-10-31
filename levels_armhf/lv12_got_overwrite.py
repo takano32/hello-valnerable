@@ -1,4 +1,4 @@
-"""部分 RELRO の GOT を書き換えて printf を system にする（Lv7）。
+"""部分 RELRO の GOT を書き換えて printf を system にする（Lv12）。
 
 題材は `hello_armhf_fmt_lazy`（`printf(buf)`、**部分 RELRO** / canary 無し / No PIE / NX）。
 `printf@got` が書き込み可能なので、書式文字列の `%hn` で GOT を書き換えられる。

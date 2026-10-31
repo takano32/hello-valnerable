@@ -1,4 +1,4 @@
-"""FORTIFY_SOURCE が止めるもの（Lv15）。x64/aarch64 の Lv22 と対。
+"""FORTIFY_SOURCE が止めるもの（Lv22）。x64/aarch64 の Lv22 と対。
 
 題材 `hello_armhf_fmt_fortify` は `hello_armhf_fmt.c` を `-O1 -D_FORTIFY_SOURCE=2` で
 ビルドしたもの（`-O1` 以上でないと `printf` が `__printf_chk` にならず、FORTIFY が効かない）。

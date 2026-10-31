@@ -1,4 +1,4 @@
-"""静的リンクの題材で syscall を ROP で直接叩く（Lv9）。
+"""静的リンクの題材で syscall を ROP で直接叩く（Lv11）。
 
 題材は `hello_armhf_static`（`-static -no-pie`、libc を静的に取り込む）。
 関数を呼ばずに **syscall を直接**積む。ガジェットは `gadgets_armhf.S` に置いた:

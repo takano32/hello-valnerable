@@ -23,7 +23,7 @@ OFF_PC = 260
 GADGET_JUMP_SP = 0x00010488
 # ガジェットが飛ぶ先は「pc を pop した直後の sp」= buf+264。
 OFF_SHELLCODE = OFF_PC + 4
-# read() 版（hello_armhf_read, Lv4）は局所変数が1つ増えるので戻り先が 4 バイトずれる。
+# read() 版（hello_armhf_read, Lv10 ret2libc）は局所変数が1つ増えるので戻り先が 4 バイトずれる。
 # vuln の epilogue は `add r7, r7, #264 ; mov sp, r7 ; pop {r7, pc}` で、
 # buf = r7+4 なので pc は buf+268 から読まれる（実測: 264 に書いた値が pc になった）。
 OFF_PC_READ = 264
