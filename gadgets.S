@@ -12,6 +12,11 @@
     .text
 
     .globl  gadget_pop_rdi
+# Lv11（引数を積んで libc の関数を呼ぶ）用の文字列
+    .globl gadget_msg_lv11
+gadget_msg_lv11:
+    .asciz "PWNED_X64_LV11"
+
 gadget_pop_rdi:
     pop     rdi
     ret

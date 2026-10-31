@@ -24,7 +24,7 @@ LESSONS = [
     ("正しい書き方（%255s）",                    {"aarch64": "Lv8",  "x64": "Lv8",  "armhf": "Lv8"}),
     ("グローバル配列にはカナリアが付かない",      {"aarch64": "Lv9",  "x64": "Lv9",  "armhf": "Lv9"}),
     ("ret2libc",                                 {"aarch64": "Lv10", "x64": "Lv3",  "armhf": "Lv10"}),
-    ("ROP チェーンで syscall を組む",            {"aarch64": "Lv11", "x64": "Lv20", "armhf": "Lv11"}),
+    ("ROP チェーンで syscall を組む",            {"aarch64": "Lv11", "x64": "Lv11", "armhf": "Lv11"}),
     ("書式文字列の書き込み（%hn）",              {"aarch64": "Lv12", "x64": "Lv12", "armhf": "Lv12"}),
     ("fork サーバの canary 総当たり",            {"aarch64": "Lv13", "x64": "Lv13", "armhf": "Lv13"}),
     ("SROP（rt_sigreturn）",                     {"aarch64": "Lv14", "x64": "Lv14", "armhf": "Lv14"}),

@@ -22,7 +22,8 @@ LEVELS = {
     "Lv3": {
         "mod": "lv02_aslr", "binary": "hello_vuln_nx", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": 'PWNED', "desc": 'NX 有効。libc に落として ret2libc（Lv2 と同じ題材スクリプト）',
+        "marker": "PWNED",
+        "desc": "NX の対照＋その答え（libc に落として ret2libc。Lv2 と同じ題材スクリプト）",
     },
     "Lv4": {
         "mod": "lv04_default_prot", "binary": "hello", "aslr": True,
@@ -101,6 +102,12 @@ LEVELS = {
         "marker": "GLOBAL_NO_CANARY_LV9",
         "desc": "番外: 溢れる先が .bss なら カナリアが付かず、300/4096 バイトでも落ちない",
     },
+    "Lv11": {
+        "mod": "lv11_rop_chain", "binary": "hello_vuln_nx", "aslr": True,
+        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
+        "marker": "PWNED_X64_LV11",
+        "desc": "ROP チェーンで引数を積んでから puts を呼び、main へ戻る",
+    },
     "Lv12": {
         "mod": "lv12_fmt_write", "binary": "hello_fmt_write", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
@@ -119,6 +126,7 @@ LEVELS = {
 # 実行順（verify_x64.sh と同じ並び）
 # 並びは講義番号（lessons.py）の順。x64 は Lv10（ret2libc）と Lv11（ROP チェーン）を
 # 独立段階にせず、Lv3/Lv5（ret2libc）と Lv20（ROP で syscall）で兼ねている。
+# 講義10（ret2libc）は Lv3 が兼ねる（x64 は NX の対照と ret2libc が同じ題材の同じ手順）
 ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9",
-         "Lv12", "Lv13", "Lv14", "Lv15", "Lv16", "Lv17", "Lv18", "Lv19",
+         "Lv11", "Lv12", "Lv13", "Lv14", "Lv15", "Lv16", "Lv17", "Lv18", "Lv19",
          "Lv20", "Lv21", "Lv22"]
