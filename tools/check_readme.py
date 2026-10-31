@@ -65,6 +65,15 @@ def check_stage_counts(src: str) -> list:
     counts = arch_counts()
     if not counts:
         return []
+    # 段階番号を講義番号（1〜22）に振り直したので、armhf のように**欠番のある**アーキがある。
+    # 「Lv1〜LvN」は最大 ID と、「N段階」は段階数と比べる。
+    max_ids = {}
+    try:
+        for arch, mod in (("aarch64", "levels_aarch64"), ("x64", "levels_x64"), ("armhf", "levels_armhf")):
+            reg = __import__(f"{mod}.registry", fromlist=["LEVELS"])
+            max_ids[arch] = max(int(k[2:]) for k in reg.LEVELS)
+    except Exception:                            # noqa: BLE001
+        max_ids = dict(counts)
     patterns = [
         (r"第5章に Lv1〜Lv(\d+) を置いています", "aarch64"),
         (r"Lv1〜Lv(\d+) の\d+段階が ALL PASS", "aarch64"),
@@ -97,8 +106,10 @@ def check_stage_counts(src: str) -> list:
             m = re.search(pat, line)
             if not m:
                 continue
-            if int(m.group(1)) != counts[arch]:
-                bad.append(f"{arch}: `Lv1〜Lv{m.group(1)}` だが registry は {counts[arch]} 段階 → {line.strip()[:60]}")
+            # 「Lv1〜LvN」は最大 ID、「N段階」は段階数と比べる
+            want = max_ids[arch] if "Lv1〜" in m.group(0) else counts[arch]
+            if int(m.group(1)) != want:
+                bad.append(f"{arch}: `{m.group(0)}` だが registry は最大 Lv{max_ids[arch]} / {counts[arch]} 段階 → {line.strip()[:60]}")
     return bad
 
 

@@ -65,7 +65,7 @@ x86_64 は `make x64 && ./verify_x64.sh --quick`、armhf（32bit ARM）は `make
 
 - **AArch64（ネイティブ）**: Lv1〜Lv22 の22段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で 10/10
 `./verify_x64.sh` で Lv2〜Lv7・Lv14（SROP、終了コード 42）・Lv17（mprotect 版）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）・Lv16（`leave; ret` のピボット）・Lv21（ret2dlresolve）・Lv13（fork の canary 総当たり）・Lv18（PIE の下位2バイト書き換え）・Lv22（FORTIFY が止めるもの）が PASS。
-- **armhf（32bit ARM・qemu-arm 越し）**: **Lv1〜Lv20 の20段階（PASS=17 / SKIP=3）**。`./verify_armhf.sh`（確率系は Lv1/Lv5/Lv12/Lv19 が各10回、Lv13 が3回。実測はすべて 10/10・3/3）。ネイティブ実行は不可（CPU が AArch32 非対応で rc=127）なので、全部 `qemu-arm -L /usr/arm-linux-gnueabihf` 経由
+- **armhf（32bit ARM・qemu-arm 越し）**: **20段階（PASS=17 / SKIP=3、番号は Lv1〜Lv22 で Lv4 と Lv20 が欠番）**。`./verify_armhf.sh`（確率系は Lv1/Lv5/Lv12/Lv19 が各10回、Lv13 が3回。実測はすべて 10/10・3/3）。ネイティブ実行は不可（CPU が AArch32 非対応で rc=127）なので、全部 `qemu-arm -L /usr/arm-linux-gnueabihf` 経由
 - **まとめて回す**: `make verify-all`（3アーキを**並列**で。実測 69 秒 vs 直列 128 秒、`--quick` 時）。夜間と同じ重い条件は `make stress`（`--repeat 2` ＋確率系10回、実測 14 分・全緑）
 - qemu 越しの検証をどこまで信用するかは [付録D.5](#d5-qemu-越しの検証をどこまで信用するか) に実測つきでまとめた
 
@@ -1430,7 +1430,7 @@ FORTIFY_WRITE_BLOCKED
 
 aarch64 が本編、x86_64 は同じ話をなぞる移植編、armhf は ARM32 の制約（Thumb・`lr`・qemu の限界）を
 足した版です。**同じ「緩和策 → 破り方」の組（講義番号 1〜22）を、3アーキで並べるとこうなります。**
-段階番号はアーキごとに独立しているので、**同じ番号が別の講義**を指します（例: `Lv15` は aarch64 では GOT 書き換え、armhf では FORTIFY）。横に並べた正は `lessons.py` で、`make list` が同じ表を出します。
+段階番号はアーキごとに独立しているので、**同じ番号が別の講義**を指します（例: `Lv15` は aarch64 では GOT 書き換え、armhf では Full RELRO の陰性対照）。横に並べた正は `lessons.py` で、`make list` が同じ表を出します。
 
 | 何を示す段階 | aarch64 | x86_64 | armhf |
 | --- | :---: | :---: | :---: |
@@ -1460,8 +1460,8 @@ aarch64 が本編、x86_64 は同じ話をなぞる移植編、armhf は ARM32 �
 **armhf の3講義は「SKIP 段階」として実装してある（実測で理由を確かめる）**
 
 qemu-arm と題材のリンカ配置の都合で、この箱では実演できません。ただ「できない」と書くだけでは
-根拠が残らないので、**Lv18〜Lv20 は「その理由が本当かを毎回測る段階」**にしてあります
-（`--level Lv18` で走らせると `RESULT: Lv18 SKIP (<理由>)`、理由が崩れたら FAIL）。
+根拠が残らないので、**Lv14 / Lv18 / Lv21 は「その理由が本当かを毎回測る段階」**にしてあります
+（`--level Lv14` で走らせると `RESULT: Lv18 SKIP (<理由>)`、理由が崩れたら FAIL）。
 
 | 段階 | 講義 | 何を測って「実演できない」と言うか |
 | --- | --- | --- |
@@ -1550,14 +1550,14 @@ $ make clean           # 生成物を削除（aarch64 のビルドと x64/ も�
 $ make verify-native                    # ホストのアーキをネイティブに（手元と CI の共通入口）
 $ QUICK=1 make verify-native            # 確率系の10回集計を省く（約1分半）
 $ make verify-all                       # aarch64 ネイティブ＋x64＋armhf を並列で（この箱では qemu 越し）
-$ ./verify_armhf.sh                     # armhf だけ（Lv1/Lv5/Lv7/Lv10 は10回、Lv8 は3回の再現性も見る）
+$ ./verify_armhf.sh                     # armhf だけ（Lv1/Lv5/Lv12/Lv19 は10回、Lv13 は3回の再現性も見る）
 $ make test                             # 切り出した部品の pytest（fmtpayload など）
 $ make lint                             # shellcheck・Python 構文・README の内部リンク
 $ make lv LV=12                         # aarch64 の単段階
 $ make x64lv LV=Lv18                   # x64 の単段階
 $ /usr/bin/python3 exploit_armhf.py --level Lv5  # armhf の単段階（qemu-arm 越し）
 $ /usr/bin/python3 exploit_aarch64.py --list     # 段階と題材・緩和策の一覧
-$ /usr/bin/python3 exploit_armhf.py --all        # armhf の20段階をまとめて（実測 18 秒、うち SKIP 3）
+$ /usr/bin/python3 exploit_armhf.py --all        # armhf の20段階をまとめて（実測 18 秒、うち SKIP 3。番号は Lv1〜Lv22 で欠番あり）
 $ /usr/bin/python3 entropy.py --arch x64 --n 50  # ベースの下位16ビットが何通りか
 ```
 
@@ -1620,7 +1620,7 @@ AArch64 版（5 章）:
 - `aarch64qemu.py` … aarch64 の題材を起動するヘルパー。aarch64 ホストでは素で、それ以外では `qemu-aarch64 -L …` 越しに起動する（`HELLO_QEMU=1` で強制）。
 - `armhfqemu.py` … armhf の題材を `qemu-arm -L /usr/arm-linux-gnueabihf` 越しに起動するヘルパー。**env を空にする**のが要点（ゲストのスタック位置が固定になり、buf のアドレスが毎回同じになる）。
 - `exploit_armhf.py` … armhf の入口（`--level Lv5` / `--all` / `--list` / `--verbose`）。実行は必ず `qemu-arm -L /usr/arm-linux-gnueabihf` 越し。
-- `levels_armhf/` … armhf の段階（**Lv1〜Lv20**、1段階 = 1モジュール `lvNN_*.py`。Lv18〜Lv20 は理由つき SKIP）。`common.py` にオフセット 260・`bx sp` ガジェットのアドレス・空白バイトを避けたシェルコード・`elf_facts()`（readelf から緩和策を読む。CI の checksec は ARM32 を読めない）・`fortify_source` 判定が入っている。
+- `levels_armhf/` … armhf の段階（**Lv1〜Lv22 の番号で20段階**、1段階 = 1モジュール `lvNN_*.py`。Lv14/Lv18/Lv21 は理由つき SKIP、Lv4 と Lv20 は他の段階が兼ねる）。`common.py` にオフセット 260・`bx sp` ガジェットのアドレス・空白バイトを避けたシェルコード・`elf_facts()`（readelf から緩和策を読む。CI の checksec は ARM32 を読めない）・`fortify_source` 判定が入っている。
 - `gadgets_armhf.S` … armhf の固定ガジェット（`bx sp` / `pop {r0,r1,r2,r7,pc}` / `svc #0; pop {r0,r7,pc}` / `pop {r1,r2,r7,pc}` / `mov r0,sp` をページ境界に切り下げる）。`-no-pie` でビルドするのでアドレスが固定になる。
 - `entropy.py` … ASLR と canary のエントロピー測定（`--arch aarch64|x64`）。ベースの下位16ビットが何通りかを出す。`entropy_aarch64.py` は互換の入口。
 - `sigframe_dump_armhf.c` … armhf の `rt_sigreturn` が読むフレームのオフセットを実測する道具（`uc_mcontext`=uc+20、`arm_pc`=uc+92、`arm_cpsr`=uc+96）。armhf の SROP が qemu で成立しないことの根拠を取るのに使った。
@@ -1791,7 +1791,7 @@ hello                                    (rc=0)
 
 - **ネイティブでは動かない。** CPU が AArch32 を持たないので exec 自体が失敗する（観測したメッセージは `required file not found`。`file` は正しく 32bit ARM と判定しているのに実行できない、という形で出る）
 - **`qemu-arm` は入っているが、binfmt には登録されていない。** この箱の `binfmt_misc` にあるのは `qemu-armeb`（big-endian）などで、little-endian の `qemu-arm` は登録されていない。だから `./hello_armhf` を直接叩くのではなく、`qemu-arm -L /usr/arm-linux-gnueabihf` を明示して呼ぶ
-**Lv1〜Lv20 を移植してある**（`levels_armhf/`。うち Lv18〜Lv20 は理由つき SKIP）。aarch64 と同じ並びだが、ARM32 はフレームもコードも別物なので、実測した値を残す。
+**Lv1〜Lv22 を移植してある**（`levels_armhf/`。うち Lv14/Lv18/Lv21 は理由つき SKIP、Lv4 と Lv20 は他の段階が兼ねる）。aarch64 と同じ並びだが、ARM32 はフレームもコードも別物なので、実測した値を残す。
 
 | 段階 | 相当 | 題材 | 実測 |
 | --- | --- | --- | --- |
@@ -1835,7 +1835,7 @@ PASS=16 FAIL=0
   - **marker 文字列を `write()` すると偽陽性になる**。marker をペイロードに置くことになり、題材の `printf("%s\n", buf)` が先にそのまま出力してしまうので、実行していなくても「成功」に見える（実際に2回踏んだ）。終了コード 7 なら取り違えようがない
 - **空白バイトとの戦い**: `mov r2, #15`（write の長さ）は **Rd=2 なので必ず `0x20` が入る**。1個だけの `pop {r2}` は gas が `ldr r2, [sp], #4`（Rt=2 → 0x20）にする。`pop {r2, r3}` は reglist が `0x0c`（CR）になる。`pop {r2, r8}` なら `0x0104` で空白が消える —— ただし長さワードの位置を命令列に合わせて手で持つ必要があり、`mov r0, #7` を1行足しただけで 4 バイトずれて `write(1, …, 0)` になった（`-strace` で発見）。最終的には **長さを扱わない `exit(7)` だけ**にして、この種の脆さを消した
 - **Lv2（PIE の対照）**: No PIE なら固定アドレスで走る（exit 7）が、PIE 版（`hello_armhf_aslr`）は同じペイロードで `rc=-11`。**これは PIE の効果であって ASLR ではない** —— qemu-arm はゲストの ASLR を効かせない（PIE ベース `0x40050d`、libc の `printf` `0x4089dce5` が 5/5 同値、`setarch -R` でも同じ）。「毎回アドレスが変わる」ことは qemu 上では観察できないので、段階の名前もそのように書いてある
-- **Lv3（NX の対照）**: `-z execstack` 版は走る（exit 7）が、`hello_armhf_nx` は同じペイロードで `rc=-11`（NX が効いている）。回避は Lv4（ret2libc）と Lv16（`mprotect` で NX を外す）で示す
+- **Lv3（NX の対照）**: `-z execstack` 版は走る（exit 7）が、`hello_armhf_nx` は同じペイロードで `rc=-11`（NX が効いている）。回避は Lv10（ret2libc）と Lv17（`mprotect` で NX を外す）で示す
 - **Lv10（ret2libc で NX を回避）**: スタックを実行せず、libc 内の `pop {r0, r4, pc}`（オフセット `0x723f4`）へ戻して `puts` に libc 内の `/bin/sh` を渡す。出力に `/bin/sh` が出るのが証拠（**ペイロードに文字列を入れていない**ので echo による偽陽性にならない）
 - **Lv10 の題材だけ `read(2)` 版**（`hello_armhf_read`）にしてある。`scanf("%s")` 版では libc のアドレスに空白バイト（0x0a / 0x0c など）が入った環境で入力が切れる —— CI のランナーでは libc base が `0x41050000` になり、`puts` の下位バイトが 0x0a になった（手元は `0x40860000` で全部きれいだった）。`read` なら生バイトを置けるので環境差に強い
 - **フレームは 4 バイトずれる**: `read` 版は局所変数が1つ増えて `vuln` の epilogue が `add r7, r7, #264 ; mov sp, r7 ; pop {r7, pc}` になり、pc は buf+268 ではなく **buf+264** から読まれる（実測: 264 に書いた値が pc になった）
@@ -1857,7 +1857,7 @@ PASS=16 FAIL=0
 - **Lv19（`%s` で任意の場所を読む）**: 同じ題材で、書式文字列の後ろに GOT のアドレスを置き `%28$s` で読む。漏れた値を「libc のシンボルのオフセット」で引いて libc ベースを出し、**`/proc/<pid>/maps` のベースと一致するか検算**する
   - **未解決の GOT を読むと PLT のスタブが返る**。部分 RELRO（lazy）だと、まだ呼ばれていない関数の GOT には `0x000103ec` のような PLT 側の値が入っている（`puts` で実際に踏んだ）。だから「すでに呼ばれた関数（setvbuf / printf / scanf）」から順に試す
   - 出力の**先頭4バイトが漏れた値**（`%s` の結果）。漏れが 3 バイトで終わる（アドレスに 0x00 がある）場合は次の候補へ進む
-- **Lv15（Full RELRO の陰性対照）**: Lv7 と同じペイロードを、`-Wl,-z,relro,-z,now` で作った `hello_armhf_fmt_full` に撃つ。GOT は起動時に読み取り専用になるので書けず、system は呼ばれない（部分 RELRO 側では同じペイロードが通る）。「RELRO を full にする」だけで GOT 書き換えが封じられることを、同じペイロードで切り分けている
+- **Lv15（Full RELRO の陰性対照）**: Lv12 と同じペイロードを、`-Wl,-z,relro,-z,now` で作った `hello_armhf_fmt_full` に撃つ。GOT は起動時に読み取り専用になるので書けず、system は呼ばれない（部分 RELRO 側では同じペイロードが通る）。「RELRO を full にする」だけで GOT 書き換えが封じられることを、同じペイロードで切り分けている
 - **ret2dlresolve は armhf で未移植**（aarch64 / x64 にはある）。理由と、実際に試したことを残す:
   - 偽の `Elf32_Rel` / `Elf32_Sym` / 文字列を置く場所が要る。定石はスタックだが、**qemu-user ではゲストのスタックが `/proc/<pid>/maps` に出ない**（見えるのはホストの `[stack]` だけ）ので、スタックのアドレスが分からない
   - 書ける領域は `.got` のページ（`0x30000-0x31000`）だけ。そこへ書くには先に `read` を ROP で呼ぶ必要がある（`armhf_pop_syscall` / `armhf_svc_continue` で組める）
