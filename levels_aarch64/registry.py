@@ -25,7 +25,7 @@ LEVELS = {
     "Lv4": {
         "mod": "lv04_default_prot", "binary": "hello_aarch64_prot", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": None, "desc": '既定防御（Canary/PIE/NX）。リーク口が無く届かないことの確認',
+        "marker": "NO_PWN_ALL_MITIGATIONS_AARCH64", "desc": '既定防御（Canary/PIE/NX）。リーク口が無く届かないことの確認',
     },
     "Lv5": {
         "mod": "lv05_fmt_leak", "binary": "hello_aarch64_fmt", "aslr": True,
@@ -45,12 +45,12 @@ LEVELS = {
     "Lv8": {
         "mod": "lv08_safe_version", "binary": "hello_aarch64_safe", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": None, "desc": '番外: scanf("%255s") の正しい書き方では溢れない',
+        "marker": "SAFE_INPUT_AARCH64", "desc": '番外: scanf("%255s") の正しい書き方では溢れない',
     },
     "Lv9": {
         "mod": "lv09_global_buf", "binary": "hello_aarch64_global", "aslr": True,
         "expect": {"relro": "full", "canary": "no", "nx": "yes", "pie": "yes"},
-        "marker": None, "desc": '番外: グローバル配列にはカナリアが付かない',
+        "marker": "GLOBAL_NO_CANARY_AARCH64", "desc": '番外: グローバル配列にはカナリアが付かない',
     },
     "Lv10": {
         "mod": "lv10_ret2libc", "binary": "hello_aarch64_read", "aslr": True,
@@ -70,7 +70,7 @@ LEVELS = {
     "Lv13": {
         "mod": "lv13_fork_canary", "binary": "hello_aarch64_fork", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": None, "desc": 'fork サーバの canary 総当たり（fork で値が変わらない）',
+        "marker": "FORK_CANARY_AARCH64", "desc": 'fork サーバの canary 総当たり（fork で値が変わらない）',
     },
     "Lv14": {
         "mod": "lv14_srop", "binary": "hello_aarch64_big", "aslr": True,

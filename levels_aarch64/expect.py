@@ -9,6 +9,21 @@ from .registry import LEVELS
 
 
 def run_simple(level: int) -> bool:
+    """段階の成否を返し、成功したら台帳のマーカーを出力する。
+
+    verify.sh は「終了コード」ではなく「台帳の marker が出力に出たか」で判定するので、
+    ここで必ず 1 行出す（Lv4/8/9 のように「攻撃が通らないことが成功」の段階は、
+    これまで何も出力しておらず、判定が終了コード任せになっていた）。
+    """
+    ok = _run_simple(level)
+    if ok:
+        marker = LEVELS[normalize(level)].get("marker") or ""
+        if marker:
+            print(marker)
+    return ok
+
+
+def _run_simple(level: int) -> bool:
     e = LEVELS[normalize(level)]
     binary, use_aslr = e["binary"], e["aslr"]
     elf = ELF(f"./{binary}", checksec=False)

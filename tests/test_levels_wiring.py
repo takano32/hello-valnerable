@@ -28,11 +28,15 @@ def test_each_entry_is_complete():
 
 
 def test_markers_are_documented():
-    """marker は「段階が内部で探す文字列」の記録（重複はあり得る）。"""
-    assert [k for k, e in LEVELS.items() if e["marker"] is None] == ["Lv4", "Lv8", "Lv9", "Lv13"]
+    """全段階に marker があり、verify はこれを出力で確認して PASS/FAIL を決める。
+
+    以前は Lv4/Lv8/Lv9/Lv13（攻撃が通らないことが成功の段階）だけ marker が None で、
+    判定が終了コード任せだった。verify.sh をマーカー判定にしたので全部埋めてある。
+    """
+    missing = [k for k, e in LEVELS.items() if not (e.get("marker") or "").strip()]
+    assert missing == [], f"marker が無い段階: {missing}"
     for key, e in LEVELS.items():
-        if e["marker"] is not None:
-            assert e["marker"].strip(), key
+        assert isinstance(e["marker"], str), key
 
 
 @pytest.mark.parametrize("key", ORDER)
