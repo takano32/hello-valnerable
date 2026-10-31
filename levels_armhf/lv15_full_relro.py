@@ -10,7 +10,7 @@ Lv7 と同じ攻撃（`%hn` で `printf@got` を `system` にする）を、**Fu
 「RELRO を full にする」だけで GOT 書き換えが封じられることを、同じペイロードで示す。
 """
 from .common import *  # noqa: F401,F403
-from .lv07_got_overwrite import build_payload, ADDR_OFF
+from .lv12_got_overwrite import build_payload, ADDR_OFF
 
 MARKER = b"PWNED_ARMHF_LV11"
 CMD = b"echo${IFS}" + MARKER

@@ -22,8 +22,8 @@ LEVELS = {
         "marker": "PWNED_ARMHF_LV3",
         "desc": "NX: execstack なら走るスタックのシェルコードが、NX では同じペイロードで止まる",
     },
-    "Lv4": {
-        "mod": "lv04_ret2libc", "binary": "hello_armhf_read", "aslr": False,
+    "Lv10": {
+        "mod": "lv10_ret2libc", "binary": "hello_armhf_read", "aslr": False,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": "PWNED_ARMHF_LV4",
         "desc": "ret2libc: read 版の題材で libc の `pop {r0, r4, pc}` から puts('/bin/sh') を呼ぶ（NX 回避）",
@@ -40,20 +40,20 @@ LEVELS = {
         "marker": "PWNED_ARMHF_LV6",
         "desc": "入力が read だと NUL 終端しない: 256 で止まる → 1 バイト潰すと canary の残りが漏れる",
     },
-    "Lv7": {
-        "mod": "lv07_got_overwrite", "binary": "hello_armhf_fmt_lazy", "aslr": True,
+    "Lv12": {
+        "mod": "lv12_got_overwrite", "binary": "hello_armhf_fmt_lazy", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": "PWNED_ARMHF_LV7",
         "desc": "部分 RELRO: %hn で printf@got を system に書き換え、次の入力をシェルで実行",
     },
-    "Lv8": {
-        "mod": "lv08_fork_canary", "binary": "hello_armhf_fork", "aslr": True,
+    "Lv13": {
+        "mod": "lv13_fork_canary", "binary": "hello_armhf_fork", "aslr": True,
         "expect": {"relro": "partial", "canary": "yes", "nx": "yes", "pie": "no"},
         "marker": "PWNED_ARMHF_LV8",
         "desc": "fork サーバの canary を1バイトずつ総当たり（32bit は3バイト×平均128回）",
     },
-    "Lv9": {
-        "mod": "lv09_static_syscall", "binary": "hello_armhf_static", "aslr": False,
+    "Lv11": {
+        "mod": "lv11_static_syscall", "binary": "hello_armhf_static", "aslr": False,
         # canary は aarch64 / x64 の静的リンク段階と同じく "yes"。これは libc.a を
         # 静的リンクした副作用で __stack_chk_fail が見えるためで、題材の関数には
         # カナリアが入っていない（README 付録C の「checksec を信じすぎない」と同じ話）。
@@ -61,73 +61,73 @@ LEVELS = {
         "marker": "PWNED_ARMHF_LV9",
         "desc": "静的リンクで syscall 直叩き: ROP で write(1, msg, 15) → exit(7)",
     },
-    "Lv10": {
-        "mod": "lv10_fmt_read", "binary": "hello_armhf_fmt_lazy", "aslr": True,
+    "Lv19": {
+        "mod": "lv19_fmt_read", "binary": "hello_armhf_fmt_lazy", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": "PWNED_ARMHF_LV10",
         "desc": "`%s` で GOT を読み、libc のベースを出す（maps と一致するか検算）",
     },
-    "Lv11": {
-        "mod": "lv11_full_relro", "binary": "hello_armhf_fmt_full", "aslr": True,
+    "Lv15": {
+        "mod": "lv15_full_relro", "binary": "hello_armhf_fmt_full", "aslr": True,
         "expect": {"relro": "full", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": "PWNED_ARMHF_LV11",
         "desc": "Full RELRO の陰性対照: 同じ GOT 書き換えが部分 RELRO では通り、Full では通らない",
     },
-    "Lv12": {
-        "mod": "lv12_safe", "binary": "hello_armhf_safe", "aslr": True,
+    "Lv8": {
+        "mod": "lv08_safe", "binary": "hello_armhf_safe", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": "PWNED_ARMHF_LV12",
         "desc": "番外: `%255s` なら 300/4096 バイトでも 255 文字で切り詰められて溢れない",
     },
-    "Lv13": {
-        "mod": "lv13_global", "binary": "hello_armhf_global", "aslr": True,
+    "Lv9": {
+        "mod": "lv09_global", "binary": "hello_armhf_global", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": "PWNED_ARMHF_LV13",
         "desc": "番外: 溢れる先が .bss のグローバルなら、300/4096 バイトでも落ちない（exit 0）",
     },
-    "Lv14": {
-        "mod": "lv14_ret2win", "binary": "hello_armhf_win", "aslr": True,
+    "Lv7": {
+        "mod": "lv07_ret2win", "binary": "hello_armhf_win", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": "PWNED_ARMHF_LV14",
         "desc": "番外: canary 無し・No PIE なら、戻り先を win() に置くだけで勝てる（offset 264）",
     },
-    "Lv15": {
-        "mod": "lv15_fortify", "binary": "hello_armhf_fmt_fortify", "aslr": True,
+    "Lv22": {
+        "mod": "lv22_fortify", "binary": "hello_armhf_fmt_fortify", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes",
                    "fortify_source": "yes"},
         "marker": "PWNED_ARMHF_LV15",
         "desc": "FORTIFY_SOURCE: 素の %p 連打は通るが、位置指定 %N$ と %n の書き込みは abort",
     },
-    "Lv16": {
-        "mod": "lv16_mprotect", "binary": "hello_armhf_nx", "aslr": True,
+    "Lv17": {
+        "mod": "lv17_mprotect", "binary": "hello_armhf_nx", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": "PWNED_ARMHF_LV16",
         "desc": "NX を ROP で mprotect(スタックのページ, RWX) してから、スタック上のコードを走らせる",
     },
-    "Lv17": {
-        "mod": "lv17_pivot", "binary": "hello_armhf_pivot", "aslr": True,
+    "Lv16": {
+        "mod": "lv16_pivot", "binary": "hello_armhf_pivot", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": "PWNED_ARMHF_LV17",
         "desc": "保存 lr を奪って sp を .bss の2段目チェーンへ移す（_dl_fixup 用に 4KB 確保）",
     },
     # 以下3件は「この環境では実演できない」ことを実測で確かめる段階（理由つき SKIP）。
     # 講義としては aarch64/x64 側にあり、armhf では qemu か題材のリンカ配置が邪魔をする。
-    "Lv18": {
-        "mod": "lv18_srop_blocked", "binary": "hello_armhf_win", "aslr": True,
+    "Lv14": {
+        "mod": "lv14_srop_blocked", "binary": "hello_armhf_win", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": "SKIP_SROP_ARMHF",
         "desc": "SROP: qemu-arm が rt_sigreturn を自分で処理するため実演不可（errno=513 を実測）",
         "skip": "qemu-arm が rt_sigreturn を自分で処理し、積んだ rt_sigframe を読まない",
     },
-    "Lv19": {
-        "mod": "lv19_pie_partial_blocked", "binary": "hello_armhf_fmt", "aslr": True,
+    "Lv18": {
+        "mod": "lv18_pie_partial_blocked", "binary": "hello_armhf_fmt", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": "SKIP_PIE_PARTIAL_ARMHF",
         "desc": "PIE 部分書き換え: qemu-arm はベース固定なので総当たりが成立しない（3回同値を実測）",
         "skip": "qemu-arm はゲストの PIE ベースを固定するため、下位2バイトの総当たりが成立しない",
     },
-    "Lv20": {
-        "mod": "lv20_dlresolve_blocked", "binary": "hello_armhf_pivot", "aslr": True,
+    "Lv21": {
+        "mod": "lv21_dlresolve_blocked", "binary": "hello_armhf_pivot", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": "SKIP_DLRESOLVE_ARMHF",
         "desc": "ret2dlresolve: .rel.plt と .bss が約130KB 離れており reloc_arg が届かない（SIGSEGV を実測）",
@@ -135,4 +135,4 @@ LEVELS = {
     },
 }
 
-ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11", "Lv12", "Lv13", "Lv14", "Lv15", "Lv16", "Lv17", "Lv18", "Lv19", "Lv20"]
+ORDER = ["Lv1", "Lv2", "Lv3", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11", "Lv12", "Lv13", "Lv14", "Lv15", "Lv16", "Lv17", "Lv18", "Lv19", "Lv21", "Lv22"]
