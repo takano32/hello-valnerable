@@ -100,7 +100,7 @@ LEVELS = {
     "Lv19": {
         "mod": "lv19_fmt_read", "binary": "hello_aarch64_fmt", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": 'uid=', "desc": '%s による任意読み出し',
+        "marker": "PWNED_FMT_READ_AARCH64", "desc": '%s による任意読み出し',
     },
     "Lv20": {
         "mod": "lv20_static_syscall", "binary": "hello_aarch64_static", "aslr": True,

@@ -26,6 +26,7 @@ def run_level18() -> bool:
             out += chunk
         if b"PWNED_PIE_AARCH64" in out:
             log.success(f"k={k} v={v:#06x} win={win_off:#x}（{k + 1} 回目で当たり）")
+            print("PWNED_PIE_AARCH64")
             io.close()
             return True
     io.close()

@@ -54,6 +54,7 @@ def run_level19() -> bool:
                     f"libc={base_libc:#x} (attempt {attempt})")
         print(f"libc 先頭 4 バイト: {magic[:4]!r}")
         io.close()
+        print("PWNED_FMT_READ_AARCH64")
         return True
     return False
 

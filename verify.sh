@@ -54,10 +54,14 @@ for lv in $(seq 1 22); do
         continue
         ;;
     esac
+    # 期待するマーカー（台帳 registry の marker）を取り出す。exit 0 だけを信じると、
+    # 失敗を検出しない段階（攻撃が失敗しても例外を出さないもの）を PASS と誤判定する。
+    marker=$("$PY" -c "from levels_aarch64 import LEVELS; print(LEVELS['Lv$lv']['marker'] or '')" 2>/dev/null)
     i=1
     ok=1
     while [ "$i" -le "$repeat" ]; do
-        if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/lv$lv.log" 2>&1; then
+        if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/lv$lv.log" 2>&1 &&
+           { [ -z "$marker" ] || grep -qF -- "$marker" "$LOGDIR/lv$lv.log"; }; then
             :
         else
             ok=0
