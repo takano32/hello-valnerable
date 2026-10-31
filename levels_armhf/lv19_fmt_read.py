@@ -11,7 +11,9 @@ libc ベースと突き合わせて確かめる（qemu はゲストのライブ�
 """
 from .common import *  # noqa: F401,F403
 
-MARKER = b"PWNED_ARMHF_LV19"
+from . import marker as stage_marker
+
+MARKER = stage_marker(19).encode()
 ADDR_OFF = 96       # 書式文字列の後ろに置くアドレス（buf 先頭から）
 IDX = 28            # buf+96 は %28$ に当たる（Lv7 と同じ実測値）
 

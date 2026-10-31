@@ -11,7 +11,9 @@ from pwn import ELF, flat, p64
 
 from .common import *  # noqa: F401,F403
 
-MARKER = b"PWNED_X64_LV11"
+from . import marker as stage_marker
+
+MARKER = stage_marker(11).encode()
 BIN = "hello_vuln_nx"
 OFFSET = 264
 

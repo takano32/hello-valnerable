@@ -23,7 +23,9 @@ from pwn import ELF, p32, flat
 
 from .common import *  # noqa: F401,F403
 
-MARKER = b"PWNED_ARMHF_LV16"
+from . import marker as stage_marker
+
+MARKER = stage_marker(16).encode()
 BIN = "hello_armhf_pivot"
 OFF_PC = 264              # read 版の保存 lr
 CHAIN_OFF = 0xF00         # 2段目のチェーンを g_stage のどこに置くか

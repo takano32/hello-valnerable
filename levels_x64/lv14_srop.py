@@ -29,6 +29,8 @@
 """
 from .common import *  # noqa: F401,F403
 
+from . import marker as stage_marker
+
 
 
 
@@ -88,7 +90,7 @@ def main():
     io.close()
 
     if rc == 42:
-        print("SROP_EXIT_42")
+        print(stage_marker(14))
         print(f"exit={rc}（sigframe で rax=60, rdi=42, rip=syscall を復元した）")
         return 0
     print(f"失敗: 終了コード {rc}")

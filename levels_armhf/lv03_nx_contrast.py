@@ -11,7 +11,9 @@ NX を回避するには ret2libc か ROP が要るが、armhf には未実装�
 """
 from .common import *  # noqa: F401,F403
 
-MARKER = b"PWNED_ARMHF_LV3"
+from . import marker as stage_marker
+
+MARKER = stage_marker(3).encode()
 
 
 def run() -> bool:

@@ -25,13 +25,13 @@ LEVELS = {
     "Lv10": {
         "mod": "lv10_ret2libc", "binary": "hello_armhf_read", "aslr": False,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": "PWNED_ARMHF_LV19",
+        "marker": "PWNED_ARMHF_LV10",
         "desc": "ret2libc: read 版の題材で libc の `pop {r0, r4, pc}` から puts('/bin/sh') を呼ぶ（NX 回避）",
     },
     "Lv4": {
         "mod": "lv04_default_defenses", "binary": "hello_armhf_prot", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": "PWNED_ARMHF_LV4",
+        "marker": "NO_PWN_ARMHF_LV4",
         "desc": "既定の防御（canary+PIE+NX+Full RELRO）では Lv1 の手が通らない（canary で abort）",
     },
     "Lv5": {
@@ -49,13 +49,13 @@ LEVELS = {
     "Lv12": {
         "mod": "lv12_fmt_write", "binary": "hello_armhf_fmt_write", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "no"},
-        "marker": "PWNED_ARMHF_LV8",
+        "marker": "PWNED_ARMHF_LV12",
         "desc": "書式文字列の書き込みでアプリのデータ(g_flag)を %hn で書き換える（Full RELRO で GOT は不可）",
     },
     "Lv13": {
         "mod": "lv13_fork_canary", "binary": "hello_armhf_fork", "aslr": True,
         "expect": {"relro": "partial", "canary": "yes", "nx": "yes", "pie": "no"},
-        "marker": "PWNED_ARMHF_LV9",
+        "marker": "PWNED_ARMHF_LV13",
         "desc": "fork サーバの canary を1バイトずつ総当たり（32bit は3バイト×平均128回）",
     },
     "Lv11": {
@@ -75,25 +75,25 @@ LEVELS = {
     "Lv19": {
         "mod": "lv19_fmt_read", "binary": "hello_armhf_fmt_lazy", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": "PWNED_ARMHF_LV10",
+        "marker": "PWNED_ARMHF_LV19",
         "desc": "`%s` で GOT を読み、libc のベースを出す（maps と一致するか検算）",
     },
     "Lv15": {
         "mod": "lv15_got_overwrite", "binary": "hello_armhf_fmt_lazy", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": "PWNED_ARMHF_LV22",
+        "marker": "PWNED_ARMHF_LV15",
         "desc": "部分 RELRO の GOT を %hn で書き換えて printf を system にする",
     },
     "Lv8": {
         "mod": "lv08_safe", "binary": "hello_armhf_safe", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": "PWNED_ARMHF_LV12",
+        "marker": "PWNED_ARMHF_LV8",
         "desc": "番外: `%255s` なら 300/4096 バイトでも 255 文字で切り詰められて溢れない",
     },
     "Lv9": {
         "mod": "lv09_global", "binary": "hello_armhf_global", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": "PWNED_ARMHF_LV13",
+        "marker": "PWNED_ARMHF_LV9",
         "desc": "番外: 溢れる先が .bss のグローバルなら、300/4096 バイトでも落ちない（exit 0）",
     },
     "Lv7": {
@@ -106,19 +106,19 @@ LEVELS = {
         "mod": "lv22_fortify", "binary": "hello_armhf_fmt_fortify", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes",
                    "fortify_source": "yes"},
-        "marker": "PWNED_ARMHF_LV15",
+        "marker": "PWNED_ARMHF_LV22",
         "desc": "FORTIFY_SOURCE: 素の %p 連打は通るが、位置指定 %N$ と %n の書き込みは abort",
     },
     "Lv17": {
         "mod": "lv17_mprotect", "binary": "hello_armhf_nx", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": "PWNED_ARMHF_LV16",
+        "marker": "PWNED_ARMHF_LV17",
         "desc": "NX を ROP で mprotect(スタックのページ, RWX) してから、スタック上のコードを走らせる",
     },
     "Lv16": {
         "mod": "lv16_pivot", "binary": "hello_armhf_pivot", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": "PWNED_ARMHF_LV17",
+        "marker": "PWNED_ARMHF_LV16",
         "desc": "保存 lr を奪って sp を .bss の2段目チェーンへ移す（_dl_fixup 用に 4KB 確保）",
     },
     # 以下3件は「この環境では実演できない」ことを実測で確かめる段階（理由つき SKIP）。

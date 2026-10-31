@@ -1,5 +1,7 @@
 """exploit_pivot.py の段階。"""
 from .common import *  # noqa: F401,F403
+
+from . import marker as stage_marker
 # -*- coding: utf-8 -*-
 """保存 rbp を壊して leave; ret で .bss にピボットする（x64 / qemu 越し）。aarch64 の Lv16 と対。
 
@@ -61,7 +63,7 @@ def main():
 
     print(out.strip()[-300:])
     if "PIVOT_X64_OK" in out and "uid=" in out:
-        print("PIVOT_LV16")
+        print(stage_marker(16))
         return 0
     print(f"失敗: rc={rc}")
     return 1

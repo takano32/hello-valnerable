@@ -15,7 +15,9 @@ canary は `0x00 | (漏れた3バイト << 8)` で組み立てる。
 """
 from .common import *  # noqa: F401,F403
 
-MARKER = b"PWNED_ARMHF_LV6"
+from . import marker as stage_marker
+
+MARKER = stage_marker(6).encode()
 BUF = 256
 
 

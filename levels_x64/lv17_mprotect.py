@@ -1,5 +1,7 @@
 """exploit_mprotect.py の段階。"""
 from .common import *  # noqa: F401,F403
+
+from . import marker as stage_marker
 # -*- coding: utf-8 -*-
 """x86_64 版 Lv1-qemu: NX を有効にしたまま mprotect で実行時に外す。
 
@@ -82,7 +84,7 @@ def attempt(sc):
     out = io.recvall(timeout=5)
     io.close()
     print(out[-120:])
-    return b"PWNED_MPROTECT_X64" in out
+    return stage_marker(17).encode() in out  # 文字列はシェルコード内（台帳の外）
 
 
 def main():

@@ -39,13 +39,19 @@ skip=0
 LEVELS="1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22"
 
 for lv in $LEVELS; do
+    # 判定マーカーは台帳（levels_armhf/registry.py）が正。`RESULT:` 行だけで判定すると、
+    # 題材が入力を echo する段階で偽陽性になり得るので、台帳の marker も要求する。
+    # SKIP_ で始まる marker は「実演できないことの確認」なので出力には出ない（要求しない）。
+    marker=$("$PY" -c "from levels_armhf import LEVELS; print(LEVELS['Lv$lv']['marker'] or '')" 2>/dev/null)
+    case "$marker" in SKIP_*) marker="" ;; esac
     i=1
     ok=1
     while [ "$i" -le "$repeat" ]; do
         out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1)
         rc=$?
         # SKIP は「この環境では実演できないことを実測で確かめた」段階なので、通った扱いにする
-        if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qE "RESULT: Lv$lv (PASS|SKIP)"; then
+        if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qE "RESULT: Lv$lv (PASS|SKIP)" &&
+           { [ -z "$marker" ] || printf '%s' "$out" | grep -qF -- "$marker"; }; then
             :
         else
             ok=0

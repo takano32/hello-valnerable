@@ -1,5 +1,7 @@
 """exploit_fmt_read.py の段階。"""
 from .common import *  # noqa: F401,F403
+
+from . import marker as stage_marker
 # -*- coding: utf-8 -*-
 """`%s` で任意の場所を読む（x64 / qemu 越し）。aarch64 の Lv19 と対。
 
@@ -93,7 +95,7 @@ def main():
         print(f"libc 先頭 4 バイト: {magic[:4]!r} (attempt {attempt})")
         io.close()
         if b"\x7fELF" in magic:
-            print("ARBITRARY_READ_LV19")
+            print(stage_marker(19))
             return 0
     print("失敗: 15 回とも条件が揃わなかった")
     return 1

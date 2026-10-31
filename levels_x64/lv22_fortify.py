@@ -16,6 +16,8 @@ FORTIFY が無効のときの話になる。
 """
 from .common import *  # noqa: F401,F403
 
+from . import marker as stage_marker
+
 BIN = "hello_fmt_fortify"
 # 素の %p 連打では 38 番目が canary。位置指定の %39$p と 1 つずれる
 # （glibc の位置指定は書式自身を数に入れる）——両方実測。
@@ -61,7 +63,7 @@ def main() -> int:
     ok = rc == -6 and ABORT_N in out
     print(f"3) %hn の書き込み: rc={rc} → {'止まった' if ok else '通ってしまった'}")
     if ok:
-        print("FORTIFY_WRITE_BLOCKED")
+        print(stage_marker(22))
     ok_all = ok_all and ok
 
     return 0 if ok_all else 1

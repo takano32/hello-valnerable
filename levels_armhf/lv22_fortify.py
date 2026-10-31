@@ -15,7 +15,9 @@ Lv7（GOT 書き換え）の手はここで消える、という対照。
 """
 from .common import *  # noqa: F401,F403
 
-MARKER = b"PWNED_ARMHF_LV22"
+from . import marker as stage_marker
+
+MARKER = stage_marker(22).encode()
 BIN = "hello_armhf_fmt_fortify"
 ABORT_NDOLLAR = b"*** invalid %N$ use detected ***"
 ABORT_N = b"*** %n in writable segments detected ***"

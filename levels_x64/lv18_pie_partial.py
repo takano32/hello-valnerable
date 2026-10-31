@@ -1,5 +1,7 @@
 """exploit_pie.py の段階。"""
 from .common import *  # noqa: F401,F403
+
+from . import marker as stage_marker
 # -*- coding: utf-8 -*-
 """PIE の下位 2 バイトだけ書き換えて戻り先を win に向ける（x64）。aarch64 の Lv18 と対。
 
@@ -76,7 +78,7 @@ def main():
         if hit:
             print(f"ベース下位 16 ビット = {cand:#06x} で当たり（fork でベースが固定）")
             io.close()
-            print("PIE_PARTIAL_LV18")
+            print(stage_marker(18))
             return 0
 
     io.close()

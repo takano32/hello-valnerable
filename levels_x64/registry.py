@@ -22,9 +22,9 @@ LEVELS = {
         "marker": 'PWNED_WITH_ASLR_ON', "desc": 'ASLR 有効。固定アドレスのガジェットで通る',
     },
     "Lv3": {
-        "mod": "lv02_aslr", "binary": "hello_vuln_nx", "aslr": True,
+        "mod": "lv03_nx", "binary": "hello_vuln_nx", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": "PWNED",
+        "marker": "PWNED_NX_AND_ASLR",
         "desc": "NX の対照＋その答え（libc に落として ret2libc。Lv2 と同じ題材スクリプト）",
     },
     "Lv4": {

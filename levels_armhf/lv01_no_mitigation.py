@@ -14,7 +14,9 @@ aarch64 の Lv1 と目的は同じだが、ARM32 は `x29/x30` ではなく `lr`
 """
 from .common import *  # noqa: F401,F403
 
-MARKER = b"PWNED_ARMHF_LV1"
+from . import marker as stage_marker
+
+MARKER = stage_marker(1).encode()
 
 
 def run() -> bool:

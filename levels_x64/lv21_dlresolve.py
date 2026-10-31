@@ -1,5 +1,7 @@
 """exploit_dl.py の段階。"""
 from .common import *  # noqa: F401,F403
+
+from . import marker as stage_marker
 # -*- coding: utf-8 -*-
 """ret2dlresolve（x64 / qemu 越し）。aarch64 の Lv21 と対。
 
@@ -66,7 +68,7 @@ def main():
         io.close()
 
         if "uid=" in out and "DLRESOLVE_X64_OK" in out:
-            print("DLRESOLVE_LV21")
+            print(stage_marker(21))
             return 0
         log.info(f"{attempt} 回目は失敗（rc={rc}、出力 {len(out)} バイト）")
     print("失敗: 3 回とも system に到達しなかった")

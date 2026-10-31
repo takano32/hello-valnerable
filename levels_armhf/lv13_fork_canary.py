@@ -14,7 +14,9 @@
 """
 from .common import *  # noqa: F401,F403
 
-MARKER = b"PWNED_ARMHF_LV13"
+from . import marker as stage_marker
+
+MARKER = stage_marker(13).encode()
 BUF = 64
 
 

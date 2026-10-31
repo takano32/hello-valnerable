@@ -9,7 +9,9 @@
 """
 from .common import *  # noqa: F401,F403
 
-MARKER = b"SAFE_INPUT_LV8"
+from . import marker as stage_marker
+
+MARKER = stage_marker(8).encode()
 
 
 def _lines(out: bytes):

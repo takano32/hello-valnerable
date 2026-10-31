@@ -18,6 +18,8 @@ from pwn import ELF, p64
 
 from .common import *  # noqa: F401,F403
 
+from . import marker as stage_marker
+
 BIN = "hello_fmt_write"
 MAIN_IDX = 45            # PIE + main
 PTR_OFF = 64             # ポインタを置くオフセット → 14 番 / 15 番の引数
@@ -63,7 +65,7 @@ def run() -> bool:
         io.close()
         if b"PWNED_X64_LV12" in out:
             log.success(f'"NO" → "YES" に書き換えて win に到達（GOT は Full RELRO で不可）')
-            print("FMT_WRITE_LV12")
+            print(stage_marker(12))
             return True
         log.info(f"{attempt}: 届かず（exit {rc}）")
 

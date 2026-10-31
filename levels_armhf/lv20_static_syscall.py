@@ -15,7 +15,9 @@
 """
 from .common import *  # noqa: F401,F403
 
-MARKER = b"PWNED_ARMHF_LV20"
+from . import marker as stage_marker
+
+MARKER = stage_marker(20).encode()
 
 
 def run() -> bool:

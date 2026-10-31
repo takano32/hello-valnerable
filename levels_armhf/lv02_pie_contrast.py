@@ -14,7 +14,9 @@ PIE が有効だとそのアドレスには何も無くて落ちる。同じペ�
 """
 from .common import *  # noqa: F401,F403
 
-MARKER = b"PWNED_ARMHF_LV2"
+from . import marker as stage_marker
+
+MARKER = stage_marker(2).encode()
 
 
 def run() -> bool:

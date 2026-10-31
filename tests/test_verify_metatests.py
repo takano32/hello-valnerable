@@ -71,13 +71,14 @@ def _stub(path: Path, body: str) -> None:
     path.chmod(0o755)
 
 
-def _markers_of_aarch64(cwd: Path) -> dict:
+def _markers_of(copy_dir: Path, package: str) -> dict:
+    """コピー側の台帳から「段階 -> marker」を取る（verify も同じ台帳を引く）。"""
     code = (
-        "import json; from levels_aarch64 import LEVELS;"
+        f"import json; from {package} import LEVELS;"
         "print(json.dumps({k: (v['marker'] or '') for k, v in LEVELS.items()}))"
     )
     out = subprocess.run(
-        [sys.executable, "-c", code], cwd=cwd, capture_output=True, text=True, check=True
+        [sys.executable, "-c", code], cwd=copy_dir, capture_output=True, text=True, check=True
     ).stdout
     return json.loads(out)
 
@@ -121,7 +122,7 @@ def test_aarch64_verify_fails_when_marker_is_missing(tmp_path):
 
 def test_aarch64_verify_passes_when_every_marker_appears(tmp_path):
     work = _copy_repo(tmp_path)
-    markers = _markers_of_aarch64(work)
+    markers = _markers_of(work, "levels_aarch64")
     (work / "_markers.json").write_text(json.dumps(markers))
     _stub(
         work / "exploit_aarch64.py",
@@ -134,15 +135,6 @@ print(m.get(lv if str(lv).startswith("Lv") else f"Lv{lv}", ""))
     r = _run("./verify.sh", work, "--quick")
     assert r.returncode == 0, f"全段階が成功したのに FAIL:\n{r.stdout[-2000:]}"
     assert "ALL PASS (skip=0" in r.stdout
-
-
-def _x64_markers(work: Path) -> dict:
-    """verify_x64.sh が `run "LvN" "MARKER"` で要求するマーカーを拾う。
-
-    Lv1 だけは特別扱い（`uid=` を見る）なので、ここでは含めない。
-    """
-    src = (work / "verify_x64.sh").read_text()
-    return dict(re.findall(r'run\s+"([^"]+)"\s+"([^"]+)"', src))
 
 
 def test_x64_verify_fails_when_stage_exits_nonzero(tmp_path):
@@ -164,7 +156,7 @@ def test_x64_verify_fails_when_marker_is_missing(tmp_path):
 
 def test_x64_verify_passes_when_every_marker_appears(tmp_path):
     work = _copy_repo(tmp_path)
-    markers = _x64_markers(work)
+    markers = _markers_of(work, "levels_x64")
     assert len(markers) >= 20, f"マーカーの抽出に失敗した: {markers}"
     (work / "_markers.json").write_text(json.dumps(markers))
     _stub(
@@ -172,7 +164,7 @@ def test_x64_verify_passes_when_every_marker_appears(tmp_path):
         "import json, sys\n" + _PARSE_LEVEL + """
 m = json.load(open("_markers.json"))
 lv = level()
-print("uid=1000" if lv == "Lv1" else m.get(lv, ""))
+print(m.get(lv, ""))
 """,
     )
     r = _run("./verify_x64.sh", work, "--quick")
@@ -202,10 +194,18 @@ def test_armhf_verify_fails_when_result_line_is_missing(tmp_path):
 @pytest.mark.skipif(shutil.which("qemu-arm") is None, reason="qemu-arm が無い")
 def test_armhf_verify_passes_when_every_stage_reports_pass(tmp_path):
     work = _copy_repo(tmp_path)
+    markers = _markers_of(work, "levels_armhf")
+    (work / "_markers.json").write_text(json.dumps(markers))
     _stub(
         work / "exploit_armhf.py",
-        "import sys\n" + _PARSE_LEVEL + """
-print(f"RESULT: {level()} PASS")
+        "import json, sys\n" + _PARSE_LEVEL + """
+m = json.load(open("_markers.json"))
+lv = level()
+mark = m.get(lv, "")
+# SKIP_ の段階は marker を出さない（verify 側も要求しない）
+if mark and not mark.startswith("SKIP_"):
+    print(mark)
+print(f"RESULT: {lv} PASS")
 """,
     )
     r = _run("./verify_armhf.sh", work, "--quick")

@@ -1,5 +1,7 @@
 """exploit_fork.py の段階。"""
 from .common import *  # noqa: F401,F403
+
+from . import marker as stage_marker
 # -*- coding: utf-8 -*-
 """fork サーバで canary を1バイトずつ総当たりする（x64 / qemu 越し）。aarch64 の Lv13 と対。
 
@@ -74,7 +76,7 @@ def main():
     srv.close()
 
     if good and bad:
-        print("FORK_CANARY_LV13")
+        print(stage_marker(13))
         return 0
     return 1
 

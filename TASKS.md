@@ -9,7 +9,7 @@ review で見つかった穴（2026-10-31 の2周目）を T.1〜 として起�
 | T.2 | verify スクリプトのメタテスト（わざと壊して FAIL することを固定） | **済み** | — |
 | T.3 | aarch64 章の不足節（Lv4 / Lv7 / Lv9）を書く | **済み** | — |
 | T.4 | モジュールの成否判定を `MARKER` 定数に統一 | **済み（aarch64）** | T.1 |
-| T.7 | x64 / armhf の判定文字列も台帳から引く（verify 側の直書きも含む） | 未着手 | T.4 |
+| T.7 | x64 / armhf の判定文字列も台帳から引く（verify 側の直書きも含む） | **済み** | T.4 |
 | T.5 | qemu 依存の注意を付録D.5 に集約し、各節から参照 | **済み** | — |
 | T.6 | 夜間 cron（`--repeat 2` 経路）の初回観測 | **済み** | — |
 
@@ -75,6 +75,28 @@ armhf Lv15）が、どれも手作業で「壊して PASS するか」を試し�
 - 結果: `make test` 118 passed、`./verify.sh --quick` ALL PASS（skip=0）
 - 残り: x64 / armhf は T.7（モジュールの文字列に加えて `verify_x64.sh` の `run "LvN" "MARKER"` も
   直書きで、台帳と三重管理になっている）
+
+## T.7 x64 / armhf の判定文字列も台帳から引く（済み）
+
+x64 は「台帳」「verify_x64.sh の `run` 行」「モジュールの print」の三重管理、armhf は
+「台帳」「モジュールの `MARKER`」の二重管理だった。
+
+- やったこと（x64）: `verify_x64.sh` に `marker_of()` を置き、`run` / `run10` / Lv1 の特別扱いも
+  台帳から引く（マーカー引数を廃止）。モジュールは `stage_marker(n)` で台帳を引く形に。台帳の
+  Lv3 は `PWNED` という緩い文字列だったので `PWNED_NX_AND_ASLR` に締めた
+- やったこと（armhf）: 台帳の marker が**旧番号のまま 8 段階でずれていた**（Lv10 が
+  `PWNED_ARMHF_LV19`、Lv12 が `PWNED_ARMHF_LV8` など）ので段階番号に直した。モジュールは
+  `MARKER = stage_marker(n).encode()`。`verify_armhf.sh` は `RESULT:` 行に加えて台帳の marker も
+  要求する（`SKIP_` で始まる marker は出力されないので除外）。Lv4 は「勝てないことが成功」なので
+  marker を `NO_PWN_ARMHF_LV4`（成功時に出す）に変え、勝ったかどうかは C 側の `win()` の文字列で見る
+- 再発防止: `tests/test_marker_source.py` を3アーキに拡張（docstring と asm の `.ascii` は除外）
+- **締めたことで本物のバグが出た（x64 Lv3）**: Lv3 は `lv02_aslr.py` を Lv2 と共有していて、
+  `run()` が `main()` を `parse_args([])` で呼んでいたため `--nx` が常に False ＝ **Lv2 の経路を
+  走っていた**。旧 marker の `PWNED` は `PWNED_WITH_ASLR_ON` にも一致するので、ずっと偽陽性で
+  PASS していた。`lv03_nx.py` に切り出し、その過程で `pop_shell_nx()` の2つの実バグも直した
+  （バイナリを `./hello_vuln_nx` と直書き → `argv()` 経由で qemu 起動、`elf.libc` → `LIBC_PATH`）
+- 結果: x64 `PASS=20 FAIL=0 SKIP=1`、armhf `PASS=19 FAIL=0 SKIP=3`、aarch64 ALL PASS (skip=0)、
+  `make test` 118 passed、`make lint`・`make warncheck` 緑
 
 ## T.5 qemu 依存の注意を付録D.5 に集約（済み）
 

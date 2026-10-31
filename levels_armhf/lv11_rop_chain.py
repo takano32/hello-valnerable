@@ -12,7 +12,9 @@ from pwn import ELF, p32, flat
 
 from .common import *  # noqa: F401,F403
 
-MARKER = b"PWNED_ARMHF_LV11"
+from . import marker as stage_marker
+
+MARKER = stage_marker(11).encode()
 BIN = "hello_armhf_read"
 
 

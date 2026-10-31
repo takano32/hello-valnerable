@@ -16,7 +16,9 @@ from pwn import ELF, p32
 
 from .common import *  # noqa: F401,F403
 
-MARKER = b"PWNED_ARMHF_LV12"
+from . import marker as stage_marker
+
+MARKER = stage_marker(12).encode()
 BIN = "hello_armhf_fmt_write"
 ADDR_OFF = 96        # 書き込み先アドレスを置く位置（buf 先頭から）
 IDX_LO = 29          # buf+96 は %29$p に当たる（この題材で実測）

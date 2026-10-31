@@ -1,5 +1,7 @@
 """exploit_fmt_lazy.py の段階。"""
 from .common import *  # noqa: F401,F403
+
+from . import marker as stage_marker
 # -*- coding: utf-8 -*-
 """部分 RELRO の GOT を書式文字列で書き換える（x64 / qemu 越し）。
 
@@ -159,7 +161,7 @@ def main():
 
         text = out.decode(errors="replace")
         if "uid=" in text:
-            print("GOT_OVERWRITE_LV15")
+            print(stage_marker(15))
             print(text.strip()[-300:])
             # 対照実験: 同じペイロードが Full RELRO 版では通らないことまで確かめる
             return 0 if control_full_relro(ret_off) else 1

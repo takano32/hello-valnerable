@@ -26,7 +26,9 @@ Lv3 では「スタック上のコードを走らせる」形が NX で止まっ
 """
 from .common import *  # noqa: F401,F403
 
-MARKER = b"PWNED_ARMHF_LV10"
+from . import marker as stage_marker
+
+MARKER = stage_marker(10).encode()
 GADGET_POP_R0_R4_PC = bytes.fromhex("1180bde8")     # pop {r0, r4, pc}
 
 

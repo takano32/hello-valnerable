@@ -1,5 +1,7 @@
 """exploit_static.py の段階。"""
 from .common import *  # noqa: F401,F403
+
+from . import marker as stage_marker
 # -*- coding: utf-8 -*-
 """静的リンク版（libc 無し）で syscall を直に組む（x64 / qemu 越し）。aarch64 の Lv20 と対。
 
@@ -60,7 +62,7 @@ def main():
     text = out.decode(errors="replace")
     print(text.strip()[-300:])
     if "uid=" in text and "STATIC_X64_OK" in text:
-        print("STATIC_SYSCALL_LV20")
+        print(stage_marker(20))
         return 0
     print(f"失敗: rc={rc}")
     return 1

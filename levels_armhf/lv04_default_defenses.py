@@ -14,7 +14,11 @@ from pwn import ELF
 
 from .common import *  # noqa: F401,F403
 
-MARKER = b"PWNED_ARMHF_LV4"
+from . import marker as stage_marker
+
+# 「勝ててしまった」ことを示す文字列は C 側の win() が出すので台帳の外。
+# 段階の成功は「勝てないこと」なので、台帳の marker は NO_PWN_ARMHF_LV4。
+WON_MARKER = b"PWNED_ARMHF_LV4"
 BIN = "hello_armhf_prot"
 
 
@@ -32,7 +36,7 @@ def run() -> bool:
     io.close()
 
     smashed = b"stack smashing detected" in out
-    won = MARKER in out
+    won = WON_MARKER in out
     log.info(f"rc={rc} / stack smashing={smashed} / 勝てた={won}")
 
     if won:
@@ -42,4 +46,5 @@ def run() -> bool:
         log.failure("canary で落ちなかった（期待: stack smashing detected）")
         return False
     log.success("既定の防御（canary + PIE + NX + Full RELRO）では、Lv1 の手は通らない")
+    print(stage_marker(4))
     return True

@@ -10,7 +10,9 @@
 """
 from .common import *  # noqa: F401,F403
 
-MARKER = b"GLOBAL_NO_CANARY_LV9"
+from . import marker as stage_marker
+
+MARKER = stage_marker(9).encode()
 
 
 def run() -> bool:
