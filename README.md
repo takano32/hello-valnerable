@@ -1827,6 +1827,7 @@ hello                                    (rc=0)
 | Lv1 緩和なし | Lv1 | `hello_armhf` | 260 バイトで `lr` を奪い `bx sp` → スタック上のコード（exit 7）|
 | Lv2 PIE の対照 | Lv2 | `hello_armhf_aslr` | No PIE は固定アドレスで通る／PIE は同じペイロードで `rc=-11`。qemu はゲスト ASLR を効かせないので「PIE の効果」として扱う |
 | Lv3 NX の対照 | Lv3 | `hello_armhf_nx` | execstack は走る／NX は `rc=-11` |
+| Lv4 既定防御（全部入り）| Lv4 | `hello_armhf_prot` | Lv1 と同じ手は canary で止まる（`*** stack smashing detected ***`、rc=-6）|
 | Lv5 書式文字列リーク | Lv5 | `hello_armhf_fmt` | 素の `%p` 69 番が canary、71 番が PIE 戻り先。同じプロセスに撃ち直す |
 | Lv6 read のリーク | Lv6 | `hello_armhf_read_def` | NUL 終端しないので 257 バイトで canary の残りが漏れる |
 | Lv7 番外（ret2win）| Lv7 | `hello_armhf_win` | canary 無し・No PIE なので offset 264 に `win`（`0x10514`）|
