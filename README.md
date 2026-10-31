@@ -17,7 +17,7 @@
 $ git clone git@github.com:takano32/hello-exploit.git && cd hello-exploit
 $ make aarch64 && ./verify.sh --quick      # 22段階を1回ずつ（実測 34 秒）
 $ ./exploit_aarch64.py --level Lv5         # 1段階だけログを読みながら見る
-$ make list                                # 3アーキの全58段階を1枚の表で見る
+$ make list                                # 3アーキの全62段階を、講義番号で横に揃えて見る
 ```
 
 x86_64 は `make x64 && ./verify_x64.sh --quick`、armhf（32bit ARM）は `make armhf && ./verify_armhf.sh --quick`。
@@ -1482,7 +1482,7 @@ qemu-arm と題材のリンカ配置の都合で、この箱では実演でき�
 | `./verify_x64.sh --repeat 2` | 全段階を2回ずつ。1回でも落ちたら FAIL（夜間で使う） | タイミング依存の取りこぼし検出 |
 | `make stress` | 夜間 cron と同じ条件をローカルで（3アーキ並列・`--repeat 2`・確率系10回） | 出す前の重い通し確認 |
 | `make list` | **講義番号で横に揃えた表**（`lessons.py`）。同じ行が同じ講義で、そのアーキに無いものは `—` | 不足が一目で分かる |
-| `make list-by-arch` | アーキごとの縦一覧（題材・緩和策・説明つき、合計59段階） | 1アーキを掘るとき |
+| `make list-by-arch` | アーキごとの縦一覧（題材・緩和策・説明つき、合計62段階） | 1アーキを掘るとき |
 | `make tools` | 計測用の道具（`sigframe_dump` 系と `cet_probe`）をアーキごとの正しいコンパイラで `tools/bin/` に作る | 付録C の実測を自分で取り直すとき |
 
 `make x64 X64CC=cc` のように `X64CC` を差し替えると、x86_64 ホストでは cross の gcc 無しで x64 をビルドできる。
@@ -1557,7 +1557,7 @@ $ make lv LV=12                         # aarch64 の単段階
 $ make x64lv LV=Lv18                   # x64 の単段階
 $ /usr/bin/python3 exploit_armhf.py --level Lv5  # armhf の単段階（qemu-arm 越し）
 $ /usr/bin/python3 exploit_aarch64.py --list     # 段階と題材・緩和策の一覧
-$ /usr/bin/python3 exploit_armhf.py --all        # armhf の16段階をまとめて（実測 40 秒）
+$ /usr/bin/python3 exploit_armhf.py --all        # armhf の20段階をまとめて（実測 18 秒、うち SKIP 3）
 $ /usr/bin/python3 entropy.py --arch x64 --n 50  # ベースの下位16ビットが何通りか
 ```
 
@@ -1620,7 +1620,7 @@ AArch64 版（5 章）:
 - `aarch64qemu.py` … aarch64 の題材を起動するヘルパー。aarch64 ホストでは素で、それ以外では `qemu-aarch64 -L …` 越しに起動する（`HELLO_QEMU=1` で強制）。
 - `armhfqemu.py` … armhf の題材を `qemu-arm -L /usr/arm-linux-gnueabihf` 越しに起動するヘルパー。**env を空にする**のが要点（ゲストのスタック位置が固定になり、buf のアドレスが毎回同じになる）。
 - `exploit_armhf.py` … armhf の入口（`--level Lv5` / `--all` / `--list` / `--verbose`）。実行は必ず `qemu-arm -L /usr/arm-linux-gnueabihf` 越し。
-- `levels_armhf/` … armhf の段階（**Lv1〜Lv16**、1段階 = 1モジュール `lvNN_*.py`）。`common.py` にオフセット 260・`bx sp` ガジェットのアドレス・空白バイトを避けたシェルコード・`elf_facts()`（readelf から緩和策を読む。CI の checksec は ARM32 を読めない）・`fortify_source` 判定が入っている。
+- `levels_armhf/` … armhf の段階（**Lv1〜Lv20**、1段階 = 1モジュール `lvNN_*.py`。Lv18〜Lv20 は理由つき SKIP）。`common.py` にオフセット 260・`bx sp` ガジェットのアドレス・空白バイトを避けたシェルコード・`elf_facts()`（readelf から緩和策を読む。CI の checksec は ARM32 を読めない）・`fortify_source` 判定が入っている。
 - `gadgets_armhf.S` … armhf の固定ガジェット（`bx sp` / `pop {r0,r1,r2,r7,pc}` / `svc #0; pop {r0,r7,pc}` / `pop {r1,r2,r7,pc}` / `mov r0,sp` をページ境界に切り下げる）。`-no-pie` でビルドするのでアドレスが固定になる。
 - `entropy.py` … ASLR と canary のエントロピー測定（`--arch aarch64|x64`）。ベースの下位16ビットが何通りかを出す。`entropy_aarch64.py` は互換の入口。
 - `sigframe_dump_armhf.c` … armhf の `rt_sigreturn` が読むフレームのオフセットを実測する道具（`uc_mcontext`=uc+20、`arm_pc`=uc+92、`arm_cpsr`=uc+96）。armhf の SROP が qemu で成立しないことの根拠を取るのに使った。

@@ -73,9 +73,16 @@ def check_stage_counts(src: str) -> list:
         (r"\*\*Lv1〜Lv(\d+) を移植してある\*\*", "armhf"),
         (r"いまは Lv(\d+) だけ", "armhf"),
         (r"clean build してから (\d+) 段階", "aarch64"),
+        (r"armhf の(\d+)段階をまとめて", "armhf"),
+        (r"`levels_armhf/`[^。]*\*\*Lv1〜Lv(\d+)\*\*", "armhf"),
     ]
     bad = []
+    total = sum(counts.values())
     for line in src.splitlines():
+        # 「3アーキの全N段階」「合計N段階」は3アーキの合計と比べる
+        for m in re.finditer(r"(?:3アーキの全|合計)(\d+)段階", line):
+            if int(m.group(1)) != total:
+                bad.append(f"全体: `{m.group(0)}` だが合計は {total} 段階 → {line.strip()[:60]}")
         # 「21 段階 PASS + SKIP 1」は合計が、「21/22」は分母が全段階数と合うことを見る
         # （逆向きの実測が 20/21 や 20 段階 PASS のまま古くなっていた）。
         want = counts["aarch64"]

@@ -34,6 +34,8 @@ def test_detects_stale_counts(text):
     "実測は **20 段階 PASS + SKIP 1**（SKIP は Lv14 の SROP）",   # aarch64 は 22
     "逆向き（aarch64 を x86_64 ホストで）は 20/21（SKIP 1）。",     # 分母は 22
     "clean build してから 13 段階を順に実行し",                     # aarch64 は 22
+    "3アーキの全58段階を1枚の表で見る",                              # 合計は 62
+    "$ exploit_armhf.py --all  # armhf の16段階をまとめて",          # armhf は 20
 ])
 def test_detects_stale_pass_counts(text):
     assert check_readme.check_stage_counts(text), f"古い段階数を検出できていない: {text}"
