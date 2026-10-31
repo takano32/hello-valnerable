@@ -13,7 +13,10 @@ def run_level10() -> bool:
     """
     elf = ELF("./hello_aarch64_read", checksec=False)
     libc = ELF(LIBC_PATH, checksec=False)
-    cmd = b"id; uname -m; echo PWNED_LIBC_AARCH64"
+    # 空白を ${IFS} にして 1 トークンで送る。シェルが動けば展開されて
+    # "PWNED_LIBC_AARCH64 OK" が出るが、動かない場合の echo は ${IFS} のままなので
+    # マーカー入りの文字列がそのまま現れない（echo による偽陽性を防ぐ）。
+    cmd = b"id;uname${IFS}-m;echo${IFS}PWNED_LIBC_AARCH64${IFS}OK"
 
     for attempt in range(1, 21):
         io = process("./hello_aarch64_read", stdout=PIPE)
