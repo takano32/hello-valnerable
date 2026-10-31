@@ -2,6 +2,8 @@
 
 from .common import *  # noqa: F401,F403
 
+from . import marker as stage_marker
+
 
 from .expect import run_simple
 
@@ -30,14 +32,14 @@ def run_level2_contrast() -> bool:
         return st, out
 
     st, out = shoot("./hello_aarch64")
-    ok_no_pie = "PWNED_AARCH64_LV2" in out
+    ok_no_pie = stage_marker(2) in out
     log.info(f"no-pie: exit={st} 乗っ取り={'成功' if ok_no_pie else '失敗'}")
 
     # 固定アドレスは PIE ベースと無関係なので SIGSEGV で死ぬ。qemu 越しの遅さで
     # -9（タイムアウト）になることがあるため、最大3回まで試す。
     st, out = shoot("./hello_aarch64_pie", tries=3)
     ok_pie = st == -11
-    log.info(f"pie: exit={st} 乗っ取り={'成功' if 'PWNED_AARCH64' in out else '失敗'}")
+    log.info(f"pie: exit={st} 乗っ取り={'成功' if stage_marker(2) in out else '失敗'}")
     results = {"no-pie": ok_no_pie, "pie": ok_pie}
 
     log.info("Lv2 対照: ASLR 有効でも No PIE なら固定アドレスで届く。PIE なら届かない")

@@ -2,6 +2,8 @@
 
 from .common import *  # noqa: F401,F403
 
+from . import marker as stage_marker
+
 def run_level18() -> bool:
     """PIE の下位 16 ビットだけ書き換えて総当たりする。
 
@@ -24,9 +26,9 @@ def run_level18() -> bool:
             if not chunk:
                 break
             out += chunk
-        if b"PWNED_PIE_AARCH64" in out:
+        if stage_marker(18).encode() in out:
             log.success(f"k={k} v={v:#06x} win={win_off:#x}（{k + 1} 回目で当たり）")
-            print("PWNED_PIE_AARCH64")
+            print(stage_marker(18))
             io.close()
             return True
     io.close()

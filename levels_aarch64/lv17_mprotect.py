@@ -2,6 +2,8 @@
 
 from .common import *  # noqa: F401,F403
 
+from . import marker as stage_marker
+
 def run_level17() -> bool:
     """mprotect で NX を実行時に外す。
 
@@ -62,7 +64,7 @@ def run_level17() -> bool:
         io.shutdown("send")
         out = io.recvall(timeout=5).decode(errors="replace")
         print(out[-160:])
-        return "PWNED_MPROTECT_AARCH64" in out
+        return stage_marker(17) in out  # 文字列はシェルコード内にあるので台帳からは作れない
     return False
 
 

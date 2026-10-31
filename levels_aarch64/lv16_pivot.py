@@ -2,6 +2,8 @@
 
 from .common import *  # noqa: F401,F403
 
+from . import marker as stage_marker
+
 def run_level16() -> bool:
     """フレームポインタ経由のスタックピボット。
 
@@ -32,7 +34,7 @@ def run_level16() -> bool:
     io.shutdown("send")
     out = io.recvall(timeout=5).decode(errors="replace")
     print(out[-200:])
-    return "PWNED_ROP_AARCH64_LV16" in out
+    return stage_marker(16) in out
 
 
 def run() -> bool:

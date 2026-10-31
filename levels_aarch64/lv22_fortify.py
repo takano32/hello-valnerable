@@ -14,6 +14,8 @@ glibc の位置指定は書式自身を数に入れる）—— 両方実測。
 """
 from .common import *  # noqa: F401,F403
 
+from . import marker as stage_marker
+
 BIN = "hello_aarch64_fmt_fortify"
 CANARY_ARG = 40                      # 素の %p 連打では 40 番目（位置指定は %41$p）
 POS_SPEC = b"%41$p"                  # Lv5 で使っている位置指定
@@ -58,7 +60,7 @@ def run() -> bool:
     ok = rc == -6 and ABORT_N in out
     log.info(f"3) %hn の書き込み: rc={rc} → {'止まった' if ok else '通ってしまった'}")
     if ok:
-        print("FORTIFY_WRITE_BLOCKED")
+        print(stage_marker(22))
     ok_all = ok_all and ok
 
     return ok_all

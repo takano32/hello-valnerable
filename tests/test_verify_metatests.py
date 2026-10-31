@@ -13,6 +13,8 @@ ret2plt の echo 衝突／armhf Lv15）が、どれも手作業で「わざと�
 """
 
 import json
+import os
+import platform
 import re
 import shutil
 import subprocess
@@ -25,6 +27,17 @@ REPO = Path(__file__).resolve().parents[1]
 
 # verify は 1 段階あたり最大 120 秒で timeout する。スタブはすぐ返るので待ちは短い。
 TIMEOUT = 300
+
+
+def _env() -> dict:
+    """verify.sh のビルド環境。CI（x86_64 ランナー）は `AARCH64_CC=aarch64-linux-gnu-gcc` を
+    渡して aarch64 をクロスビルドしている（workflow の job env と同じ）。Makefile の既定は
+    `AARCH64_CC ?= cc` なので、ここで渡さないとホストの cc が aarch64 の asm を組み立てようとして
+    `no such instruction` で落ちる（CI で実際に踏んだ）。"""
+    env = dict(os.environ)
+    if platform.machine() != "aarch64" and shutil.which("aarch64-linux-gnu-gcc"):
+        env.setdefault("AARCH64_CC", "aarch64-linux-gnu-gcc")
+    return env
 
 
 def _copy_repo(dst: Path) -> Path:
@@ -49,6 +62,7 @@ def _run(script: str, cwd: Path, *args: str) -> subprocess.CompletedProcess:
         capture_output=True,
         text=True,
         timeout=TIMEOUT,
+        env=_env(),
     )
 
 

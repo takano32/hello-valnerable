@@ -2,6 +2,8 @@
 
 from .common import *  # noqa: F401,F403
 
+from . import marker as stage_marker
+
 def run_level11() -> bool:
     """ROP チェーンで execve("/bin/sh", argv, NULL) を組み立てる。
 
@@ -36,7 +38,7 @@ def run_level11() -> bool:
     io.shutdown("send")
     out = io.recvall(timeout=5).decode(errors="replace")
     print(out[-200:])
-    return "PWNED_ROP_AARCH64_LV11" in out
+    return stage_marker(11) in out
 
 
 def run() -> bool:

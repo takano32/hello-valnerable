@@ -2,6 +2,8 @@
 
 from .common import *  # noqa: F401,F403
 
+from . import marker as stage_marker
+
 def run_level12() -> bool:
     """書式文字列の「書き込み」側。%hn で戻り先（vuln の保存 x30）を書き換える。
 
@@ -43,7 +45,7 @@ def run_level12() -> bool:
         io.shutdown("send")
         out = io.recvall(timeout=5).decode(errors="replace")
         print(out[-150:])
-        return "PWNED_AARCH64_LV12" in out
+        return stage_marker(12) in out
     return False
 
 

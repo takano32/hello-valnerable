@@ -2,6 +2,8 @@
 
 from .common import *  # noqa: F401,F403
 
+from . import marker as stage_marker
+
 def run_level20() -> bool:
     """静的リンク版: libc が無いので syscall を直接組む。
 
@@ -35,7 +37,7 @@ def run_level20() -> bool:
     out = io.recvall(timeout=6).decode(errors="replace")
     log.success(f"execve via libc.a の svc={svc:#x}（PIE 無し・libc.so 無し）")
     print(out[-200:])
-    return "PWNED_STATIC_AARCH64" in out
+    return stage_marker(20) in out
 
 
 def run() -> bool:

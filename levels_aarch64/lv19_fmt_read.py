@@ -2,6 +2,8 @@
 
 from .common import *  # noqa: F401,F403
 
+from . import marker as stage_marker
+
 def run_level19() -> bool:
     """%s で任意の場所を読む。
 
@@ -54,7 +56,7 @@ def run_level19() -> bool:
                     f"libc={base_libc:#x} (attempt {attempt})")
         print(f"libc 先頭 4 バイト: {magic[:4]!r}")
         io.close()
-        print("PWNED_FMT_READ_AARCH64")
+        print(stage_marker(19))
         return True
     return False
 

@@ -2,6 +2,8 @@
 
 from .common import *  # noqa: F401,F403
 
+from . import marker as stage_marker
+
 def run_level6() -> bool:
     """read() 版: canary を漏らして戻し、x30 から PIE を漏らし、乗っ取る。
 
@@ -46,7 +48,7 @@ def run_level6() -> bool:
             out3 = ""
         log.success(f"canary={canary.hex()} pie={pie:#x} (attempt {attempt})")
         print(out3[-300:])
-        return "PWNED_AARCH64_LV6" in out3
+        return stage_marker(6) in out3
     return False
 
 

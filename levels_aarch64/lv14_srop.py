@@ -2,6 +2,8 @@
 
 from .common import *  # noqa: F401,F403
 
+from . import marker as stage_marker
+
 def sigframe_aarch64(pc: int, sp: int, regs: dict) -> bytes:
     """aarch64 の rt_sigframe を組む（カーネルが実際に積むフレームをダンプして確定した配置）。
 
@@ -71,7 +73,7 @@ def run_level14() -> bool:
         io.shutdown("send")
         out = io.recvall(timeout=5).decode(errors="replace")
         print(out[-150:])
-        return "PWNED_ROP_AARCH64_LV14" in out
+        return stage_marker(14) in out
     return False
 
 

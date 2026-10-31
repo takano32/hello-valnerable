@@ -8,7 +8,8 @@ review で見つかった穴（2026-10-31 の2周目）を T.1〜 として起�
 | T.1 | aarch64 のマーカーを段階ごとに固有にする | **済み** | — |
 | T.2 | verify スクリプトのメタテスト（わざと壊して FAIL することを固定） | **済み** | — |
 | T.3 | aarch64 章の不足節（Lv4 / Lv7 / Lv9）を書く | **済み** | — |
-| T.4 | モジュールの成否判定を `MARKER` 定数に統一 | 未着手 | T.1 |
+| T.4 | モジュールの成否判定を `MARKER` 定数に統一 | **済み（aarch64）** | T.1 |
+| T.7 | x64 / armhf の判定文字列も台帳から引く（verify 側の直書きも含む） | 未着手 | T.4 |
 | T.5 | qemu 依存の注意を付録D.5 に集約し、各節から参照 | 未着手 | — |
 | T.6 | 夜間 cron（`--repeat 2` 経路）の初回観測 | 待ち（18:00 UTC） | — |
 
@@ -40,6 +41,9 @@ armhf Lv15）が、どれも手作業で「壊して PASS するか」を試し�
   `verify.sh` の `exit "$fail"` を外す → `test_aarch64_verify_fails_when_stage_exits_nonzero` が失敗、
   `grep -qF -- "$marker"` を `true` に置換 → `test_aarch64_verify_fails_when_marker_is_missing` が失敗。
   どちらも復元後に緑
+- CI で踏んだ: x86_64 ランナーでは Makefile の既定 `AARCH64_CC ?= cc` のままなので、aarch64 の asm を
+  ホストの cc が組もうとして `no such instruction: 'ldp x30,xzr,[sp],'` で build FAIL。workflow の job env
+  と同じ `AARCH64_CC=aarch64-linux-gnu-gcc` をメタテスト側でも渡すよう修正（`_env()`）
 
 ## T.3 aarch64 章の不足節（Lv4 / Lv7 / Lv9）（済み）
 
@@ -55,13 +59,22 @@ armhf Lv15）が、どれも手作業で「壊して PASS するか」を試し�
   5.1〜5.4 がまとめて受け持つので例外）
 - 結果: `make lint` は内部リンク 90 見出しすべて解決、`make test` 117 passed
 
-## T.4 モジュールの成否判定を `MARKER` 定数に統一
+## T.4 モジュールの成否判定を `MARKER` 定数に統一（aarch64 は済み）
 
 現状は各モジュールが成功判定の文字列を直書きしていて、台帳の `marker` と二重管理になっている
 （片方だけ直すと静かにずれる）。
 
 - やること: 各モジュールが台帳の `marker` を参照して判定する形に寄せる（無理な段階は「なぜ違うか」をコメント）
 - 依存: T.1（マーカーが一意になってから）
+- aarch64 でやったこと: モジュールは `from . import marker as stage_marker` で台帳を引き、判定・出力とも
+  その文字列を使う（expect.py / lv02,05,06,11,12,13,14,16,17,18,19,20,21,22）。Lv10 と Lv15 は
+  `uid=` のまま（payload の echo で marker が現れ得るため。理由をコメント）。Lv17 の
+  `PWNED_MPROTECT_AARCH64` はシェルコードの `.ascii` なので直書き（判定は台帳側）。lv10 にあった
+  未使用の `cmd` も削除した
+- 再発防止: `tests/test_marker_source.py`（モジュールが台帳の marker を直書きしていないか）
+- 結果: `make test` 118 passed、`./verify.sh --quick` ALL PASS（skip=0）
+- 残り: x64 / armhf は T.7（モジュールの文字列に加えて `verify_x64.sh` の `run "LvN" "MARKER"` も
+  直書きで、台帳と三重管理になっている）
 
 ## T.5 qemu 依存の注意を付録D.5 に集約
 

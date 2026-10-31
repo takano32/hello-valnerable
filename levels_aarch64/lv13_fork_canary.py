@@ -2,6 +2,8 @@
 
 from .common import *  # noqa: F401,F403
 
+from . import marker as stage_marker
+
 def run_level13() -> bool:
     """fork サーバの canary 総当たり。
 
@@ -48,6 +50,6 @@ def run_level13() -> bool:
 def run() -> bool:
     ok = run_level13()
     if ok:
-        # verify.sh は台帳の marker が出力に出たかで判定する
-        print("FORK_CANARY_AARCH64")
+        # verify.sh は台帳の marker が出力に出たかで判定する（文字列は台帳から引く）
+        print(stage_marker(13))
     return ok

