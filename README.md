@@ -966,9 +966,9 @@ $ python3 -c 'print("A"*20000)' | ./hello_global   # → malloc(): corrupted top
 
 ## 5. AArch64（ARM64）版を攻略する
 
-> 🗺️ **どの節がどの段階か**: Lv1 は 5.1〜5.4（`main` 単体では取れない理由と `scanf` の罠）、Lv2 / Lv3 は 5.9・5.11 の対照実験、Lv4 は 5.5、Lv5 は 5.6、Lv6 は 5.8、Lv7（ret2win）と Lv9（グローバル）は第4章の番外編と同じ題材、Lv8 は 5.12、Lv10 は 5.10、Lv11〜Lv21 は 5.13〜5.23、Lv22 は 5.26。
+> 🗺️ **どの節がどの段階か**: Lv1 は 5.1〜5.4（`main` 単体では取れない理由と `scanf` の罠）、Lv2 / Lv3 は 5.11・5.13 の対照実験、Lv4 は 5.6、Lv5 は 5.7、Lv6 は 5.9、Lv7 は 5.10、Lv8 は 5.14、Lv9 は 5.15、Lv10 は 5.12、Lv11〜Lv21 は 5.16〜5.26、Lv22 は 5.29。段階の対応表は 5.27。
 
-ARM のサーバ・Apple Silicon・スマホは AArch64 なので、同じ題材を ARM で動かすと**攻撃の形が変わる**。ここは付録ではなく本文として扱う。x86_64 と同じ並びで Lv1〜Lv6 と番外を揃え、そのうえで ARM だけの拡張（Lv10〜Lv21）と FORTIFY の段階（Lv22）を足してある。段階の対応は 5.23 の表を見てほしい。実測環境は Ubuntu 26.04 / gcc 15.2 / aarch64。
+ARM のサーバ・Apple Silicon・スマホは AArch64 なので、同じ題材を ARM で動かすと**攻撃の形が変わる**。ここは付録ではなく本文として扱う。x86_64 と同じ並びで Lv1〜Lv6 と番外を揃え、そのうえで ARM だけの拡張（Lv10〜Lv21）と FORTIFY の段階（Lv22）を足してある。段階の対応は 5.27 の表を見てほしい。実測環境は Ubuntu 26.04 / gcc 15.2 / aarch64。
 
 ```console
 $ make aarch64                      # hello_aarch64 をビルド（x86_64 ホストでは不可）
@@ -1002,7 +1002,22 @@ libc の `system` は `base + offset` で `0x40000009bf90` のようになり、
 
 `make aarch64` は Canary / NX / PIE を外した版。デフォルト防御のままでは x86_64 版と同じくリーク口が無いと詰まる。PAC（ARMv8.3）や BTI が有効な環境では、さらに別の壁が増える。
 
-### 5.6. Lv5（書式文字列）は x86_64 と同じ流れで通る
+### 5.6. Lv4: 既定防御フルでは届かない（カナリアで abort）
+
+`hello_aarch64_prot` は [`hello_aarch64.c`](./hello_aarch64.c) を**既定の緩和策のまま**ビルドしたもの。`checksec` の実測は Full RELRO / Canary / NX / PIE。Lv1 と同じペイロード（264 バイト + 固定ガジェット）を送っても、`vuln` から戻るときにカナリアの検査で止まる。
+
+```console
+$ /usr/bin/python3 exploit_aarch64.py --level 4
+[*] exit status = -6
+*** stack smashing detected ***: terminated
+[*] Lv4: 乗っ取り不可（カナリアで abort）
+NO_PWN_ALL_MITIGATIONS_AARCH64
+RESULT: Lv4 PASS
+```
+
+この段階の「成功」は**落とせないこと**。台帳の marker は `NO_PWN_ALL_MITIGATIONS_AARCH64` で、`verify.sh` はその文字列が出力に出たかで判定するので、攻撃が通らない段階でも成功時に 1 行出す（判定を終了コード任せにすると、失敗を検出しない段階が PASS し得る）。ここを崩すにはリーク口が要る、というのが 5.7 以降の話。
+
+### 5.7. Lv5（書式文字列）は x86_64 と同じ流れで通る
 
 `printf(buf)` 版（[`hello_aarch64_fmt.c`](./hello_aarch64_fmt.c)、デフォルト防御フルのまま）は、位置指定で必要な 2 個だけ取れる。
 
@@ -1018,11 +1033,11 @@ PWNED_AARCH64
 - そこから PIE ベースを引いて、`gadget_exec_cmd` に飛ばす
 - カナリアもアドレスも `scanf("%s")` を通るので、空白バイトが混ざったら**プロセスごと引き直す**。リークと本番は同一プロセスで行う（カナリアも PIE もプロセス固有）
 
-### 5.7. ガジェットのオフセットは 0x0a / 0x0b を避ける
+### 5.8. ガジェットのオフセットは 0x0a / 0x0b を避ける
 
 PIE ベースはページ境界なので、オフセットの下位 2 バイトがそのままアドレスに出る。`0xa08` は 2 バイト目が `0x0a`、`0xb08` は `0x0b` で、どちらも空白文字。`gadgets_aarch64.S` では `.space 0x67c` を挟んで、非 PIE 版 `0xe08` / PIE 版 `0x1084` に置いてある。x86 で `0x0a` を避けるのと同じ話だが、ARM は `0x0b`（VT）も食らう。
 
-### 5.8. Lv6（`read(0, buf, 512)`）: canary を漏らして戻し、x30 から PIE を漏らして陥落
+### 5.9. Lv6（`read(0, buf, 512)`）: canary を漏らして戻し、x30 から PIE を漏らして陥落
 
 フレームは `buf = sp+8`、カナリア `sp+264`、保存 x29 `sp+272`、x30 `sp+280`。buf からのオフセットは 256 / 264 / 272。実測はこうなった（`hello_aarch64_read`、送った長さ → echo 長 → 漏れた量）。
 
@@ -1048,7 +1063,23 @@ PIE ベースはページ境界なので、オフセットの下位 2 バイト�
 
 `read()` は空白文字の制約が無いので、`scanf("%s")` 版のようにアドレスの引き直しは要らない。実測は1回目で決まり、`py=0xc21479f70000` から `PWNED_AARCH64` が出て exit 0。Lv6 も x86_64 版と同じく「リークして乗っ取る」段階として成立する。
 
-### 5.9. Lv3 の対照実験: NX が止めるのは「スタック上のコード」
+### 5.10. Lv7: ret2win（`win()` を戻り先にするだけ）
+
+[`hello_aarch64_win.c`](./hello_aarch64_win.c) は `system("id; uname -m; echo PWNED_RET2WIN_AARCH64")` を呼んで `_exit(0)` する `win()` を持つ。カナリアと PIE を外してビルドしてあるので `win` のアドレスは固定（`checksec` の実測は Partial RELRO / Canary 無し / NX / No PIE）。やることは Lv1 と同じで、264 バイトのあとに `p64(win)` を置くだけ。
+
+```console
+$ /usr/bin/python3 exploit_aarch64.py --level 7
+[+] Starting local process './hello_aarch64_win': pid 2863350
+uid=1001(takano32) ...
+aarch64
+PWNED_RET2WIN_AARCH64
+```
+
+`win` のアドレスに空白バイト（`0x09`〜`0x0d`, `0x20`）が入ると `scanf("%s")` がそこで切れるので、段階は `clean()` で検査してから送り、汚れていたら「ガジェットのアドレスに空白バイトが入っている」で失敗にする。`win` から戻る先は無いので、関数の中で `_exit(0)` して終わる。
+
+PIE が有効なら `win` のアドレスも毎回変わるので、結局リークが要る（第4章の番外編と同じ話）。
+
+### 5.11. Lv3 の対照実験: NX が止めるのは「スタック上のコード」
 
 Lv3 は「NX 有効でも .text のガジェットなら通る」だけでは、NX が何を止めるのかが見えない。そこで同じペイロードをスタック上のコードに向けて撃ち、`-z execstack` 版と `_nx` 版を並べる。
 
@@ -1065,7 +1096,7 @@ RESULT: Lv3 PASS
 
 シェルコードは `write(1, "PWNED_STACK_AARCH64", 19)` して `exit(0)` するだけの 47 バイト。ここにも aarch64 らしい制約が出ていて、`scanf("%s")` は空白文字で入力を切るので、命令のバイトに `0x09`-`0x0d` / `0x20` を含められない。`mov x0, #1` は `0xd2800020` で LSB が `0x20`、`mov x8, #93`（exit）は `0xd2800ba8` で `0x0b` を含むため、そのままでは書けない。そこで `eor x0, x0, x0` + `add x0, x0, #1` で 1 を作り、exit は write で使った `x8=64` に `add x8, x8, #29` して 93 にしている。
 
-### 5.10. Lv10: libc を漏らして ret2libc
+### 5.12. Lv10: libc を漏らして ret2libc
 
 x86_64 版の Lv3 は「NX があるので libc に落とす」だった。aarch64 版でも同じところまで行ける。`hello_aarch64_read`（防御フル）から 3 種類のリークを取って、`system("...")` を呼ぶ。
 
@@ -1089,7 +1120,7 @@ PWNED_LIBC_AARCH64
 
 `system` から戻る先は用意していないので、コマンド実行後にプロセスは SIGBUS で落ちる。マーカーが出たことで乗っ取りを判定している。
 
-### 5.11. Lv2 の対照実験: ASLR が効くのは PIE のときだけ
+### 5.13. Lv2 の対照実験: ASLR が効くのは PIE のときだけ
 
 Lv2 は「ASLR 有効でも同じペイロードで通る」だが、それだけだと ASLR が何に効くのか分からない。PIE だけを有効化した `hello_aarch64_pie` を足して、同じ固定アドレスを撃ち比べる。
 
@@ -1104,7 +1135,7 @@ RESULT: Lv2 PASS
 
 差は `-fPIE -pie` の1点だけ（`-fno-stack-protector -z execstack` は両方に付く）。PIE 版では `gadget_exec_cmd` のオフセットが `0xf44` になり、実行時のアドレスはベース + `0xf44`。ベースは毎回変わるので、固定の `0x400e08` は存在しないアドレスを指して SIGSEGV になる。ASLR そのものではなく **PIE の有無**が固定アドレスを殺している、という切り分けになる。
 
-### 5.12. Lv8: 「溢れない」を長さで示す
+### 5.14. Lv8: 「溢れない」を長さで示す
 
 安全版は「落ちない」だけだと根拠が弱いので、実際に何文字読まれたかを出させている。`scanf("%255s")` は最大 255 文字で切り詰めるので、300 バイト流しても `len=255` で止まり、残りは次の `scanf` が読む。
 
@@ -1118,7 +1149,22 @@ RESULT: Lv8 PASS
 
 4096 バイトなら 255 × 16 + 16 に分割される。`buf[256]` に対して書かれるのは常に 255 + NUL なので、リターンアドレスにもカナリアにも届かない。ループを抜けたあとの `scanf` の戻り値も出していて、EOF では `-1` になる。
 
-### 5.13. Lv11: ROP チェーン
+### 5.15. Lv9: グローバル変数に置くとカナリアは付かない（が、戻り先にも届かない）
+
+[`hello_aarch64_global.c`](./hello_aarch64_global.c) は `buf` を `static char buf[256]`（.bss）に移しただけの版。`checksec` の実測は Canary 無し・PIE 有効。スタックカナリアは**スタック上のローカル配列**にしか付かないので、この版には入らない。
+
+ただし溢れるのは .bss の中なので、スタック上の戻り先には届かない。実測（`./hello_aarch64_global` に `A` を流す）は 300 / 1024 / 2048 バイトが exit 0、4096 / 5000 / 20000 バイトが SIGSEGV。落ちるのは戻り先を書き換えたからではなく、.bss の先を壊したから。
+
+```console
+$ /usr/bin/python3 exploit_aarch64.py --level 9
+[*] exit status = 0（0 が期待値）
+GLOBAL_NO_CANARY_AARCH64
+RESULT: Lv9 PASS
+```
+
+この段階も「落ちないこと」が成功で、marker は `GLOBAL_NO_CANARY_AARCH64`。同じ題材でも x86_64 版は 5000 バイトまで exit 0、20000 バイトで `malloc(): corrupted top size`（ヒープ検査で abort）と、壊れ方がアーキで違う。「カナリアが無い＝即乗っ取り」ではなく、**隣に何を置くか**で危険度が決まる、というのがこの段階の主張。
+
+### 5.16. Lv11: ROP チェーン
 
 Lv1〜Lv6 は「全部やってくれる固定ガジェット」に飛ばしているだけだった。ここではガジェットを繋いで `execve("/bin/sh", argv, NULL)` を自分で組み立てる。
 
@@ -1138,7 +1184,7 @@ PWNED_ROP_AARCH64
 - `gadget_set_x8` → x8 = 221（`__NR_execve`）
 - `gadget_syscall` → `svc #0`
 
-### 5.14. Lv12: 書式文字列の書き込み（`%hn`）
+### 5.17. Lv12: 書式文字列の書き込み（`%hn`）
 
 Lv5 はリークだけだった。こちらは書く側で、`%hn` を使って戻り先（vuln の保存 x30）を `gadget_exec_cmd` に書き換える。
 
@@ -1154,7 +1200,7 @@ PWNED_AARCH64
 - **Full RELRO なので GOT は狙えない**。書けるのはスタック上の戻り先だけ、という制約がそのまま出る
 - 書く値は昇順に並べないと `%c` の幅が負になる。上位 2 バイトは `0x0000` のままなので触らない
 
-### 5.15. Lv13: fork サーバの canary 総当たり
+### 5.18. Lv13: fork サーバの canary 総当たり
 
 `fork()` するサーバを1つ足した（[`hello_aarch64_fork.c`](./hello_aarch64_fork.c)、デフォルト防御フル）。子は fork で作られるので **canary が毎回同じ値**になり、「間違えると落ちる／当たれば落ちない」だけで 1 バイトずつ確定できる。
 
@@ -1170,7 +1216,7 @@ RESULT: Lv13 PASS
 - 判定は親が出す `child exit 0` / `child signal 6`。子の `child ok` は canary 検査より前に出るので使えない
 - サーバ側は `prctl(PR_SET_DUMPABLE, 0)` を入れている。この箱は `core_pattern` が apport へのパイプで、落ちるたびに 1 秒かかり、総当たりが現実的な時間で終わらない（実測 1.14 秒 → 0.002 秒）
 
-### 5.16. Lv14: SROP（rt_sigreturn）
+### 5.19. Lv14: SROP（rt_sigreturn）
 
 aarch64 は syscall 番号が x8 なので、`x8 = 139`（`__NR_rt_sigreturn`）で `svc #0` すると、カーネルが sp の指す `rt_sigframe` から全レジスタを復元する。1回の `svc` で x0/x1/x2/x8/pc をまとめて設定できるので、ガジェットが1個も無くても execve まで持っていける。
 
@@ -1218,7 +1264,7 @@ aarch64 は syscall 番号が x8 なので、`x8 = 139`（`__NR_rt_sigreturn`）
 
 コード片（題材とガジェット）は残してあるが、`make verify` の段階には入れていない。次にやるなら、実際のシグナルでカーネルが作った `rt_sigframe` をハンドラでダンプして、こちらのレイアウトとバイト単位で突き合わせるのが早い。
 
-### 5.17. Lv15: GOT 書き換え（部分 RELRO）
+### 5.20. Lv15: GOT 書き換え（部分 RELRO）
 
 Lv12 の題材は Full RELRO なので、GOT は起動時に読み取り専用に固められていて書けなかった。`-Wl,-z,relro,-z,lazy` でビルドした版（[`hello_aarch64_fmt_lazy`](./Makefile)）にすると **Partial RELRO** になり、GOT が書ける状態で残る。Ubuntu の gcc は既定で `-z now` を渡すので、`-z lazy` を明示しないと Full RELRO のままになる。
 
@@ -1235,7 +1281,7 @@ uid=1001(takano32) gid=1001(takano32) groups=...
 
 **Full RELRO の陰性対照も同じ段階で回しています**: 同じペイロードを `hello_aarch64_fmt`（Full RELRO、1 フラグ違い）に撃つと GOT が読み取り専用なので `%hn` が SIGSEGV になり、シェルは取れません（実測: `シェルが取れた=False`）。x64 の Lv15・armhf の Lv11 と同じ切り分けです。
 
-### 5.18. Lv16: フレームポインタ経由のスタックピボット
+### 5.21. Lv16: フレームポインタ経由のスタックピボット
 
 `main → outer → middle → vuln` の4段にして、`vuln` の `read` を 72 バイトに絞った（[`hello_aarch64_pivot.c`](./hello_aarch64_pivot.c)）。`buf[64]` に対して 72 バイトなので、**保存 x30（戻り先）には届かず、`middle` の保存 x29 だけが壊れる**。
 
@@ -1253,7 +1299,7 @@ x86 の `leave; ret`（`mov rsp, rbp`）に近いが、aarch64 は `ldp x29, x30
 
 ここでも1つ踏んだ。`.bss` の `stage` が `0x...d8`（8 バイト境界）だと、`mov sp, x29` の直後の `ldp` が **`SIGBUS`（`BUS_ADRALN`）** で落ちる。aarch64 は SP をベースにしたアクセスで 16 バイト境界を要求するので、配列を `__attribute__((aligned(16)))` にしてある。
 
-### 5.19. Lv17: mprotect で NX を実行時に外す
+### 5.22. Lv17: mprotect で NX を実行時に外す
 
 Lv3 は「NX があるとスタックのコードは動かない」で終わった。だが NX は実行時に外せる。ROP で `mprotect(page, 0x1000, PROT_READ|PROT_WRITE|PROT_EXEC)` を呼べば、その後のスタックは実行可能になる。題材は Lv6 と同じ `hello_aarch64_read` をそのまま使う（防御フルのまま）。
 
@@ -1274,7 +1320,7 @@ PWNED_MPROTECT_AARCH64
 
 このガジェットを最初 `ldr x30, [sp], #8`（8バイトだけ進む）で書いたら **`SIGBUS`（`BUS_ADRALN`）** で落ちた。aarch64 は SP をベースにしたアクセスで 16 バイト境界を要求するので、SP を 8 だけ動かすと次の `ldp` で即死する。16 バイト単位で動かし、余りは捨てる（`xzr` に受ける）のが正解。
 
-### 5.20. Lv18: PIE の下位 2 バイトだけ書き換える
+### 5.23. Lv18: PIE の下位 2 バイトだけ書き換える
 
 `hello_aarch64_piebrute` は fork サーバで、`outer → vuln` の `memcpy` が 256 バイトのバッファを越える（[`hello_aarch64_piebrute.c`](./hello_aarch64_piebrute.c)）。カナリアは無効にして、PIE だけを見る題材にしてある。溢れた先で壊れるのは `outer` の保存 x29/x30 で、`outer` の戻り先は main の途中＝バイナリ内のアドレス。つまり**下位 2 バイトを書けば、64KB ブロック内の好きな位置に飛ばせる**。
 
@@ -1289,7 +1335,7 @@ PWNED_PIE_AARCH64
 
 win を main から離すために、`filler()` という `.space 0x1000` の詰め物を挟んでページを1つ以上動かしている。これが無いと win が main と同じページに入ってしまい、「別ページに飛ぶ」題材にならない。
 
-### 5.21. Lv19: `%s` で任意の場所を読む
+### 5.24. Lv19: `%s` で任意の場所を読む
 
 `%p` は値を出すだけだが、`%s` は**ポインタの先を読む**。printf の可変長引数は 9 個目からスタックから取られるので、この題材では `buf+64` が 17 番目の引数になる。つまり `buf+64` に読みたいアドレスを 8 バイト置けば、`%17$s` がその場所の生バイトを出してくれる。
 
@@ -1305,7 +1351,7 @@ libc 先頭 4 バイト: b'\x7fELF'
 
 詰めの `A` を `\x00` にしたのが小技で、scanf は NUL も普通のバイトとして書くので、printf は書式文字列の直後で止まる。`A` で埋めると、その A とポインタのバイト列が出力に混ざってリークの切り分けが面倒になる。
 
-### 5.22. Lv20: 静的リンク（libc 無し）で syscall を直に組む
+### 5.25. Lv20: 静的リンク（libc 無し）で syscall を直に組む
 
 `hello_aarch64_static` は `-static -no-pie -fno-stack-protector` でビルドした 715KB のバイナリ（[`hello_aarch64_static.c`](./hello_aarch64_static.c)）。**libc.so が無いので、ret2libc も GOT 書き換えも `%s` のリークも使えない**。その代わり libc.a のコードがバイナリ内に入っているので、`svc #0` は 130 個ある。
 
@@ -1323,7 +1369,7 @@ PWNED_STATIC_AARCH64
 
 `checksec` はこのバイナリを canary **yes** と報告するが、これは libc.a の `__stack_chk_fail` 参照を拾っているだけで、`vuln` 自体にはカナリアが付いていない。静的リンクでは checksec の判定を鵜呑みにできない例になっている。
 
-### 5.23. Lv21: ret2dlresolve（libc を漏らさず `system` を解決させる）
+### 5.26. Lv21: ret2dlresolve（libc を漏らさず `system` を解決させる）
 
 `hello_aarch64_dl` は部分 RELRO（`-Wl,-z,relro,-z,lazy`）で、`stage[1024]` が `.bss` にある。1回目の `read` で偽の `Elf64_Sym` / `Elf64_Rela` / シンボル名を `stage` に置き、2回目の `read` でスタックを溢れさせて戻り先を奪う（[`hello_aarch64_dl.c`](./hello_aarch64_dl.c)）。
 
@@ -1349,7 +1395,7 @@ reloc_arg = 3 * (&GOT[n] - &GOT[2]) - 24
 
 `system` から戻ると戻り先が無いので SIGSEGV で終わるが、判定は `PWNED_DLRESOLVE_AARCH64` の出力で行う。
 
-### 5.24. 段階の対応表（aarch64）
+### 5.27. 段階の対応表（aarch64）
 
 | x86_64 版の段階 | aarch64 版 | バイナリ | 実測結果 |
 | --- | --- | --- | --- |
@@ -1363,7 +1409,7 @@ reloc_arg = 3 * (&GOT[n] - &GOT[2]) - 24
 | Lv6 `read()` | Lv6 | `hello_aarch64_read` | PWNED（canary 復元 → x30 リーク → 乗っ取り） |
 | 番外 ret2win | Lv7 | `hello_aarch64_win` | PWNED_RET2WIN_AARCH64 |
 | 番外 safe | Lv8 | `hello_aarch64_safe` | 溢れない（300/4096 バイトとも 255 文字で切り詰め、exit 0） |
-| 番外 global | Lv9 | `hello_aarch64_global` | 溢れるが **クラッシュしない**（exit 0。x86_64 版は SIGSEGV） |
+| 番外 global | Lv9 | `hello_aarch64_global` | カナリア無し・戻り先にも届かない。300〜2048 バイトは exit 0、4096 バイト以上で SIGSEGV（実測） |
 | 番外 `gets` | — | — | 未移植（C23 ではコンパイル不可。x86_64 版と同じ） |
 | Lv2 / Lv20 と同じ手順 | Lv11 | `hello_aarch64` | ROP チェーンで execve を組み立てる。x64 は Lv20（静的リンク）のチェーンが同じことを `.text` ガジェットだけで示しているので、独立した段階は作らない |
 | [Lv12](#レベル-12-fork-サーバで-canary-を1バイトずつ総当たりaarch64-の-lv13-と対) | Lv13 | `hello_aarch64_fork` / `hello_fork` | fork サーバの canary 総当たり（700〜1300 回 / x64 は 563〜1169） |
@@ -1377,13 +1423,13 @@ reloc_arg = 3 * (&GOT[n] - &GOT[2]) - 24
 | [Lv11](#レベル-11-ret2dlresolve-で-libc-を漏らさず-system-を呼ぶaarch64-の-lv21-と対) | Lv21 | `hello_aarch64_dl` / `hello_dl` | ret2dlresolve（libc のリーク無し・両アーキで実測） |
 | [レベル14](#レベル-14-fortify_source-が止めるものaarch64-の-lv22-と対) | Lv22 | `hello_aarch64_fmt_fortify` / `hello_fmt_fortify` | FORTIFY は `%n` と位置指定 `%N$` を止めるが、素の `%p` 連打は通る（両アーキで実測） |
 
-x64 の段階番号は**講義番号**（aarch64 と同じ並び）で、第4章の「レベル N」とは別の番号です。対応は、レベル1〜6 → `Lv1`〜`Lv6`、レベル7 → `Lv15`（GOT）、レベル8 → `Lv19`（`%s` 読み）、レベル9 → `Lv20`（静的リンク）、レベル10 → `Lv16`（ピボット）、レベル11 → `Lv21`（ret2dlresolve）、レベル12 → `Lv13`（fork の canary）、レベル13 → `Lv18`（PIE の下位2バイト）、レベル14 → `Lv22`（FORTIFY）、レベル15 → `Lv12`（書式文字列の書き込み）、レベル16 → `Lv11`（引数を積む ROP チェーン）。`Lv7`/`Lv8`/`Lv9`（ret2win・safe・global）と `Lv11`（レベル16）、`Lv14`（SROP、付録D.6）は独立した節を持たず、台帳と `--list` に出ます。`make list` が3アーキを講義番号で横に並べた正です。
+x64 の段階番号は**講義番号**（aarch64 と同じ並び）で、第4章の「レベル N」とは別の番号です。対応は、レベル1〜6 → `Lv1`〜`Lv6`、レベル7 → `Lv15`（GOT）、レベル8 → `Lv19`（`%s` 読み）、レベル9 → `Lv20`（静的リンク）、レベル10 → `Lv16`（ピボット）、レベル11 → `Lv21`（ret2dlresolve）、レベル12 → `Lv13`（fork の canary）、レベル13 → `Lv18`（PIE の下位2バイト）、レベル14 → `Lv22`（FORTIFY）、レベル15 → `Lv12`（書式文字列の書き込み）、レベル16 → `Lv11`（引数を積む ROP チェーン）。`Lv11`（レベル16）と `Lv14`（SROP、付録D.6）は独立した節を持たず、台帳と `--list` に出ます。`make list` が3アーキを講義番号で横に並べた正です。
 
 armhf（32bit ARM）の段階と aarch64 の対応は [付録D.3](#d3-32bit-armarmhf) に表でまとめてある。
 
-`global` の差は面白いところで、aarch64 では `buf` の後ろの `.bss` に壊すと困るものが無いためか、300 バイト書いても exit 0 で終わる。x86_64 版の「カナリア対象外 → SIGSEGV」はそのままは成立しない。
+`global` の差は面白いところで、aarch64 では 300〜2048 バイト書いても exit 0 で終わり、4096 バイト以上で .bss の先を壊して SIGSEGV になる（x86_64 版は 5000 バイトまで exit 0、20000 バイトで `malloc(): corrupted top size`）。壊れ方がアーキで違うので、この段階は「落ちないこと」だけを主張する。
 
-### 5.25. 測定: ASLR と canary のエントロピー
+### 5.28. 測定: ASLR と canary のエントロピー
 
 「総当たりできるか」を勘で決めないために、実際に測る道具を置いた（[`entropy.py`](./entropy.py)、`--arch aarch64|x64`）。aarch64 を 200 回サンプルした実測値はこう。
 
@@ -1418,7 +1464,7 @@ PIE: n=8 ユニーク=1 ページ換算レンジ=0 （約 2^0） 低位12ビッ�
 - **aarch64 は下位 16 ビットが 30/30 で `0x0`**（64KB 境界）なので、下位2バイト書き換えの候補は実質1つ。x64 ネイティブは 4KB 境界までしか揃わず値も毎回動くので 16 通り必要で、そこが Lv18 を fork サーバにした理由
 - qemu 越しの x64 はベースが `0x555555556000` に固定されるので 1 通り。**同じ段階が環境によって 1 通りにも 16 通りにもなる**のがこの段階の面白さ
 
-### 5.26. Lv22: FORTIFY_SOURCE が止めるもの
+### 5.29. Lv22: FORTIFY_SOURCE が止めるもの
 
 `hello_aarch64_fmt_fortify`（`hello_aarch64_fmt` と同じソースを `-O1 -D_FORTIFY_SOURCE=2` でビルド。**FORTIFY は -O1 以上でしか効かない**）。x64 のレベル14（Lv22）と同じ3つの顔が aarch64 でも出る:
 
