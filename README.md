@@ -17,7 +17,7 @@
 $ git clone git@github.com:takano32/hello-exploit.git && cd hello-exploit
 $ make aarch64 && ./verify.sh --quick      # 22段階を1回ずつ（実測 34 秒）
 $ ./exploit_aarch64.py --level Lv5         # 1段階だけログを読みながら見る
-$ make list                                # 3アーキの全66段階を、講義番号で横に揃えて見る
+$ make list                                # 3アーキの全65段階を、講義番号で横に揃えて見る
 ```
 
 x86_64 は `make x64 && ./verify_x64.sh --quick`、armhf（32bit ARM）は `make armhf && ./verify_armhf.sh --quick`。
@@ -50,8 +50,7 @@ x86_64 は `make x64 && ./verify_x64.sh --quick`、armhf（32bit ARM）は `make
 | [13](#レベル-13-pie-の下位2バイトだけ書き換えるaarch64-の-lv18-と対) | PIE 有効（canary なし） | NX・PIE・ASLR | 難しい | 戻り先の下位2バイトだけ書き換え | `levels_x64/lv18_pie_partial.py` |
 | [14](#レベル-14-fortify_source-が止めるものaarch64-の-lv22-と対) | 防御フル ＋ FORTIFY_SOURCE（`-O1` 以上） | Canary・NX・PIE・RELRO=full ＋ FORTIFY | 難しい | `%p` 連打は通るが、位置指定 `%N$` と `%hn` の**書き込みは abort** | `levels_x64/lv22_fortify.py` |
 | [15](#レベル-15-書式文字列の書き込みでアプリのデータを書き換えるaarch64-の-lv12-と対) | 防御フル ＋ 書式文字列バグ（書き込み側） | Canary・NX・PIE、GOT は RELRO=full で不可 | 難しい | **アプリのデータ**（`g_flag`）を `%hn` で書いて `win` に届く | `levels_x64/lv12_fmt_write.py` |
-| [16](#レベル-16-ret2plt-で-libc-を漏らしてから-ret2libcaarch64-の-lv10-と対) | NX 有効・No PIE（リークは自分で作る） | NX のみ | 普通 | ret2plt で `puts@got` を漏らして libc を出し、2 回目で `system("/bin/sh")` | `levels_x64/lv10_ret2libc.py` |
-| [17](#レベル-17-引数を積んでから-libc-の関数を呼ぶ-rop-チェーンaarch64-の-lv11-と対) | NX 有効・No PIE（ROP で引数を積む） | NX のみ | 普通 | `pop rdi; msg; puts@plt; main` のチェーンで `puts` を呼んで main に戻る | `levels_x64/lv11_rop_chain.py` |
+| [16](#レベル-16-引数を積んでから-libc-の関数を呼ぶ-rop-チェーンaarch64-の-lv11-と対) | NX 有効・No PIE（ROP で引数を積む） | NX のみ | 普通 | `pop rdi; msg; puts@plt; main` のチェーンで `puts` を呼んで main に戻る | `levels_x64/lv11_rop_chain.py` |
 | [番外](#番外編その他のパターン) | ret2win / 正しい修正 / グローバル変数 / `gets` | さまざま | — | さまざま | `levels_x64/lv07_ret2win.py` ほか |
 
 💡 **「脆弱な `scanf` は本当に脆弱なのか？」への答えを先に**: `scanf` のバッファオーバーフローは確かに本物の脆弱性です。
@@ -931,20 +930,7 @@ payload = b"%83c%15$hn" + b"%17670c%14$hn" + 埋め + p64(g_flag) + p64(g_flag+2
 
 **実測**: 3 回とも 80 バイトのペイロードで `PWNED_X64_LV12`。出力は約 17.8 KB（`%c` の埋め草）。
 
-### レベル 16: ret2plt で libc を漏らしてから ret2libc（aarch64 の Lv10 と対）
-
-題材 `hello_vuln_nx`（No PIE / NX / canary 無し）。レベル3 は「NX で止まる」対照で、
-ここはその答えを**自分でリークしてから**撃つ段階です。
-
-1. まず `pop rdi; puts@got; puts@plt; vuln` を流す。`puts` が GOT の中身を 6 バイト出力するので、
-   そこから libc のベースが出る（`puts` の実アドレス − `libc.symbols["puts"]`）
-2. 戻り先を `vuln` にしてあるので、同じプロセスでもう一度入力できる
-3. 2 回目は `pop rdi; "/bin/sh"; system` を流す
-
-**実測**: オフセットは 264、ガジェットは `gadget_pop_rdi`（`0x401180`）。qemu 越しでも 1 回で当たります
-（aarch64 ホストから見ると `maps` の libc 先頭が固定なので、ベースの検算もしやすい）。
-
-### レベル 17: 引数を積んでから libc の関数を呼ぶ ROP チェーン（aarch64 の Lv11 と対）
+### レベル 16: 引数を積んでから libc の関数を呼ぶ ROP チェーン（aarch64 の Lv11 と対）
 
 「ret2libc で `system` を呼ぶ」だけなら引数は 1 個ですが、チェーンで複数を積む形も見ておきます。
 
@@ -1391,7 +1377,7 @@ reloc_arg = 3 * (&GOT[n] - &GOT[2]) - 24
 | [Lv11](#レベル-11-ret2dlresolve-で-libc-を漏らさず-system-を呼ぶaarch64-の-lv21-と対) | Lv21 | `hello_aarch64_dl` / `hello_dl` | ret2dlresolve（libc のリーク無し・両アーキで実測） |
 | [レベル14](#レベル-14-fortify_source-が止めるものaarch64-の-lv22-と対) | Lv22 | `hello_aarch64_fmt_fortify` / `hello_fmt_fortify` | FORTIFY は `%n` と位置指定 `%N$` を止めるが、素の `%p` 連打は通る（両アーキで実測） |
 
-x64 の段階番号は**講義番号**（aarch64 と同じ並び）で、第4章の「レベル N」とは別の番号です。対応は、レベル1〜6 → `Lv1`〜`Lv6`、レベル7 → `Lv15`（GOT）、レベル8 → `Lv19`（`%s` 読み）、レベル9 → `Lv20`（静的リンク）、レベル10 → `Lv16`（ピボット）、レベル11 → `Lv21`（ret2dlresolve）、レベル12 → `Lv13`（fork の canary）、レベル13 → `Lv18`（PIE の下位2バイト）、レベル14 → `Lv22`（FORTIFY）、レベル15 → `Lv12`（書式文字列の書き込み）、レベル16 → `Lv10`、レベル17 → `Lv11`。`Lv7`/`Lv8`/`Lv9`（ret2win・safe・global）と `Lv10`（レベル16）と `Lv11`（レベル17）、`Lv14`（SROP、付録D.6）は独立した節を持たず、台帳と `--list` に出ます。`make list` が3アーキを講義番号で横に並べた正です。
+x64 の段階番号は**講義番号**（aarch64 と同じ並び）で、第4章の「レベル N」とは別の番号です。対応は、レベル1〜6 → `Lv1`〜`Lv6`、レベル7 → `Lv15`（GOT）、レベル8 → `Lv19`（`%s` 読み）、レベル9 → `Lv20`（静的リンク）、レベル10 → `Lv16`（ピボット）、レベル11 → `Lv21`（ret2dlresolve）、レベル12 → `Lv13`（fork の canary）、レベル13 → `Lv18`（PIE の下位2バイト）、レベル14 → `Lv22`（FORTIFY）、レベル15 → `Lv12`（書式文字列の書き込み）、レベル16 → `Lv11`（引数を積む ROP チェーン）。`Lv7`/`Lv8`/`Lv9`（ret2win・safe・global）と `Lv11`（レベル16）、`Lv14`（SROP、付録D.6）は独立した節を持たず、台帳と `--list` に出ます。`make list` が3アーキを講義番号で横に並べた正です。
 
 armhf（32bit ARM）の段階と aarch64 の対応は [付録D.3](#d3-32bit-armarmhf) に表でまとめてある。
 
@@ -1470,7 +1456,7 @@ aarch64 が本編、x86_64 は同じ話をなぞる移植編、armhf は ARM32 �
 | ret2win（リーク不要） | Lv7 | Lv7 | Lv7（番外） |
 | 正しい書き方（`%255s`） | Lv8 | Lv8 | Lv8（番外） |
 | グローバル配列にはカナリアが付かない | Lv9 | Lv9 | Lv9（番外） |
-| ret2libc | Lv10 | Lv10 | Lv10 |
+| ret2libc | Lv10 | Lv3 | Lv10 |
 | ROP チェーンで syscall を組む | Lv11 | Lv11 | Lv11 |
 | 書式文字列の**書き込み**（`%hn`） | Lv12 | Lv12 | Lv12 |
 | fork サーバの canary 総当たり | Lv13 | Lv13 | Lv13 |
@@ -1510,7 +1496,7 @@ qemu-arm と題材のリンカ配置の都合で、この箱では実演でき�
 | `make stress` | 夜間 cron と同じ条件をローカルで（3アーキ並列・`--repeat 2`・確率系10回） | 出す前の重い通し確認 |
 | `make clone-check` | まっさらな clone を作り、3アーキのビルド→quick 検証→lint→test→list まで通す（実測 4 分）。git への入れ忘れは手元では出ないので、出す前に1回 | 読者の初回体験の確認 |
 | `make list` | **講義番号で横に揃えた表**（`lessons.py`）。同じ行が同じ講義で、そのアーキに無いものは `—` | 不足が一目で分かる |
-| `make list-by-arch` | アーキごとの縦一覧（題材・緩和策・説明つき、合計66段階） | 1アーキを掘るとき |
+| `make list-by-arch` | アーキごとの縦一覧（題材・緩和策・説明つき、合計65段階） | 1アーキを掘るとき |
 | `make tools` | 計測用の道具（`sigframe_dump` 系と `cet_probe`）をアーキごとの正しいコンパイラで `tools/bin/` に作る | 付録C の実測を自分で取り直すとき |
 
 `make x64 X64CC=cc` のように `X64CC` を差し替えると、x86_64 ホストでは cross の gcc 無しで x64 をビルドできる。
@@ -1730,6 +1716,9 @@ AArch64 版（5 章）:
 
 - **`log.error()` は例外を投げる**。pwntools の `log.error` は `PwnlibException` を raise するので、失敗経路に置くと「失敗」ではなくトレースバックで落ちる（並列実行の負荷で Lv6 がこれで落ちた）。**正体**: 失敗として扱いたいときは `log.failure()` を使う
 - **`read(1024)` と `read(512)` が続くと、まとめて届いた2通が1回目に飲まれる**。ret2dlresolve（Lv21）は「偽の構造体 → 戻り先」の2回に分けて送るが、1回目の read が両方を読むと崩れる。**正体**: 1回目の送信を**ちょうど 1024 バイト**に埋めれば、read(1024) は必ず1通目で満ちる（並列実行で落ちていたのが直った）。加えて3回までやり直す
+
+- **「マーカーが出た」で成功と判定すると、題材が入力を echo するせいで偽陽性になる。** ret2plt で libc を漏らす段階（旧 Lv10）を足したとき、攻撃が失敗していても `scanf`/`printf` が入力の `echo PWNED_...` をそのまま出力し、マーカーが現れて **PASS と誤判定**した（実測: でたらめな `system` アドレスでも PASS）。**正体**: 判定は「シェルが展開した形」（例: `PWNED_... OK`）のように**入力の echo と字面が変わる**ものにする。同種の穴を armhf Lv15 でも見つけて直した（`echo${IFS}MARKER${IFS}OK` を送り、`MARKER OK` で判定）。旧 Lv10 は出力の切り分けが最後まで取れなかったので**段階ごと撤回**し、講義10 は Lv3 が兼ねる形に戻した
+- **verify が「終了コード」だけを見ていると、失敗を検出しない段階が PASS する。** aarch64 の `verify.sh` は exit 0 だけを信じていたので、`run()` が何も検証せず True を返す段階（当時 8 本）は、攻撃が失敗しても PASS になり得た。台帳の `marker` が出力に出たことも条件に加えて塞いだ（`e8167c4`）。x64 の `lv02_aslr` は成功判定が常に True だったので、出力のマーカーを見るように直した
 
 ## 付録D. 実行環境をまたぐ（クロスビルド＋qemu）
 
