@@ -1,7 +1,7 @@
 """x64 の段階（`levels_aarch64/` と同じ形・同じ名前の規則）。
 
-- 段階のキーは表示名（`"Lv1"`, `"Lv1b"`, `"SROP"`, `"Lv15"` …）
-- 実装は `lvNN_<slug>.py`（番号の無い段階は `srop_sigreturn.py`）の1段階1モジュール
+- 段階のキーは表示名（`"Lv1"` … `"Lv22"`。番号は講義番号に揃えてある）
+- 実装は `lvNN_<slug>.py` の1段階1モジュール（番号は講義番号に揃えてある）
 - 共通部分は `common.py`、台帳は `registry.py`、CLI は `exploit_x64.py`
 """
 import importlib

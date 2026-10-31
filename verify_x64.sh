@@ -82,9 +82,9 @@ run "Lv5"  "PWNED_FULL_MITIGATION"
 run "Lv6"  "PWNED_READ_NOFMT"
 run "Lv7"  "SHELL_VIA_RET2WIN"
 # Lv1 の代替: NX を残したまま mprotect でスタックを実行可能にする段階（qemu でも見える）
-run "Lv1b" "PWNED_MPROTECT_X64"
-# SROP: 自作の sigframe で全レジスタを復元する。成功は終了コード 42（exit(42) が走った証拠）
-run "SROP" "SROP_EXIT_42"
+run "Lv17" "PWNED_MPROTECT_X64"
+# Lv14 (SROP): 自作の sigframe で全レジスタを復元する。成功は終了コード 42（exit(42) が走った証拠）
+run "Lv14" "SROP_EXIT_42"
 # Lv15: 部分 RELRO の printf@got を system に差し替える（aarch64 の Lv15 と対）
 run "Lv15" "GOT_OVERWRITE_LV15"
 # Lv19: %s で GOT を読み、libc の先頭が ELF であることまで確かめる（任意読み出し）

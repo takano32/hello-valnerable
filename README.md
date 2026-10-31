@@ -64,7 +64,7 @@ x86_64 は `make x64 && ./verify_x64.sh --quick`、armhf（32bit ARM）は `make
 ## いまの状態（aarch64 / x64 / armhf）
 
 - **AArch64（ネイティブ）**: Lv1〜Lv22 の22段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で 10/10
-`./verify_x64.sh` で Lv2〜Lv7・Lv1b（mprotect 版）・SROP（終了コード 42）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）・Lv16（`leave; ret` のピボット）・Lv21（ret2dlresolve）・Lv13（fork の canary 総当たり）・Lv18（PIE の下位2バイト書き換え）・Lv22（FORTIFY が止めるもの）が PASS。
+`./verify_x64.sh` で Lv2〜Lv7・Lv14（SROP、終了コード 42）・Lv17（mprotect 版）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）・Lv16（`leave; ret` のピボット）・Lv21（ret2dlresolve）・Lv13（fork の canary 総当たり）・Lv18（PIE の下位2バイト書き換え）・Lv22（FORTIFY が止めるもの）が PASS。
 - **armhf（32bit ARM・qemu-arm 越し）**: **Lv1〜Lv20 の20段階（PASS=17 / SKIP=3）**。`./verify_armhf.sh`（確率系は Lv1/Lv5/Lv7/Lv10 が各10回、Lv8 が3回。実測はすべて 10/10・3/3）。ネイティブ実行は不可（CPU が AArch32 非対応で rc=127）なので、全部 `qemu-arm -L /usr/arm-linux-gnueabihf` 経由
 - **まとめて回す**: `make verify-all`（3アーキを**並列**で。実測 69 秒 vs 直列 128 秒、`--quick` 時）。夜間と同じ重い条件は `make stress`（`--repeat 2` ＋確率系10回、実測 14 分・全緑）
 - qemu 越しの検証をどこまで信用するかは [付録D.5](#d5-qemu-越しの検証をどこまで信用するか) に実測つきでまとめた
@@ -1357,7 +1357,7 @@ reloc_arg = 3 * (&GOT[n] - &GOT[2]) - 24
 | SROP（x64 は[付録D.6](#d6-x64-の-srop-段階qemu-越しに通した)） | Lv14 | `hello_aarch64_big` | SROP で全レジスタ復元 → execve |
 | [Lv7](#レベル-7-部分-relro-の-got-を書き換えるaarch64-の-lv15-と対) | Lv15 | `hello_aarch64_fmt_lazy` / `hello_fmt_lazy` | 部分 RELRO の `printf@got` を `system` に（両アーキで実測） |
 | [Lv10](#レベル-10-保存-rbp-を壊して-leave-ret-でピボットaarch64-の-lv16-と対) | Lv16 | `hello_aarch64_pivot` / `hello_pivot` | x29（rbp）を壊して sp をピボット（x64 は `leave; ret`） |
-| 番外（Lv1b `levels_x64/lv01b_mprotect.py`） | Lv17 | `hello_aarch64_read` | `mprotect` で NX を外してスタック実行（qemu 越しでも見えるので Lv1 の代替にした段階） |
+| Lv17（`levels_x64/lv17_mprotect.py`） | Lv17 | `hello_aarch64_read` | `mprotect` で NX を外してスタック実行（qemu 越しでも見えるので Lv1 の代替にした段階） |
 | [Lv13](#レベル-13-pie-の下位2バイトだけ書き換えるaarch64-の-lv18-と対) | Lv18 | `hello_aarch64_piebrute` / `hello_pie` | 戻り先の下位 2 バイトだけ書き換える（両アーキとも fork サーバで同一ベースのまま総当たり。qemu はベース固定なので 1 通りで当たる） |
 | [Lv8](#レベル-8-s-で任意の場所を読むaarch64-の-lv19-と対) | Lv19 | `hello_aarch64_fmt` / `hello_fmt` | `%17$s`（x64 は `%18$s`）で任意のアドレスを読む |
 | [Lv9](#レベル-9-静的リンクlibc-無しで-syscall-を直に組むaarch64-の-lv20-と対) | Lv20 | `hello_aarch64_static` / `hello_static` | 静的リンクで libc 無し・syscall 直叩き（両アーキで実測） |
@@ -1447,10 +1447,10 @@ aarch64 が本編、x86_64 は同じ話をなぞる移植編、armhf は ARM32 �
 | ROP チェーンで syscall を組む | Lv11 | Lv20 | Lv9 |
 | 書式文字列の**書き込み**（`%hn`） | Lv12 | Lv12 | Lv7 |
 | fork サーバの canary 総当たり | Lv13 | Lv13 | Lv8 |
-| SROP（`rt_sigreturn`） | Lv14 | SROP | Lv18（**SKIP**: qemu-arm が実装しない） |
+| SROP（`rt_sigreturn`） | Lv14 | Lv14 | Lv18（**SKIP**: qemu-arm が実装しない） |
 | 部分 RELRO の GOT 書き換え | Lv15 | Lv15 | Lv7 |
 | フレームを壊してピボット | Lv16 | Lv16 | Lv17 |
-| `mprotect` で NX を外す | Lv17 | Lv1b | Lv16 |
+| `mprotect` で NX を外す | Lv17 | Lv17 | Lv16 |
 | PIE の下位バイト書き換え | Lv18 | Lv18 | Lv19（**SKIP**: ベース固定で総当たり不可） |
 | `%s` で任意読み出し | Lv19 | Lv19 | Lv10 |
 | 静的リンクで libc 無し | Lv20 | Lv20 | Lv9 |
@@ -1604,7 +1604,7 @@ AArch64 版（5 章）:
 - `verify.sh` … `make verify` の実体。clean build から全段階を検証する。
 - `x64qemu.py` … x86_64 の題材を qemu-user 越しに起動するヘルパー（`setarch -R`、ゲスト libc のベース取得）。
 - `hello_srop.c` … x64 の SROP 用題材（`read(0, buf, 2048)`、NX 有効・No PIE・カナリア無し）。
-- `levels_x64/srop_sigreturn.py` … x64 の SROP。自作の sigframe で全レジスタを復元して `exit(42)`（`cs`/`ss` とフレーム位置が要点）。
+- `levels_x64/lv14_srop.py` … x64 の SROP。自作の sigframe で全レジスタを復元して `exit(42)`（`cs`/`ss` とフレーム位置が要点）。
 - `levels_x64/lv15_got_overwrite.py` … x64 の Lv15（レベル7）。部分 RELRO の `printf@got` を `system` に差し替える。`hello_fmt_lazy` は `hello_fmt.c` を `-Wl,-z,relro,-z,lazy` でビルドしただけの変種。
 - `levels_x64/lv19_fmt_read.py` … x64 の Lv19（レベル8）。`%s` で GOT を読んで libc のベースを出し、libc 先頭の `\x7fELF` で自己検証する。
 - `hello_pie.c` / `levels_x64/lv18_pie_partial.py` … x64 の Lv18（レベル13）。fork サーバで PIE の戻り先を下位 2 バイトだけ書き換える（保存 RIP は buf+72、入力は「長さ2バイト＋本体」）。
@@ -1636,7 +1636,7 @@ AArch64 版（5 章）:
 | --- | --- | --- |
 | 入口 | `exploit_aarch64.py --level Lv12` | `exploit_x64.py --level Lv15` |
 | 実装のパッケージ | `levels_aarch64/` | `levels_x64/` |
-| モジュール名 | `lvNN_<slug>.py` | `lvNN_<slug>.py`（番号を持たない段階は `srop_sigreturn.py`） |
+| モジュール名 | `lvNN_<slug>.py` | `lvNN_<slug>.py`（3アーキとも同じ規則） |
 | 台帳 | `registry.py` の `LEVELS`（キーは表示名） | 同じ（キーは表示名＋`ORDER`） |
 | 台帳の項目 | `mod` / `binary` / `aslr` / `expect` / `marker` / `desc` | 同じ（x64 の `aslr`・`expect` は未使用で `None`） |
 | 共通部品 | `common.py` を `from .common import *` | 同じ |
@@ -1742,7 +1742,7 @@ PASS=15 FAIL=0 SKIP=1
 **4. 判定に `PWNED` を使うと偽陽性になる。** Lv1 のペイロードには `PWNED_BY_HELLO_EXPLOIT` がシェルコードの引数として埋まっているので、落ちていても echo にその文字列が出る。`verify_x64.sh` は `uid=` で判定している（aarch64 側で Lv10 を踏んだのと同じ罠）。
 
 
-**5. Lv1 の代替として「mprotect で NX を外す」段階を足した（Lv1b）。** qemu では `-z execstack` が効かないので、NX を残したまま攻撃側が実行時に外す形にした（`hello_mprotect.c` + `levels_x64/lv01b_mprotect.py`）。
+**5. Lv1 の代替として「mprotect で NX を外す」段階を足した（Lv17）。** qemu では `-z execstack` が効かないので、NX を残したまま攻撃側が実行時に外す形にした（`hello_mprotect.c` + `levels_x64/lv17_mprotect.py`）。
 
 - `gadget_stack_page`（`push rsp; pop rdi; and rdi, -4096`）で**スタックのページ**を rdi に入れる。スタックのアドレスを知らなくて済む
 - libc の `mprotect(page, 0x3000, RWX)` を呼び、`gadget_jmp_rsp`（`jmp rsp`）でペイロード後方のシェルコードへ渡す
@@ -1894,7 +1894,7 @@ PASS=16 FAIL=0
 
 ### D.6 x64 の SROP 段階（qemu 越しに通した）
 
-題材は `hello_srop`（`read(0, buf, 2048)`、`buf` は 256 バイト、NX 有効・No PIE・カナリア無し）。`levels_x64/srop_sigreturn.py` が通すと終了コードが **42** になる（`exit(42)` が走ったこと自体が、フレームで全レジスタを復元できた証拠）。
+題材は `hello_srop`（`read(0, buf, 2048)`、`buf` は 256 バイト、NX 有効・No PIE・カナリア無し）。`levels_x64/lv14_srop.py` が通すと終了コードが **42** になる（`exit(42)` が走ったこと自体が、フレームで全レジスタを復元できた証拠）。
 
 チェーンは3手。`pop rax ; ret` で `rax = 15`（`rt_sigreturn`）を入れて `syscall ; ret` を叩き、その直後に sigframe を置く。ガジェットは題材が No PIE なので **`gadgets.S` が供給するバイナリ内の固定アドレス**（`0x4011ad` / `0x4011b3`）を使う。libc から `syscall ; ret` / `pop rax ; ret` を探すやり方は libc のビルド次第で見つからず、実際に CI の ubuntu-26.04 の libc には `pop rax ; ret` が無くて落ちた（付録C）。
 

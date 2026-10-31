@@ -44,13 +44,13 @@ LEVELS = {
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": 'SHELL_VIA_RET2WIN', "desc": 'ret2win',
     },
-    "Lv1b": {
-        "mod": "lv01b_mprotect", "binary": "hello_mprotect", "aslr": True,
+    "Lv17": {
+        "mod": "lv17_mprotect", "binary": "hello_mprotect", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": 'PWNED_MPROTECT_X64', "desc": 'mprotect で NX を外す（qemu でも見える Lv1 の代替）',
     },
-    "SROP": {
-        "mod": "srop_sigreturn", "binary": "hello_srop", "aslr": True,
+    "Lv14": {
+        "mod": "lv14_srop", "binary": "hello_srop", "aslr": True,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": 'SROP_EXIT_42', "desc": 'sigframe を復元して exit(42)',
     },
@@ -117,5 +117,8 @@ LEVELS = {
 }
 
 # 実行順（verify_x64.sh と同じ並び）
-ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv1b", "Lv8", "Lv9", "SROP",
-         "Lv15", "Lv19", "Lv12", "Lv20", "Lv16", "Lv21", "Lv13", "Lv18", "Lv22"]
+# 並びは講義番号（lessons.py）の順。x64 は Lv10（ret2libc）と Lv11（ROP チェーン）を
+# 独立段階にせず、Lv3/Lv5（ret2libc）と Lv20（ROP で syscall）で兼ねている。
+ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9",
+         "Lv12", "Lv13", "Lv14", "Lv15", "Lv16", "Lv17", "Lv18", "Lv19",
+         "Lv20", "Lv21", "Lv22"]
