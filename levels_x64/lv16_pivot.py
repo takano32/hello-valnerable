@@ -80,8 +80,9 @@ def run() -> bool:
         rc = main()
     except SystemExit as e:
         rc = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
-    if rc is None:            # print だけで終わる段階は成功扱い
-        return True
+    if rc is None:            # 判定を返していない main は失敗扱い（以前は成功にしていた）
+        log.failure("main() が成否を返していない（run() が判定できない）")
+        return False
     if isinstance(rc, bool):  # True/False を返す段階（mprotect）
         return rc
     return rc == 0            # 0/1 を返す段階

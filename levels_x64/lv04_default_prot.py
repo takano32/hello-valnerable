@@ -1,5 +1,7 @@
 """exploit_default.py の段階。"""
 from .common import *  # noqa: F401,F403
+
+from . import marker as stage_marker
 # -*- coding: utf-8 -*-
 """
 デフォルトの防御機構が全部有効な `hello`(= make で作る通常ビルド)に対する探索。
@@ -40,6 +42,7 @@ def demo_canary_aborts():
     print("    stderr :", p.stderr.decode(errors="replace").strip() or "(なし)")
     print("    終了    :", f"signal {sig} (6=SIGABRT)" if sig else f"exit {p.returncode}")
     print("    → canary がオーバーフローを検知して abort\n")
+    return sig == 6
 
 
 def demo_no_leak():
@@ -65,14 +68,26 @@ def demo_no_leak():
     print("    漏れた canary 上位バイト数:", leaked)
     print("    echo 末尾   :", body[-8:].hex())
     print("    → scanf の null 終端により 0 バイト = canary は漏れない\n")
+    return leaked == 0
 
 
-def main():
+def main() -> bool:
+    """「落ちないこと」ではなく「canary で止まること」と「漏れないこと」を確かめる。
+
+    以前は結論の文を無条件に print していたので、題材が変わって防御が外れていても PASS した
+    （verify は marker の文字列を見るだけなので、無条件の print は判定にならない）。
+    """
     print("=== デフォルト防御(Full RELRO/Canary/NX/PIE/ASLR)下の hello 探索 ===\n")
-    demo_canary_aborts()
-    demo_no_leak()
+    aborted = demo_canary_aborts()
+    no_leak = demo_no_leak()
+    ok = aborted and no_leak
     print("結論: バグは本物だが、リークの口が無くシェルには到達できない。")
     print("      (real な leak 口 = printf(buf) や read() があれば話は別。README 参照)")
+    if ok:
+        print(stage_marker(4))
+    else:
+        log.failure(f"期待と違う（canary abort={aborted} / leak 無し={no_leak}）")
+    return ok
 
 
 def run() -> bool:
@@ -82,12 +97,5 @@ def run() -> bool:
     何も返さず print で終わるもの、`sys.exit(0/1)` で終わるものが混在しているので、
     3つとも同じ意味に畳む（None は成功、SystemExit はそのコード）。
     """
-    try:
-        rc = main()
-    except SystemExit as e:
-        rc = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
-    if rc is None:            # print だけで終わる段階は成功扱い
-        return True
-    if isinstance(rc, bool):  # True/False を返す段階（mprotect）
-        return rc
-    return rc == 0            # 0/1 を返す段階
+    # main() は bool を返す（None を成功扱いにすると、何も判定していない段階が PASS する）
+    return bool(main())

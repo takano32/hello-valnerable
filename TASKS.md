@@ -13,7 +13,7 @@ review で見つかった穴（2026-10-31 の2周目）を T1〜 として起票
 | T6 | 夜間 cron（`--repeat 2` 経路）の初回観測 | **済み** | — |
 | T7 | x64 / armhf の判定文字列も台帳から引く（verify 側の直書きも含む） | **済み** | T4 |
 | T8 | 送信文字列の echo と「None は成功」で隠れていた偽陽性を潰す | **済み** | T7 |
-| T9 | 残り11モジュールの 「None は成功」を bool に揃える（Lv4 の無条件 marker も） | 未着手 | T8 |
+| T9 | 残り11モジュールの 「None は成功」を bool に揃える（Lv4 の無条件 marker も） | **済み** | T8 |
 
 ## T1 aarch64 のマーカーを段階ごとに固有にする（済み）
 
@@ -147,6 +147,20 @@ x64 は「台帳」「verify_x64.sh の `run` 行」「モジュールの print�
   直した後は Lv3/5/6/7 が実シェルを取り、`PWNED_… OK` と `uid=` を出す
 - 結果: x64 `PASS=20 FAIL=0 SKIP=1`、armhf `PASS=19 FAIL=0 SKIP=3`、aarch64 ALL PASS (skip=0)、
   `make test` 118 passed、`make lint`・`make warncheck`（3アーキ警告0）緑。README 付録C にも記録
+
+## T9 「None は成功」の後始末（済み）
+
+T8 で Lv5/Lv6/Lv7 を直したあと、同じ形が残っていないかを全モジュールで数えた。
+
+- `main()` に `return` が無いのは x64 の **Lv1 と Lv4 だけ**だった（他は 0/1 を返している）
+- **Lv1**: シェルが取れたかを判定していなかった（`run()` の「None は成功」で常に True）。シェルの出力に
+  台帳の marker（`uid=`）が出たかを返すようにした
+- **Lv4**: 結論の文を**無条件に print** していたので、題材の防御が外れていても PASS していた
+  （verify は marker の文字列を見るだけなので、無条件の print は判定にならない）。canary で
+  abort したか（signal 6）と leak が 0 バイトかを確かめて bool を返し、成功時だけ marker を print する
+- 残り9モジュール: `run()` の「None は成功」を「None は失敗（`log.failure` 付き）」に変えた。
+  main が 0/1 を返す段階は挙動が変わらないが、将来 print だけの段階が静かに PASS することがなくなる
+- 結果: x64 `PASS=20 FAIL=0 SKIP=1`、`make test` 118 passed、`make lint`・`make warncheck` 緑
 
 ## 済み（このレビューで直したもの）
 

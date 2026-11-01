@@ -1,5 +1,7 @@
 """exploit.py の段階。"""
 from .common import *  # noqa: F401,F403
+
+from . import marker as stage_marker
 # -*- coding: utf-8 -*-
 """
 hello_vuln (scanf("%s") のスタックバッファオーバーフロー) に対する PoC エクスプロイト。
@@ -74,6 +76,9 @@ def main():
     # 先頭は buf のエコー(A...)。改行以降が起動したシェルの出力。
     body = out.split(b"\n", 1)[-1].decode(errors="replace").strip()
     log.success("起動した /bin/sh の出力:\n%s", body)
+    # 台帳の marker（Lv1 は `uid=`）がシェルの出力に出たかで判定する。
+    # ペイロードはシェルコードなので、題材の echo にはこの文字列は現れない。
+    return stage_marker(1) in body
 
 
 def run() -> bool:
@@ -83,12 +88,5 @@ def run() -> bool:
     何も返さず print で終わるもの、`sys.exit(0/1)` で終わるものが混在しているので、
     3つとも同じ意味に畳む（None は成功、SystemExit はそのコード）。
     """
-    try:
-        rc = main()
-    except SystemExit as e:
-        rc = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
-    if rc is None:            # print だけで終わる段階は成功扱い
-        return True
-    if isinstance(rc, bool):  # True/False を返す段階（mprotect）
-        return rc
-    return rc == 0            # 0/1 を返す段階
+    # main() は bool を返す（None を成功扱いにすると、何も判定していない段階が PASS する）
+    return bool(main())
