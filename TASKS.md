@@ -1,19 +1,19 @@
 # タスク台帳（hello-exploit）
 
 開いているタスクだけここに載せる。片付いたら「済み」に移し、結果を1行で残す（番号は使い回さない）。
-review で見つかった穴（2026-10-31 の2周目）を T.1〜 として起票したもの。
+review で見つかった穴（2026-10-31 の2周目）を T1〜 として起票したもの。
 
 | 番号 | 件名 | 状態 | 依存 |
 |---|---|---|---|
-| T.1 | aarch64 のマーカーを段階ごとに固有にする | **済み** | — |
-| T.2 | verify スクリプトのメタテスト（わざと壊して FAIL することを固定） | **済み** | — |
-| T.3 | aarch64 章の不足節（Lv4 / Lv7 / Lv9）を書く | **済み** | — |
-| T.4 | モジュールの成否判定を `MARKER` 定数に統一 | **済み（aarch64）** | T.1 |
-| T.7 | x64 / armhf の判定文字列も台帳から引く（verify 側の直書きも含む） | **済み** | T.4 |
-| T.5 | qemu 依存の注意を付録D.5 に集約し、各節から参照 | **済み** | — |
-| T.6 | 夜間 cron（`--repeat 2` 経路）の初回観測 | **済み** | — |
+| T1 | aarch64 のマーカーを段階ごとに固有にする | **済み** | — |
+| T2 | verify スクリプトのメタテスト（わざと壊して FAIL することを固定） | **済み** | — |
+| T3 | aarch64 章の不足節（Lv4 / Lv7 / Lv9）を書く | **済み** | — |
+| T4 | モジュールの成否判定を `MARKER` 定数に統一 | **済み（aarch64）** | T1 |
+| T5 | qemu 依存の注意を付録D.5 に集約し、各節から参照 | **済み** | — |
+| T6 | 夜間 cron（`--repeat 2` 経路）の初回観測 | **済み** | — |
+| T7 | x64 / armhf の判定文字列も台帳から引く（verify 側の直書きも含む） | **済み** | T4 |
 
-## T.1 aarch64 のマーカーを段階ごとに固有にする（済み）
+## T1 aarch64 のマーカーを段階ごとに固有にする（済み）
 
 `PWNED_AARCH64` を Lv1/Lv2/Lv3/Lv5/Lv6/Lv12、`PWNED_ROP_AARCH64` を Lv11/Lv14/Lv16、
 `uid=` を Lv10/Lv15 が共有している。`verify.sh` は台帳の `marker` が出力に出たかで PASS/FAIL を
@@ -26,7 +26,7 @@ review で見つかった穴（2026-10-31 の2周目）を T.1〜 として起�
 - 結果: aarch64 の重複 0（`PWNED_AARCH64`×6 / `PWNED_ROP_AARCH64`×3 / `uid=`×2 を解消）、
   `./verify.sh` は ALL PASS（skip=0）
 
-## T.2 verify スクリプトのメタテスト（済み）
+## T2 verify スクリプトのメタテスト（済み）
 
 2026-10-31 のレビューで偽陽性を4件見つけた（`lv02` の常時 True／aarch64 の rc 判定／ret2plt の echo 衝突／
 armhf Lv15）が、どれも手作業で「壊して PASS するか」を試して見つけた。自動化する。
@@ -45,7 +45,7 @@ armhf Lv15）が、どれも手作業で「壊して PASS するか」を試し�
   ホストの cc が組もうとして `no such instruction: 'ldp x30,xzr,[sp],'` で build FAIL。workflow の job env
   と同じ `AARCH64_CC=aarch64-linux-gnu-gcc` をメタテスト側でも渡すよう修正（`_env()`）
 
-## T.3 aarch64 章の不足節（Lv4 / Lv7 / Lv9）（済み）
+## T3 aarch64 章の不足節（Lv4 / Lv7 / Lv9）（済み）
 
 第5章は 5.1〜5.26 で 19 段階ぶんしか解説が無い。`Lv4`（既定防御で勝てない）、`Lv7`（ret2win）、
 `Lv9`（グローバル変数）に対応する節が無い（Lv7/Lv9 は第4章の番外編に同じ題材の説明はある）。
@@ -59,13 +59,13 @@ armhf Lv15）が、どれも手作業で「壊して PASS するか」を試し�
   5.1〜5.4 がまとめて受け持つので例外）
 - 結果: `make lint` は内部リンク 90 見出しすべて解決、`make test` 117 passed
 
-## T.4 モジュールの成否判定を `MARKER` 定数に統一（aarch64 は済み）
+## T4 モジュールの成否判定を `MARKER` 定数に統一（aarch64 は済み）
 
 現状は各モジュールが成功判定の文字列を直書きしていて、台帳の `marker` と二重管理になっている
 （片方だけ直すと静かにずれる）。
 
 - やること: 各モジュールが台帳の `marker` を参照して判定する形に寄せる（無理な段階は「なぜ違うか」をコメント）
-- 依存: T.1（マーカーが一意になってから）
+- 依存: T1（マーカーが一意になってから）
 - aarch64 でやったこと: モジュールは `from . import marker as stage_marker` で台帳を引き、判定・出力とも
   その文字列を使う（expect.py / lv02,05,06,11,12,13,14,16,17,18,19,20,21,22）。Lv10 と Lv15 は
   `uid=` のまま（payload の echo で marker が現れ得るため。理由をコメント）。Lv17 の
@@ -73,10 +73,36 @@ armhf Lv15）が、どれも手作業で「壊して PASS するか」を試し�
   未使用の `cmd` も削除した
 - 再発防止: `tests/test_marker_source.py`（モジュールが台帳の marker を直書きしていないか）
 - 結果: `make test` 118 passed、`./verify.sh --quick` ALL PASS（skip=0）
-- 残り: x64 / armhf は T.7（モジュールの文字列に加えて `verify_x64.sh` の `run "LvN" "MARKER"` も
+- 残り: x64 / armhf は T7（モジュールの文字列に加えて `verify_x64.sh` の `run "LvN" "MARKER"` も
   直書きで、台帳と三重管理になっている）
 
-## T.7 x64 / armhf の判定文字列も台帳から引く（済み）
+## T5 qemu 依存の注意を付録D.5 に集約（済み）
+
+「qemu では〜」という注記が本文のあちこちに散っている（execstack が効かない、ASLR が固定、
+スタックのアドレスが maps に出ない、rt_sigreturn が実装されていない…）。付録D.5 を正にして、
+各節からは1行で参照する。
+
+- やったこと: D.5 の冒頭に「この節が『qemu では〜』の正」と明記し、**armhf（`qemu-arm`）の制約**を
+  追加（ネイティブ実行不可 / ゲストの ASLR が効かない / スタックが maps に出ない / `rt_sigreturn` 未実装 /
+  ランナーの `checksec` が ARM32 を読めない版がある）と、**aarch64 を qemu で**の節（Lv14 だけ 3/3 失敗）を
+  追加。本文にあった測定値（ゲスト PIE が `0x555555556000` に固定、Lv15・Lv18 への影響）は D.5 に寄せ、
+  該当2節（x64 Lv5・Lv13）と 5.28 の測定節、D.3 の冒頭は1行の参照に置き換えた
+- 結果: `make lint` は内部リンク 90 見出しすべて解決、段階数も一致
+
+## T6 夜間 cron（`--repeat 2` 経路）の初回観測（済み）
+
+`workflow_dispatch` の `full=true` では検証済み（run 41129592638）。schedule（18:00 UTC）では
+まだ回っていないので、初回の結果を確認して所要時間と SKIP の数を記録する。
+
+- 初回: run 41242671401（`schedule`）。**作成 21:14:43 UTC / 完了 21:20:03 UTC ＝ 5分20秒**。
+  cron は 18:00 UTC なので**約3時間15分遅れて開始**（GitHub 側のスケジュール遅延。ワークフローの不具合ではない）
+- aarch64 ジョブ（21:14:49 → 21:19:11 / 4分22秒）: ネイティブ `ALL PASS (skip=0)` 23 秒、
+  x64 を qemu（`--repeat 2`）`PASS=20 FAIL=0 SKIP=1` 2分43秒、armhf（`--repeat 2`）`PASS=19 FAIL=0 SKIP=3` 44 秒
+- x86_64 ジョブ（21:14:47 → 21:20:00 / 5分13秒）: ネイティブ `PASS=21 FAIL=0 SKIP=0`、
+  armhf（`--repeat 2`）`PASS=19 FAIL=0 SKIP=3` 50 秒、反対アーキ（aarch64 を qemu）`ALL PASS (skip=1)` 3分25秒
+- 見立て: `--repeat 2` を足しても 1 発勝負の段階（Lv21/Lv6）の取りこぼしは出ていない（FAIL=0）
+
+## T7 x64 / armhf の判定文字列も台帳から引く（済み）
 
 x64 は「台帳」「verify_x64.sh の `run` 行」「モジュールの print」の三重管理、armhf は
 「台帳」「モジュールの `MARKER`」の二重管理だった。
@@ -97,32 +123,6 @@ x64 は「台帳」「verify_x64.sh の `run` 行」「モジュールの print�
   （バイナリを `./hello_vuln_nx` と直書き → `argv()` 経由で qemu 起動、`elf.libc` → `LIBC_PATH`）
 - 結果: x64 `PASS=20 FAIL=0 SKIP=1`、armhf `PASS=19 FAIL=0 SKIP=3`、aarch64 ALL PASS (skip=0)、
   `make test` 118 passed、`make lint`・`make warncheck` 緑
-
-## T.5 qemu 依存の注意を付録D.5 に集約（済み）
-
-「qemu では〜」という注記が本文のあちこちに散っている（execstack が効かない、ASLR が固定、
-スタックのアドレスが maps に出ない、rt_sigreturn が実装されていない…）。付録D.5 を正にして、
-各節からは1行で参照する。
-
-- やったこと: D.5 の冒頭に「この節が『qemu では〜』の正」と明記し、**armhf（`qemu-arm`）の制約**を
-  追加（ネイティブ実行不可 / ゲストの ASLR が効かない / スタックが maps に出ない / `rt_sigreturn` 未実装 /
-  ランナーの `checksec` が ARM32 を読めない版がある）と、**aarch64 を qemu で**の節（Lv14 だけ 3/3 失敗）を
-  追加。本文にあった測定値（ゲスト PIE が `0x555555556000` に固定、Lv15・Lv18 への影響）は D.5 に寄せ、
-  該当2節（x64 Lv5・Lv13）と 5.28 の測定節、D.3 の冒頭は1行の参照に置き換えた
-- 結果: `make lint` は内部リンク 90 見出しすべて解決、段階数も一致
-
-## T.6 夜間 cron（`--repeat 2` 経路）の初回観測（済み）
-
-`workflow_dispatch` の `full=true` では検証済み（run 41129592638）。schedule（18:00 UTC）では
-まだ回っていないので、初回の結果を確認して所要時間と SKIP の数を記録する。
-
-- 初回: run 41242671401（`schedule`）。**作成 21:14:43 UTC / 完了 21:20:03 UTC ＝ 5分20秒**。
-  cron は 18:00 UTC なので**約3時間15分遅れて開始**（GitHub 側のスケジュール遅延。ワークフローの不具合ではない）
-- aarch64 ジョブ（21:14:49 → 21:19:11 / 4分22秒）: ネイティブ `ALL PASS (skip=0)` 23 秒、
-  x64 を qemu（`--repeat 2`）`PASS=20 FAIL=0 SKIP=1` 2分43秒、armhf（`--repeat 2`）`PASS=19 FAIL=0 SKIP=3` 44 秒
-- x86_64 ジョブ（21:14:47 → 21:20:00 / 5分13秒）: ネイティブ `PASS=21 FAIL=0 SKIP=0`、
-  armhf（`--repeat 2`）`PASS=19 FAIL=0 SKIP=3` 50 秒、反対アーキ（aarch64 を qemu）`ALL PASS (skip=1)` 3分25秒
-- 見立て: `--repeat 2` を足しても 1 発勝負の段階（Lv21/Lv6）の取りこぼしは出ていない（FAIL=0）
 
 ## 済み（このレビューで直したもの）
 
