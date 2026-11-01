@@ -74,6 +74,41 @@ def test_sent_strings_do_not_carry_bare_marker(pkg, path):
     )
 
 
+def _bare_marker_judges(tree, source):
+    """「マーカーが出たか」だけを見ている判定（`in` 比較で、`OK` を伴わないもの）。"""
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Compare):
+            continue
+        if not any(isinstance(op, ast.In) for op in node.ops):
+            continue
+        seg = _segment(source, node)
+        if ("stage_marker(" in seg or "MARKER" in seg) and "OK" not in seg:
+            yield node.lineno, seg
+
+
+@pytest.mark.parametrize("pkg,path", list(_modules()), ids=lambda v: str(v))
+def test_bare_marker_judge_and_marker_carrying_send_do_not_mix(pkg, path):
+    """裸の marker 判定と、marker を載せた送信を同じ段階で併用しない。
+
+    `${IFS}` 区切りにしても、送った文字列そのものが echo されれば
+    `<marker>` は部分文字列として現れる。だから「OK を伴わない判定」を使う段階は、
+    送信側にマーカーを一切載せない（マーカーはシェルや題材が出す）。
+    """
+    source = path.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    judges = list(_bare_marker_judges(tree, source))
+    if not judges:
+        return
+    sends = [(w, s) for w, s in _sends(tree, source)
+             if "stage_marker(" in s or "MARKER" in s]
+    assert not sends, (
+        "裸の marker 判定（`marker in out`）と、marker を載せた送信が同居している。"
+        "判定を '<marker> OK' に変えるか、送信側からマーカーを外す:\n"
+        f"  判定: {judges[0][0]} 行目 {judges[0][1].strip()[:100]}\n"
+        "  送信: " + "; ".join(f"{w}: {s.strip()[:80]}" for w, s in sends)
+    )
+
+
 def test_the_rule_catches_the_known_pattern():
     """規約そのものが効いているか（検出器の自己テスト）。"""
     old = 'os.write(m, f"id;echo${{IFS}}{stage_marker(2)}")'

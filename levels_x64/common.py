@@ -45,11 +45,22 @@ def set_tty_canonical(fd):
     read は 0 を返さない ＝ 題材のループが終わらず main が return しない
     （x64 Lv5/Lv6/Lv7 が「シェルを取れていないのに PASS」していた原因）。
     ここでは ICANON を残し、エコー・出力変換・シグナルだけ止める。
+
+    編集用の特殊文字（VERASE など）も潰す。ペイロードに 0x7f や 0x15 が入ると
+    端末側が「1文字消す／行を消す」と解釈して read に届かないため。
     """
     iflag, oflag, cflag, lflag, isp, osp, cc = termios.tcgetattr(fd)
-    iflag &= ~(termios.IXON | termios.IXOFF | termios.ICRNL)
-    oflag &= ~termios.OPOST
-    lflag &= ~(termios.ECHO | termios.ISIG)
+    iflag &= ~(termios.IXON | termios.IXOFF | termios.ICRNL | termios.INLCR
+               | termios.ISTRIP | termios.IGNCR)
+    oflag &= ~termios.OPOST   # \n→\r\n 変換を無効化。忘れるとリーク値に 0x0d が混入する。
+    lflag &= ~(termios.ECHO | termios.ECHOE | termios.ECHOK | termios.ECHONL
+               | termios.ISIG | termios.IEXTEN)
+    lflag |= termios.ICANON
+    cc = list(cc)
+    for k in (termios.VERASE, termios.VKILL, termios.VWERASE, termios.VREPRINT,
+              termios.VLNEXT, termios.VINTR, termios.VQUIT, termios.VSUSP):
+        cc[k] = b"\x00"
+    cc[termios.VEOF] = b"\x04"   # Ctrl-D = EOF
     termios.tcsetattr(fd, termios.TCSANOW, [iflag, oflag, cflag, lflag, isp, osp, cc])
 
 

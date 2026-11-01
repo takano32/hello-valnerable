@@ -15,6 +15,7 @@ review で見つかった穴（2026-10-31 の2周目）を T1〜 として起票
 | T8 | 送信文字列の echo と「None は成功」で隠れていた偽陽性を潰す | **済み** | T7 |
 | T9 | 残り11モジュールの 「None は成功」を bool に揃える（Lv4 の無条件 marker も） | **済み** | T8 |
 | T10 | 攻撃側が送る文字列にマーカーを裸で入れている経路（x64 Lv2）を潰す | **済み** | T7 |
+| T11 | x64 の pty 設定の二重管理を解消し、死んだ `main()` を消す | **済み** | T8 |
 
 ## T1 aarch64 のマーカーを段階ごとに固有にする（済み）
 
@@ -181,6 +182,21 @@ T8 の監査は「台帳のマーカー文字列」を grep するやり方だ�
   旧 Lv2 の形に戻すと 1 件落ちることを実演（`42 行目の CMD: f"id;hostname;echo${{IFS}}{stage_marker(2)}"`）
 - 結果: `make test` 184 passed、x64 `PASS=20 FAIL=0 SKIP=1`、armhf `PASS=19 FAIL=0 SKIP=3`、
   aarch64 `ALL PASS (skip=0)`、lint（90 見出し）・warncheck（3アーキ 0 件）緑
+
+## T11 x64 の pty 設定の二重管理を解消（済み）
+
+T8 で `levels_x64/common.py` に `set_tty_canonical()` を足したが、`lv02_aslr.py` は
+自前の `_set_canonical()` を持ったままだった（片方だけ直すと静かにずれる）。中身も
+common 側より厳しく、編集用の特殊文字（VERASE など）を潰していた —— ペイロードに
+0x7f や 0x15 が入ると端末側が解釈して read に届かない。
+
+- やったこと: `set_tty_canonical()` を lv02 版に寄せ（`INLCR` / `ISTRIP` / `IGNCR` /
+  `ECHOE` / `ECHOK` / `ECHONL` / `IEXTEN` を落とし、`VERASE`〜`VSUSP` を `\x00`、`VEOF` を `\x04`）、
+  lv02 の `_set_canonical()` を削除して common の1本に統一。`lv02_aslr.py` の `main()` も削除
+  （どこからも呼ばれておらず、`parse_args([])` で `--nx` が常に False になる罠の元＝T7 で
+  Lv3 の偽陽性を生んだコード）
+- 結果: x64 `PASS=20 FAIL=0 SKIP=1`（Lv2/Lv3/Lv5/Lv6/Lv7 とも実シェルで通過）、
+  armhf `PASS=19 FAIL=0 SKIP=3`、aarch64 `ALL PASS (skip=0)`、`make test` 249 passed、lint 緑
 
 ## 済み（このレビューで直したもの）
 
