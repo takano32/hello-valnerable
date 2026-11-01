@@ -14,6 +14,7 @@ review で見つかった穴（2026-10-31 の2周目）を T1〜 として起票
 | T7 | x64 / armhf の判定文字列も台帳から引く（verify 側の直書きも含む） | **済み** | T4 |
 | T8 | 送信文字列の echo と「None は成功」で隠れていた偽陽性を潰す | **済み** | T7 |
 | T9 | 残り11モジュールの 「None は成功」を bool に揃える（Lv4 の無条件 marker も） | **済み** | T8 |
+| T10 | 攻撃側が送る文字列にマーカーを裸で入れている経路（x64 Lv2）を潰す | **済み** | T7 |
 
 ## T1 aarch64 のマーカーを段階ごとに固有にする（済み）
 
@@ -161,6 +162,25 @@ T8 で Lv5/Lv6/Lv7 を直したあと、同じ形が残っていないかを全�
 - 残り9モジュール: `run()` の「None は成功」を「None は失敗（`log.failure` 付き）」に変えた。
   main が 0/1 を返す段階は挙動が変わらないが、将来 print だけの段階が静かに PASS することがなくなる
 - 結果: x64 `PASS=20 FAIL=0 SKIP=1`、`make test` 118 passed、`make lint`・`make warncheck` 緑
+
+## T10 攻撃側が送る文字列にマーカーを裸で入れている経路（済み）
+
+T8 の監査は「台帳のマーカー文字列」を grep するやり方だったので、`stage_marker(n)` で組み立てる
+送信文字列を見落としていた（実体が実行時に決まるので grep に出ない）。x64 Lv2 がその形で残っていた。
+
+- 旧: `CMD = f"id;hostname;echo${{IFS}}{stage_marker(2)}"`、判定は `stage_marker(2) not in out`
+- 題材は `scanf("%s")` の入力を `printf("%s")` で返す。printf は NUL で止まるので、戻り先アドレスに
+  0x00 が含まれる実アドレスでは echo が途中で切れて**偶然**セーフだった。0x00 を含まない戻り先
+  （PIE/ASLR 側のアドレスなど）だとシェルコード＝`CMD` の文字列まで echo され、シェルが動いていなくても
+  判定が満たされる。実測: `A*264 + p64(0x4141414141414141) + CMD` を流すとマーカーが出力に現れる
+  （実アドレス 0x4011ab 相当では出ない）
+- 直した: `CMD` を `echo${IFS}<marker>${IFS}OK` にし、判定を `"<marker> OK"` に（他段階と同じ規約）。
+  実測 `./exploit_x64.py --level Lv2` は `uid=` と `PWNED_WITH_ASLR_ON OK` を出して PASS
+- 再発防止: `tests/test_sent_marker.py`（66 件）。送信系の呼び出し（`write` / `send*`）と `CMD*` 定数の
+  ソース断片を AST で集め、マーカーに触れているものは `${IFS}` 区切り＋`OK` を要求する。
+  旧 Lv2 の形に戻すと 1 件落ちることを実演（`42 行目の CMD: f"id;hostname;echo${{IFS}}{stage_marker(2)}"`）
+- 結果: `make test` 184 passed、x64 `PASS=20 FAIL=0 SKIP=1`、armhf `PASS=19 FAIL=0 SKIP=3`、
+  aarch64 `ALL PASS (skip=0)`、lint（90 見出し）・warncheck（3アーキ 0 件）緑
 
 ## 済み（このレビューで直したもの）
 
