@@ -12,6 +12,8 @@ review で見つかった穴（2026-10-31 の2周目）を T1〜 として起票
 | T5 | qemu 依存の注意を付録D.5 に集約し、各節から参照 | **済み** | — |
 | T6 | 夜間 cron（`--repeat 2` 経路）の初回観測 | **済み** | — |
 | T7 | x64 / armhf の判定文字列も台帳から引く（verify 側の直書きも含む） | **済み** | T4 |
+| T8 | 送信文字列の echo と「None は成功」で隠れていた偽陽性を潰す | **済み** | T7 |
+| T9 | 残り11モジュールの 「None は成功」を bool に揃える（Lv4 の無条件 marker も） | 未着手 | T8 |
 
 ## T1 aarch64 のマーカーを段階ごとに固有にする（済み）
 
@@ -123,6 +125,28 @@ x64 は「台帳」「verify_x64.sh の `run` 行」「モジュールの print�
   （バイナリを `./hello_vuln_nx` と直書き → `argv()` 経由で qemu 起動、`elf.libc` → `LIBC_PATH`）
 - 結果: x64 `PASS=20 FAIL=0 SKIP=1`、armhf `PASS=19 FAIL=0 SKIP=3`、aarch64 ALL PASS (skip=0)、
   `make test` 118 passed、`make lint`・`make warncheck` 緑
+
+## T8 送信文字列の echo と「None は成功」で隠れていた偽陽性を潰す（済み）
+
+`verify` が台帳 marker を見るようになった（T7）あと、x64 の Lv5 / Lv6 が FAIL した。調べると
+**一度もシェルを取れていなかった**。
+
+- 原因1: `pty.openpty()` の子側を `set_tty()` で raw にしていたため、`\x04`（VEOF）が EOF にならず
+  「1 バイトのデータ」として `read()` に渡り、題材のループが終わらない＝`main` が return しない。
+  ROP チェーンが発火していなかった
+- 原因2: 判定が「送った `id; hostname; echo MARKER` を題材が echo した文字列」でも満たされた
+  （題材は入力をそのまま printf する）
+- 原因3: Lv7 は `main()` が `None` を返し、`run()` の「None は成功」で畳まれていた（Lv5 も同じ形）
+- やったこと: (1) 送るコマンドを `${IFS}` 区切りにし、判定は展開後の `MARKER OK` に（Lv3/5/6/7）、
+  (2) `set_tty_canonical()` を `levels_x64/common.py` に追加し、`^D` を EOF に使う段階で使う、
+  (3) Lv5 / Lv6 / Lv7 の `main()` を bool にし `run()` は `bool(main())`、(4) Lv5 の `log.error`（例外）を
+  `log.failure` に
+- 実測（直す前 / 直した後）: 旧コマンドを `qemu-x86_64 -L … ./x64/hello_vuln_nx` に流すと echo に
+  `PWNED_NX_AND_ASLR` が出る（偽陽性の再現）。`${IFS}` 版だと echo は
+  `…${IFS}PWNED_NX_AND_ASLR${IFS}OK` のままで、`PWNED_NX_AND_ASLR OK` の出現は 0 回。
+  直した後は Lv3/5/6/7 が実シェルを取り、`PWNED_… OK` と `uid=` を出す
+- 結果: x64 `PASS=20 FAIL=0 SKIP=1`、armhf `PASS=19 FAIL=0 SKIP=3`、aarch64 ALL PASS (skip=0)、
+  `make test` 118 passed、`make lint`・`make warncheck`（3アーキ警告0）緑。README 付録C にも記録
 
 ## 済み（このレビューで直したもの）
 

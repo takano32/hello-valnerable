@@ -38,6 +38,21 @@ def set_tty(fd):
     termios.tcsetattr(fd, termios.TCSANOW, [iflag, oflag, cflag, lflag, isp, osp, cc])
 
 
+def set_tty_canonical(fd):
+    """^D（VEOF）を「read の EOF」として使いたい段階用の pty 設定。
+
+    `set_tty` は ICANON も落とす（raw）ので、^D はただの 1 バイトとして read に渡り、
+    read は 0 を返さない ＝ 題材のループが終わらず main が return しない
+    （x64 Lv5/Lv6/Lv7 が「シェルを取れていないのに PASS」していた原因）。
+    ここでは ICANON を残し、エコー・出力変換・シグナルだけ止める。
+    """
+    iflag, oflag, cflag, lflag, isp, osp, cc = termios.tcgetattr(fd)
+    iflag &= ~(termios.IXON | termios.IXOFF | termios.ICRNL)
+    oflag &= ~termios.OPOST
+    lflag &= ~(termios.ECHO | termios.ISIG)
+    termios.tcsetattr(fd, termios.TCSANOW, [iflag, oflag, cflag, lflag, isp, osp, cc])
+
+
 def read_for(fd, t=0.4):
     """fd から、指定時間ぶん出力が止まるまで読む。"""
     out, end = b"", time.time() + t
