@@ -3,6 +3,12 @@
 # 各段階の期待結果は exploit_aarch64.py 側に持たせてある（exit 0 = 期待どおり）。
 set -u
 cd "$(dirname "$0")" || exit 1
+
+# 段階は「落ちること」が期待の場面が多い（SIGSEGV を意図的に起こす）。core を残すと
+# 1本あたり 11MB が積み上がる（実測: 782 本 ＝ 7.3GB）ので、このスクリプト配下では切る。
+# SC3045: dash の ulimit は -c を受けるが、POSIX の仕様には無い（shellcheck の指摘）。
+# shellcheck disable=SC3045
+ulimit -c 0 2>/dev/null || true
 PY=/usr/bin/python3
 LOGDIR=$(mktemp -d)
 fail=0

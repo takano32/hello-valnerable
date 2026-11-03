@@ -122,3 +122,13 @@ def preflight(binary_name: str, expect) -> bool:
         return False
     log.info(f"{binary_name}: " + " ".join(f"{k}={got[k]}" for k in expect))
     return True
+
+
+# 段階は「落ちること」が期待の場面が多い（SIGSEGV / abort を意図的に起こす）。core を残すと
+# 1本あたり 11MB が積み上がる（実測: 782 本 ＝ 7.3GB、`verify*.sh` の ulimit だけでは
+# `make lv` のような単発実行が漏れる）。ここでプロセス自身の上限を下げておく。
+try:
+    import resource
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+except Exception:          # 環境によっては下げられない
+    pass

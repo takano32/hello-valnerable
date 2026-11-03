@@ -8,6 +8,10 @@
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
 
+# 段階は「落ちること」が期待の場面が多い（SIGSEGV を意図的に起こす）。core を残すと
+# 1本あたり 11MB が積み上がる（実測: 782 本 ＝ 7.3GB）ので、このスクリプト配下では切る。
+ulimit -c 0
+
 PY=/usr/bin/python3
 quick=0
 repeat=1

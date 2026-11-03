@@ -16,6 +16,7 @@ review で見つかった穴（2026-10-31 の2周目）を T1〜 として起票
 | T9 | 残り11モジュールの 「None は成功」を bool に揃える（Lv4 の無条件 marker も） | **済み** | T8 |
 | T10 | 攻撃側が送る文字列にマーカーを裸で入れている経路（x64 Lv2）を潰す | **済み** | T7 |
 | T11 | x64 の pty 設定の二重管理を解消し、死んだ `main()` を消す | **済み** | T8 |
+| T12 | 検証で溜まった core（782 本 7.3GB）の掃除と、再発防止 | **済み** | — |
 
 ## T1 aarch64 のマーカーを段階ごとに固有にする（済み）
 
@@ -197,6 +198,21 @@ common 側より厳しく、編集用の特殊文字（VERASE など）を潰し
   Lv3 の偽陽性を生んだコード）
 - 結果: x64 `PASS=20 FAIL=0 SKIP=1`（Lv2/Lv3/Lv5/Lv6/Lv7 とも実シェルで通過）、
   armhf `PASS=19 FAIL=0 SKIP=3`、aarch64 `ALL PASS (skip=0)`、`make test` 249 passed、lint 緑
+
+## T12 core だまりの掃除と再発防止（済み）
+
+段階は「落ちること」が期待の場面が多く、qemu がクラッシュのたびに cwd へ core を書いていた。
+`.gitignore` には `*.core` / `qemu_*.core` が入っていたので git からは見えず、気づかないまま積み上がった。
+
+- 実測: `*.core` が **782 本 / 7.3GB**（1本 11MB。2026-10-30 22:13 〜 11-01 10:59 の分）。
+  リポジトリ全体は 7,436MB → 掃除後 **27MB**
+- 消したもの: `*.core` 782 本、`__pycache__` / `.pytest_cache` / `.verify-all`（どれも再生成できる）、
+  `/tmp` に残っていた検証ログ（`x64_Lv*.log` など 103 本）。ビルド済みバイナリは残した（次の検証で要る）
+- 再発防止: `verify.sh` / `verify_x64.sh` / `verify_armhf.sh` / `tools/verify_all.sh` の冒頭で
+  `ulimit -c 0`（`verify.sh` は POSIX sh なので SC3045 を理由付きで無効化）、加えて
+  `levels_*/common.py` の末尾で `resource.setrlimit(RLIMIT_CORE, (0, 0))`
+  （`make lv` のような単発実行はスクリプトを通らないため）
+- 実測: Lv4（canary abort が期待値）を単発で回して core 0 本、3アーキの verify 後も 0 本
 
 ## 済み（このレビューで直したもの）
 
