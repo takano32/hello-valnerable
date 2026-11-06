@@ -17,9 +17,9 @@ review で見つかった穴（2026-10-31 の2周目）を T1〜 として起票
 | T10 | 攻撃側が送る文字列にマーカーを裸で入れている経路（x64 Lv2）を潰す | **済み** | T7 |
 | T11 | x64 の pty 設定の二重管理を解消し、死んだ `main()` を消す | **済み** | T8 |
 | T12 | 検証で溜まった core（782 本 7.3GB）の掃除と、再発防止 | **済み** | — |
-| T13 | 夜間 CI の aarch64 が `--quick` のまま回っている（`QUICK=0` が効かない） | 未着手 | — |
-| T14 | `make warncheck` がビルド失敗を「警告0件」と誤認する | 未着手 | — |
-| T15 | `verify.sh` の clean build が 17 本中 13 本しか消していない | 未着手 | — |
+| T13 | 夜間 CI の aarch64 が `--quick` のまま回っている（`QUICK=0` が効かない） | **済み** | — |
+| T14 | `make warncheck` がビルド失敗を「警告0件」と誤認する | **済み** | — |
+| T15 | `verify.sh` の clean build が 17 本中 13 本しか消していない | **済み** | — |
 | T16 | aarch64 / armhf の10回集計が終了コードだけで marker を見ていない | 未着手 | — |
 | T17 | marker が取れないと判定が「終了コードだけ」に退化する（x64 は空 grep で全一致） | 未着手 | — |
 | T18 | x64 Lv1 の失敗が SKIP に降格される（ネイティブでも） | 未着手 | — |
@@ -236,7 +236,15 @@ common 側より厳しく、編集用の特殊文字（VERASE など）を潰し
 重複を落として番号を振ったもの。**番号は T1〜T12 が使用済みなので T13 から**（使い回さない決まり）。
 T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー側の報告で、着手時にまず再現を取る。
 
-### T13 夜間 CI の aarch64 が quick のまま（未着手）
+### T13 夜間 CI の aarch64 が quick のまま（済み）
+
+- やったこと: `Makefile` に `VERIFY_FLAGS` を置き、`$(if $(filter 1,$(QUICK)),--quick,$(if $(filter 0,$(QUICK)),--repeat 2))`
+  に。`$(if $(QUICK),...)` は空か否かしか見ないので `QUICK=0` でも真になっていた
+- 実測: `make -n verify` → `./verify.sh`、`QUICK=1` → `--quick`、`QUICK=0` → `--repeat 2`。
+  夜間は workflow の job env が `QUICK=0` なので、aarch64 も x64/armhf と同じく2回ずつ回る
+- 注意: `make -n verify-native` は再帰 make（`$(MAKE)`）の行を実行してしまい、検証が走って
+  aarch64 のバイナリが消える。確認は `make -n verify` か Makefile の読み取りで行う
+
 
 - 根拠: `Makefile:352/360/362/411` が `$(if $(QUICK),--quick)`。`$(if)` は「空か否か」しか見ないので
   `QUICK=0` でも `--quick` を渡す。workflow は夜間に `QUICK='0'` を入れる（`verify.yaml:40`）
@@ -244,14 +252,25 @@ T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー
 - あわせて: aarch64 には `--repeat 2` を渡す経路が無い（x64/armhf は `verify.yaml:86,91` で渡している）
 - 受け入れ: `make -n verify QUICK=0` が `--quick` を出さない、夜間の aarch64 ログに10回集計の行が出る
 
-### T14 `make warncheck` がビルド失敗を「警告0件」と誤認（未着手）
+### T14 `make warncheck` がビルド失敗を「警告0件」と誤認（済み）
+
+- やったこと: 各アーキのビルド出力と終了コードを先に見て、失敗なら `$arch: ビルド失敗` を出して
+  `fail=1`。警告数はビルドが成功したときだけ数える。workflow の `AARCH64_CC` を job env に移した
+- 実測: `make -B warncheck AARCH64_CC=false` → `aarch64: ビルド失敗` で Error 1（以前は「警告 0 件」で通過）。
+  通常の `make warncheck` は 3アーキ 0 件・exit 0
+
 
 - 根拠: `Makefile:329-334` は `$(MAKE) -B $arch 2>&1 | grep -c "warning:"` の数だけ見る。ビルドが落ちても 0 件
 - さらに: `AARCH64_CC` は workflow の「反対アーキ」ステップにしか無い（`verify.yaml:102`）。x86_64 ランナーの
   `aarch64: 警告 0 件` は aarch64 を組めていない（レビュー側の実測ではこの行が 0.13 秒で完了）
 - 受け入れ: ビルド失敗時に `warncheck` が非0で落ちる。`AARCH64_CC` を job env に移す
 
-### T15 `verify.sh` の clean build が 17 本中 13 本しか消さない（未着手）
+### T15 `verify.sh` の clean build が 17 本中 13 本しか消さない（済み）
+
+- やったこと: 名前の列挙をやめ、`hello_aarch64*` を glob で消す（`.c` は残す）。段階を足しても消し漏れない
+- 実測: clean build 後に `hello_aarch64*` のバイナリが 17 本そろって再生成され、`QUICK=1 ./verify.sh` は
+  ALL PASS (skip=0)
+
 
 - 根拠: `verify.sh:45-48` の `rm -f` は 13 本、`Makefile:308-312` の `AARCH64_BINS` は 17 本。
   消し漏れは `_static` / `_dl` / `_piebrute` / `_fmt_fortify`

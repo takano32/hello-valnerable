@@ -16,6 +16,11 @@ ARMHF_BINS = hello_armhf hello_armhf_aslr hello_armhf_nx hello_armhf_read \
              hello_armhf_win hello_armhf_fmt_fortify hello_armhf_pivot hello_armhf_prot \
              hello_armhf_fmt_write
 QUICK ?=
+# 検証に渡すフラグ。QUICK=1 は快速ゲート（確率系の10回集計を省く）、QUICK=0 は夜間と同じ
+# 「全段階を2回ずつ」、未設定はフル（10回集計・repeat 1）。
+# 注意: $(if $(QUICK),...) は「空か否か」しか見ないので QUICK=0 でも真になる（実測で踏んだ）。
+# 値まで見るために $(filter) を通す。
+VERIFY_FLAGS ?= $(if $(filter 1,$(QUICK)),--quick,$(if $(filter 0,$(QUICK)),--repeat 2))
 
 TARGET = hello
 
@@ -326,12 +331,18 @@ armhflv:
 # 3アーキをビルドし直して、コンパイラの警告が 0 件であることを確かめる。
 # 題材は「わざと溢れさせる」ものが多いので、警告は各ファイルで pragma を当てて抑制し、
 # 新しく警告が出たらここで落とす（抑制の理由は各ファイルのコメントに書いてある）。
+# ビルドが落ちたときに「警告 0 件」と言わない。以前は出力を grep していただけなので、
+# コンパイル失敗（警告 0 件）で素通りしていた（実測: x86_64 ランナーの aarch64 がこれ）。
 warncheck:
-	@for arch in aarch64 x64 armhf; do \
-	  n=$$($(MAKE) -B $$arch 2>&1 | grep -c "warning:" || true); \
+	@fail=0; for arch in aarch64 x64 armhf; do \
+	  out=$$($(MAKE) -B $$arch 2>&1); rc=$$?; \
+	  if [ "$$rc" -ne 0 ]; then \
+	    echo "$$arch: ビルド失敗 (exit $$rc)"; echo "$$out" | tail -20; fail=1; continue; \
+	  fi; \
+	  n=$$(echo "$$out" | grep -c "warning:"); \
 	  echo "$$arch: 警告 $$n 件"; \
-	  if [ "$$n" -ne 0 ]; then exit 1; fi; \
-	done
+	  if [ "$$n" -ne 0 ]; then echo "$$out" | grep "warning:" | head -10; fail=1; fi; \
+	done; exit $$fail
 
 # 静的な自己点検: シェル・Python の構文、README の内部リンク、C の警告
 lint:
@@ -349,7 +360,7 @@ test:
 
 # clean build から全段階の期待結果を検証する（要 checksec / python3-pwntools）
 verify:
-	./verify.sh $(if $(QUICK),--quick)
+	./verify.sh $(VERIFY_FLAGS)
 
 # ホストのアーキテクチャで、そのアーキの段階をネイティブに回す（CI と手元の共通入口）。
 #   aarch64 ホスト … そのまま verify.sh
@@ -357,9 +368,9 @@ verify:
 verify-native:
 	@case "$$(uname -m)" in \
 	  aarch64|arm64) \
-	    echo "== native: aarch64 =="; ./verify.sh $(if $(QUICK),--quick) ;; \
+	    echo "== native: aarch64 =="; ./verify.sh $(VERIFY_FLAGS) ;; \
 	  x86_64|amd64) \
-	    echo "== native: x86_64 =="; $(MAKE) x64 X64CC=cc && ./verify_x64.sh $(if $(QUICK),--quick) ;; \
+	    echo "== native: x86_64 =="; $(MAKE) x64 X64CC=cc && ./verify_x64.sh $(VERIFY_FLAGS) ;; \
 	  *) echo "未対応のアーキテクチャ: $$(uname -m)" >&2; exit 1 ;; \
 	esac
 
@@ -408,7 +419,7 @@ $(CETPROBE): cet_probe.c
 # 3アーキをまとめて回す。ビルドは先に済ませ、検証は tools/verify_all.sh が並列で走らせる
 # （3つは独立なので直列に並べる理由がない。ログは .verify-all/<arch>.log）。
 verify-all: aarch64 x64 armhf
-	./tools/verify_all.sh $(if $(QUICK),--quick)
+	./tools/verify_all.sh $(VERIFY_FLAGS)
 
 # 夜間 cron と同じ条件をローカルで回す（全段階を2回ずつ＋確率系は10回）。
 # 1発勝負の段階に残るタイミング依存の取りこぼしを炙り出すための、重いほうの通し。

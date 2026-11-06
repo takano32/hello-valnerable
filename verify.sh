@@ -42,10 +42,13 @@ SKIP_REASON="${SKIP_REASON:-この環境では実演できない（理由未記�
 skip=0
 
 echo "== clean build =="
-rm -f hello_aarch64 hello_aarch64_nx hello_aarch64_pie hello_aarch64_prot \
-      hello_aarch64_fmt hello_aarch64_fmt_lazy hello_aarch64_pivot hello_aarch64_read \
-      hello_aarch64_big hello_aarch64_fork hello_aarch64_safe \
-      hello_aarch64_win hello_aarch64_global
+# 生成物は hello_aarch64* を丸ごと消す（ソース .c は残す）。名前を列挙すると、段階を足したときに
+# 消し漏れが起きる ——実測では 17 本中 4 本（_static/_dl/_piebrute/_fmt_fortify）が残り、
+# 未ビルドでも Lv18/20/21/22 が PASS した。
+for f in hello_aarch64*; do
+    case "$f" in *.c) continue ;; esac
+    [ -f "$f" ] && rm -f "$f"
+done
 if ! make aarch64; then
     echo "build FAIL"
     exit 1

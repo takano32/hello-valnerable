@@ -38,6 +38,9 @@ jobs:
       # push / PR は快速ゲート（各段階1回）。夜間（schedule）と、
       # workflow_dispatch で full=true を選んだときはフル（確率系10回＋--repeat 2）。
       QUICK: ${{ (github.event_name == 'schedule' || inputs.full) && '0' || '1' }}
+      # warncheck / lint / test も aarch64 の題材を組むので、ジョブ全体に渡す
+      # （x86_64 ランナーで cc のまま組もうとして build FAIL していた）。
+      AARCH64_CC: ${{ matrix.arch == 'x86_64' && 'aarch64-linux-gnu-gcc' || 'cc' }}
     steps:
       - uses: actions/checkout@v7
 
