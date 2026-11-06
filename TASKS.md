@@ -463,6 +463,42 @@ T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー
 - 題材の主張は「.bss だから canary が付かない」であって、ASLR 耐性ではない。他の5段階は ASLR 有効のまま通っている
 - 実測: 手元（qemu 経由）`RESULT: Lv9 PASS`
 
+### T42 README 第1〜4章の手順が実物と食い違っていた（一部だけ実施）
+
+- `README.md:178` の `$ make` は **armhf のビルド**になっていた。Makefile の最初のターゲットが `armhf` で、それが既定ゴールだったため。`make` のあと `./hello` を叩く手順が成立しない（実測）
+- `README.md:555` の「`--level Lv2` でリークを確認」は誤り。Lv2 の `run()` は固定ガジェットの経路だけで、`leak_libc()` は CLI から呼ばれない（実測）
+- `README.md:428` の gdb 例が `$rsp`。`make hello_vuln` は aarch64 バイナリを作るので `$rsp` は無い
+- `README.md:382` の章題が「Lv1〜Lv15＋番外」。実際は Lv1〜Lv22（Lv10 欠番）の21段階
+- やったこと: Makefile に `.DEFAULT_GOAL := hello` を入れて `make` で `hello` が出るようにし（実測 `cc -Wall -o hello hello.c`）、README の3箇所を実装に合わせた
+- 第5章の頭に「アドレスはビルド依存。`nm` / `readelf -s` で引き直す」注意書きを追加
+
+### T43 README 第5章の実測値が軒並み古い（起票・未着手）
+
+第3波の突き合わせで、第5章の数値が現在のバイナリと合わないものが12件出た。**コードは正しく、README だけが古い**。
+
+- `README.md:1055` — `.space 0x67c` / `0xe08` / `0x1084` → 実測 `.space 0x64c`、`gadget_exec_cmd=0x400e14`、PIE `0x1290`
+- `README.md:1107` — `gadget_jmp_sp = 0x400784`、シェルコード 47 バイト → 実測 `0x400788`、55 バイト
+- `README.md:1120,1123` — `buf = x29 + 8`、`gadget_set_x0` で `x0 = buf` → 実装は `buf = x29 - 280`、`x0 = cmd_lv10`（T31 で docstring 側は修正済み、README は未）
+- `README.md:1146,1153` — `0x400e08` / PIE `0xf44` → 実測 `gadget_exec_cmd_lv2` / PIE `0x1290`
+- `README.md:1190` — ガジェット列挙が 1 つずつずれている
+- `README.md:1274` — 「Lv14 は現状通っていない」/ 576 バイトフレーム → 実装は 4680 バイトで PASS
+- `README.md:1309` — `stage = 0x4200e0` → 実測 `0x4204c0`
+- `README.md:1346` — `win=0x1d28` → 実測 `0x2068`
+- `README.md:1373` — 715KB / `svc #0` 130 個 / `0x40b388` → 実測 `__getpid=0x40b440`、選択 `0x40b448`、ヒット 5
+- `README.md:1395` — `sym_index=5446 F=0x42a9e8` → 実行ログは `5484` / `0x42aa98`
+- `README.md:2008` — x64 SROP の `0x4011ad` / `0x4011b3` → 実測 `0x4011bc` / `0x4011c2`
+- `README.md:2015` — SROP のオフセットが mcontext 起点とフレーム起点で混ざっている（コードは正しい）
+- `README.md:1825,1973` — `setarch -R` のゲスト SP が `0xfffff71edd50` と `0xfffff71edc60` で食い違う（同じ条件の実測が2つある）
+- `README.md:1619` — `./hello_global` 5000 バイトの例が x64 版の話になっている（aarch64 は SIGSEGV）
+
+**方針**: 数値を1つずつ手で直すと次のビルドでまた古くなる。`nm` / `readelf -s` / 実行ログから引いた表をスクリプトで作り、README の該当行を機械的に差し替えるのが筋。少なくとも「ビルドで動く数値」と「固定の数値（オフセット等）」を分けて書く
+
+### T44 CI の concurrency が夜間フルを殺していた（済み）
+
+- 根拠: `.github/workflows/verify.yaml:26-28` の `group: verify-${{ github.ref }}`。schedule も push も同じ `refs/heads/master` になるので、`cancel-in-progress: true` で**夜間フル（QUICK=0）が push 1 回で cancel される**。cancelled は failure にならないので誰も気づかない
+- やったこと: group に `github.event_name` を足し、`cancel-in-progress` は push のときだけ true に
+- ついで: artifact が `if: failure()` だけだと cancelled / timeout でログが残らず、成功時の `timings.tsv` も捨てられるので `if: always()` に（T27 の「所要時間を残す」が半分死んでいた）
+
 ## 済み（このレビューで直したもの）
 
 - aarch64 の `verify.sh` が終了コードだけで判定していた → 台帳の marker も条件に追加（`e8167c4`）

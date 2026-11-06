@@ -1,6 +1,10 @@
 CC = cc
 CFLAGS = -Wall
 
+# `make` だけで `./hello` が出来るようにする。既定のゴールは最初のターゲットなので、
+# これが無いと `make` は armhf のビルドになる（README の手順と食い違っていた）。
+.DEFAULT_GOAL := hello
+
 # x64 をビルドするコンパイラ。aarch64 ホストでは cross の gcc を使うが、
 # x86_64 ホスト（CI の ubuntu-26.04 など）ではホストの cc をそのまま使える。
 #   make x64 X64CC=cc

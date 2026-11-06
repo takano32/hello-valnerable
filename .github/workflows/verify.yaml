@@ -22,10 +22,12 @@ on:
         type: boolean
         default: false
 
-# 同じブランチで連続 push したときに走りっぱなしのジョブを残さない（新しいほうを優先）。
+# 同じブランチの連続 push だけを束ねる。schedule / workflow_dispatch は別グループにする。
+# group を ref だけにすると、夜間フル（QUICK=0）が master への push 1 回で cancel される。
+# cancelled は failure にならないので、重い通しが消えたことに誰も気づかない。
 concurrency:
-  group: verify-${{ github.ref }}
-  cancel-in-progress: true
+  group: verify-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   verify:
@@ -130,8 +132,10 @@ jobs:
           echo '--- GNU_PROPERTY'; readelf -n /tmp/cet_probe_full | grep -iA2 property || echo 'notes なし'
           echo "--- endbr64 の数: $(objdump -d /tmp/cet_probe_full | grep -c endbr64 || true)"
 
-      - name: 失敗したときのログを上げる
-        if: failure()
+      # 失敗時だけでなく毎回上げる。timings.tsv は成功時にこそ比較したいし、
+      # cancelled / timeout では failure() が真にならないのでログが消える。
+      - name: ログを上げる
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: verify-logs-${{ matrix.arch }}

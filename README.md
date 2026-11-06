@@ -79,7 +79,7 @@ x86_64 は `make x64 && ./verify_x64.sh --quick`、armhf（32bit ARM）は `make
 - [1. 題材の `hello.c` とバグ](#1-題材の-helloc-とバグ)
 - [2. 「本当に脆弱？」― 緩和策という綱引き](#2-本当に脆弱--緩和策という綱引き)
 - [3. 環境を準備する](#3-環境を準備する)
-- [4. x86_64 を攻略する（Lv1〜Lv15＋番外）](#4-x86_64-を攻略するlv1lv15番外)
+- [4. x86_64 を攻略する（Lv1〜Lv22・Lv10 は欠番＋番外）](#4-x86_64-を攻略するlv1lv22・lv10-は欠番番外)
 - [5. AArch64（ARM64）を攻略する（Lv1〜Lv22）](#5-aarch64arm64版を攻略する)
 - [6. まとめ：危険度は文脈しだい](#6-まとめ危険度は文脈しだい)
 - [検証（`make verify`）](#検証make-verify)
@@ -379,7 +379,7 @@ $ cat /proc/sys/kernel/randomize_va_space
 
 ---
 
-## 4. x86_64 を攻略する（Lv1〜Lv15＋番外）
+## 4. x86_64 を攻略する（Lv1〜Lv22・Lv10 は欠番＋番外）
 
 この章の「レベル N」は**講義の通し番号**で、CLI の `--level` が取る `LvN` とは別物です
 （番外や並べ替えのぶんだけずれます）。対応は次のとおり。
@@ -436,6 +436,8 @@ $ python3 -c 'from pwn import *; print(cyclic_find(0x6361617263616171 & 0xffffff
 ```
 
 **オフセット = 264 バイト**（`buf[256]` ＋ 保存 RBP の 8 バイト）。その直後がリターンアドレスです。
+
+> 上の `$rsp` は x86_64 の話です。aarch64 の題材を同じように調べるときは `$sp`（と `$x29`・`$x30`）を見てください。`make hello_vuln` はホストの `cc` で **aarch64 のバイナリ**を作るので、そこに `$rsp` はありません。
 （このビルドはカナリア無し。前章の図のようにカナリアがある場合は、その 8 バイトぶん後ろの +280 がリターンアドレスになります。）
 
 #### ② 攻略方針：`jmp rsp` でシェルコードへ飛ぶ
@@ -552,7 +554,7 @@ $ checksec --file=./hello_vuln_nx     # NX enabled / No canary / No PIE
 ```
 
 `puts(puts@got)` の出力から `libc_base = leak − libc.sym.puts` を計算できます。
-[`exploit_x64.py --level Lv2`](./levels_x64/lv02_aslr.py) で、ASLR 有効のままリークが毎回成立することを確認できます。
+リークからベースを出して ret2libc まで通すのは Lv3（`--level Lv3`）の経路です。Lv2 は「固定アドレスのガジェットだけで、ASLR 有効のまま通る」ことを示す段階で、リークは使いません（`leak_libc()` は CLI からは呼んでいません）。
 
 ```console
 $ ./exploit_x64.py --level Lv2
@@ -983,6 +985,8 @@ $ python3 -c 'print("A"*20000)' | ./hello_global   # → malloc(): corrupted top
 
 ## 5. AArch64（ARM64）版を攻略する
 
+> ⚠️ **この章のアドレスはビルド依存**: 下に出てくる `0x400xxx` / PIE オフセットは、この箱で `make aarch64` したバイナリの実測値です。gcc やリンカ、ソースの追加で動くので、自分の環境で確かめるときは `nm hello_aarch64 | grep gadget_`、PIE 側は `readelf -s hello_aarch64_pie | grep gadget_` で引き直してください。
+>
 > 🗺️ **どの節がどの段階か**: Lv1 は 5.1〜5.4（`main` 単体では取れない理由と `scanf` の罠）、Lv2 / Lv3 は 5.11・5.13 の対照実験、Lv4 は 5.6、Lv5 は 5.7、Lv6 は 5.9、Lv7 は 5.10、Lv8 は 5.14、Lv9 は 5.15、Lv10 は 5.12、Lv11〜Lv21 は 5.16〜5.26、Lv22 は 5.29。段階の対応表は 5.27。
 
 ARM のサーバ・Apple Silicon・スマホは AArch64 なので、同じ題材を ARM で動かすと**攻撃の形が変わる**。ここは付録ではなく本文として扱う。x86_64 と同じ並びで Lv1〜Lv6 と番外を揃え、そのうえで ARM だけの拡張（Lv10〜Lv21）と FORTIFY の段階（Lv22）を足してある。段階の対応は 5.27 の表を見てほしい。実測環境は Ubuntu 26.04 / gcc 15.2 / aarch64。
