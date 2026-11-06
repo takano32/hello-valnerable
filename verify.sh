@@ -58,6 +58,13 @@ if ! make aarch64; then
     exit 1
 fi
 
+# README の実測値（.space / ガジェット / サイズ / svc）が、いまビルドしたバイナリと
+# 合っているか。手で直すと次のビルドでまた古くなるので、正はバイナリ側に置く。
+if ! /usr/bin/python3 tools/readme_facts.py; then
+    echo "README の数値がバイナリとずれている（tools/readme_facts.py）"
+    exit 1
+fi
+
 echo "== 段階ごとの検証 =="
 for lv in $(seq 1 22); do
     case " $SKIP_LEVELS " in

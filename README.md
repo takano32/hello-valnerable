@@ -1056,7 +1056,7 @@ PWNED_AARCH64
 
 ### 5.8. ガジェットのオフセットは 0x0a / 0x0b を避ける
 
-PIE ベースはページ境界なので、オフセットの下位 2 バイトがそのままアドレスに出る。`0xa08` は 2 バイト目が `0x0a`、`0xb08` は `0x0b` で、どちらも空白文字。`gadgets_aarch64.S` では `.space 0x67c` を挟んで、非 PIE 版 `0xe08` / PIE 版 `0x1084` に置いてある。x86 で `0x0a` を避けるのと同じ話だが、ARM は `0x0b`（VT）も食らう。
+PIE ベースはページ境界なので、オフセットの下位 2 バイトがそのままアドレスに出る。`0xa08` は 2 バイト目が `0x0a`、`0xb08` は `0x0b` で、どちらも空白文字。`gadgets_aarch64.S` では `.space 0x64c` を挟んで、非 PIE 版 `0xe14` / PIE 版 `0x1290` に置いてある。x86 で `0x0a` を避けるのと同じ話だが、ARM は `0x0b`（VT）も食らう。
 
 ### 5.9. Lv6（`read(0, buf, 512)`）: canary を漏らして戻し、x30 から PIE を漏らして陥落
 
@@ -1108,23 +1108,23 @@ Lv3 は「NX 有効でも .text のガジェットなら通る」だけでは、
 
 ```console
 $ /usr/bin/python3 exploit_aarch64.py --level 3
-[*] gadget_jmp_sp = 0x400784  shellcode = 47 バイト
+[*] gadget_jmp_sp = 0x400788  shellcode = 55 バイト
 [*] execstack: exit=0 マーカー=あり
 [*] nx: exit=-11 マーカー=なし
 [*] Lv3 対照: execstack は実行できて、NX は SIGSEGV で止める
 RESULT: Lv3 PASS
 ```
 
-シェルコードは `write(1, "PWNED_STACK_AARCH64", 19)` して `exit(0)` するだけの 47 バイト。ここにも aarch64 らしい制約が出ていて、`scanf("%s")` は空白文字で入力を切るので、命令のバイトに `0x09`-`0x0d` / `0x20` を含められない。`mov x0, #1` は `0xd2800020` で LSB が `0x20`、`mov x8, #93`（exit）は `0xd2800ba8` で `0x0b` を含むため、そのままでは書けない。そこで `eor x0, x0, x0` + `add x0, x0, #1` で 1 を作り、exit は write で使った `x8=64` に `add x8, x8, #29` して 93 にしている。
+シェルコードは `write(1, "PWNED_STACK_AARCH64", 19)` して `exit(0)` するだけの 55 バイト。ここにも aarch64 らしい制約が出ていて、`scanf("%s")` は空白文字で入力を切るので、命令のバイトに `0x09`-`0x0d` / `0x20` を含められない。`mov x0, #1` は `0xd2800020` で LSB が `0x20`、`mov x8, #93`（exit）は `0xd2800ba8` で `0x0b` を含むため、そのままでは書けない。そこで `eor x0, x0, x0` + `add x0, x0, #1` で 1 を作り、exit は write で使った `x8=64` に `add x8, x8, #29` して 93 にしている。
 
 ### 5.12. Lv10: libc を漏らして ret2libc
 
 x86_64 版の Lv3 は「NX があるので libc に落とす」だった。aarch64 版でも同じところまで行ける。`hello_aarch64_read`（防御フル）から 3 種類のリークを取って、`system("...")` を呼ぶ。
 
-1. 257 バイトで canary[1..7] と x29 を同時に漏らす（13 バイト）。x29 は main のフレームポインタで、**buf = x29 + 8**
+1. 257 バイトで canary[1..7] と x29 を同時に漏らす（13 バイト）。x29 は main のフレームポインタで、**buf = x29 - 280**
 2. 272 バイトで x30（PIE）を漏らす
 3. 288 バイトで `buf+288`（main の保存 x30 = libc の戻り先）を漏らす
-4. `gadget_set_x0` で `x0 = buf`（コマンド文字列）, `x30 = system` にして `system(cmd)` を呼ぶ
+4. `gadget_set_x0` で `x0 = cmd_lv10`（`.data` のコマンド文字列）, `x30 = system` にして `system(cmd)` を呼ぶ
 
 ```console
 $ /usr/bin/python3 exploit_aarch64.py --level 10
@@ -1147,14 +1147,14 @@ Lv2 は「ASLR 有効でも同じペイロードで通る」だが、それだ�
 
 ```console
 $ /usr/bin/python3 exploit_aarch64.py --level 2
-[*] 固定アドレス 0x400e08 を両方に撃つ
+[*] 固定アドレス 0x400e4c を両方に撃つ
 [*] no-pie: exit=0 乗っ取り=成功
 [*] pie: exit=-11 乗っ取り=失敗
 [*] Lv2 対照: ASLR 有効でも No PIE なら固定アドレスで届く。PIE なら届かない
 RESULT: Lv2 PASS
 ```
 
-差は `-fPIE -pie` の1点だけ（`-fno-stack-protector -z execstack` は両方に付く）。PIE 版では `gadget_exec_cmd` のオフセットが `0xf44` になり、実行時のアドレスはベース + `0xf44`。ベースは毎回変わるので、固定の `0x400e08` は存在しないアドレスを指して SIGSEGV になる。ASLR そのものではなく **PIE の有無**が固定アドレスを殺している、という切り分けになる。
+差は `-fPIE -pie` の1点だけ（`-fno-stack-protector -z execstack` は両方に付く）。PIE 版では `gadget_exec_cmd` のオフセットが `0x1290` になり、実行時のアドレスはベース + `0x1290`。ベースは毎回変わるので、固定の `0x400e4c` は存在しないアドレスを指して SIGSEGV になる。ASLR そのものではなく **PIE の有無**が固定アドレスを殺している、という切り分けになる。
 
 ### 5.14. Lv8: 「溢れない」を長さで示す
 
@@ -1191,7 +1191,7 @@ Lv1〜Lv6 は「全部やってくれる固定ガジェット」に飛ばして�
 
 ```console
 $ /usr/bin/python3 exploit_aarch64.py --level 11
-[*] chain = 336 バイト / ガジェット 0x40078c 0x40079c 0x4007ac 0x4007bc 0x4007c4
+[*] chain = 336 バイト / ガジェット 0x400790 0x4007a0 0x4007a8 0x4007b0 0x4007b8
 uid=1001(takano32) ...
 aarch64
 PWNED_ROP_AARCH64
@@ -1279,8 +1279,8 @@ aarch64 は syscall 番号が x8 なので、`x8 = 139`（`__NR_rt_sigreturn`）
 
 - `rt_sigreturn` 自体は成功している。strace で `rt_sigreturn({mask=[]}) = 0` が出る
 - その直後、復元した pc で `SIGSEGV (SEGV_ACCERR)` になる。`si_addr` は設定した pc と一致するので、pc の復元位置は正しい
-- フレームは 576 バイト（siginfo 128 + ucontext 168 + sigcontext 280）で組んだ。pc は 560、sp は 552、pstate は 568。pc が一致することで裏が取れている
-- `__reserved[4096]` をゼロで埋める案、`fpsimd_context`（magic `0x46508001`, size 528）を置く案も試したが、同じく ACCERR
+- フレームは 4680 バイト（ucontext 584 ＋ `__reserved[4096]`）で組んだ。pc は 560、sp は 552、pstate は 568。pc が一致することで裏が取れている
+- `__reserved[4096]` をゼロで埋めるだけでは足りず、+592 に `fpsimd_context`（magic `0x46508001`, size 528）を置いて初めて通る（最終的な PoC はそうしている）
 - 参考: pwntools の `SigreturnFrame(kernel="aarch64")` は 600 バイトで、レジスタ位置が上のレイアウトより 8 バイト後ろにずれている（x0 が 312、pc が 568）。そのまま使うと一致しない
 
 コード片（題材とガジェット）は残してあるが、`make verify` の段階には入れていない。次にやるなら、実際のシグナルでカーネルが作った `rt_sigframe` をハンドラでダンプして、こちらのレイアウトとバイト単位で突き合わせるのが早い。
@@ -1310,7 +1310,7 @@ uid=1001(takano32) gid=1001(takano32) groups=...
 
 ```console
 $ /usr/bin/python3 exploit_aarch64.py --level 16
-[*] stage = 0x4200e0
+[*] stage = 0x4204c0
 uid=1001(takano32) ...
 aarch64
 PWNED_ROP_AARCH64
@@ -1347,7 +1347,7 @@ PWNED_MPROTECT_AARCH64
 
 ```console
 $ /usr/bin/python3 exploit_aarch64.py --level 18
-[+] k=0 v=0x1d28 win=0x1d28（1 回目で当たり）
+[+] k=0 v=0x2068 win=0x2068（1 回目で当たり）
 child ok
 PWNED_PIE_AARCH64
 ```
@@ -1374,18 +1374,18 @@ libc 先頭 4 バイト: b'\x7fELF'
 
 ### 5.25. Lv20: 静的リンク（libc 無し）で syscall を直に組む
 
-`hello_aarch64_static` は `-static -no-pie -fno-stack-protector` でビルドした 715KB のバイナリ（[`hello_aarch64_static.c`](./hello_aarch64_static.c)）。**libc.so が無いので、ret2libc も GOT 書き換えも `%s` のリークも使えない**。その代わり libc.a のコードがバイナリ内に入っているので、`svc #0` は 130 個ある。
+`hello_aarch64_static` は `-static -no-pie -fno-stack-protector` でビルドした 701KB のバイナリ（[`hello_aarch64_static.c`](./hello_aarch64_static.c)）。**libc.so が無いので、ret2libc も GOT 書き換えも `%s` のリークも使えない**。その代わり libc.a のコードがバイナリ内に入っているので、`svc #0` は 134 個ある。
 
 ```console
 $ /usr/bin/python3 exploit_aarch64.py --level 20
-[+] execve via libc.a の svc=0x40b388（PIE 無し・libc.so 無し）
+[+] execve via libc.a の svc=0x40b448（PIE 無し・libc.so 無し）
 uid=1001(takano32) ...
 aarch64
 PWNED_STATIC_AARCH64
 ```
 
 - No PIE なのでリークは要らない。canary は `-fno-stack-protector` で切ってある
-- `svc #0 ; ret` は `__getpid` の中（`0x40b388`）のを借りた。自前のガジェットを置かなくても syscall は打てる、というのが静的リンクの面白いところ
+- `svc #0 ; ret` は `__getpid` の中（`0x40b448`）のを借りた。自前のガジェットを置かなくても syscall は打てる、というのが静的リンクの面白いところ
 - チェーンは `set_x0=/bin/sh`、`set_x1=argv_static`、`set_x2=NULL`、`set_x8=221`、`svc` の5手
 
 `checksec` はこのバイナリを canary **yes** と報告するが、これは libc.a の `__stack_chk_fail` 参照を拾っているだけで、`vuln` 自体にはカナリアが付いていない。静的リンクでは checksec の判定を鵜呑みにできない例になっている。
@@ -1396,7 +1396,7 @@ PWNED_STATIC_AARCH64
 
 ```console
 $ /usr/bin/python3 exploit_aarch64.py --level 21
-[+] sym_index=5446 F=0x42a9e8 plt0=0x4005b0（libc のリーク無し）
+[+] sym_index=5484 F=0x42aa98 plt0=0x4005b0（libc のリーク無し）
 uid=1001(takano32) ...
 aarch64
 PWNED_DLRESOLVE_AARCH64
@@ -1412,7 +1412,7 @@ reloc_arg = 3 * (&GOT[n] - &GOT[2]) - 24
 
 を計算する（glibc `sysdeps/aarch64/dl-trampoline.S` の実装）。`&GOT[n]` は計算にしか使われず参照されないので、`x16` に任意の 64 ビット値を入れれば `reloc_arg` を好きな値にできる。`reloc_arg` は**バイトオフセット**（インデックスではない）で、`&GOT[3]` を渡すと 0 になる。
 
-**2. `_dl_fixup` が `DT_VERSYM` を `sym_index` で引く。** 偽シンボルは `.bss` に置くので index が 5446 になり、`vernum + 2 * 5446` はバイナリのセグメントの隙間（`0x402ee4`、未マップ）を指して `SEGV_MAPERR` で落ちる。そこで**先に `mmap(0x402000, 0x2000, RW, MAP_FIXED|ANON|PRIVATE)` でその穴を埋めてから**解決させる。0 が返って `version = NULL` になり、版なしで解決される。
+**2. `_dl_fixup` が `DT_VERSYM` を `sym_index` で引く。** 偽シンボルは `.bss` に置くので index が 5484 になり、`vernum + 2 * 5484` はバイナリのセグメントの隙間（`0x402ee4`、未マップ）を指して `SEGV_MAPERR` で落ちる。そこで**先に `mmap(0x402000, 0x2000, RW, MAP_FIXED|ANON|PRIVATE)` でその穴を埋めてから**解決させる。0 が返って `version = NULL` になり、版なしで解決される。
 
 `system` から戻ると戻り先が無いので SIGSEGV で終わるが、判定は `PWNED_DLRESOLVE_AARCH64` の出力で行う。
 
@@ -1620,8 +1620,9 @@ $ make hello_read && ./exploit_x64.py --level Lv6            # L6: read() →陥
 $ make hello_win && ./exploit_x64.py --level Lv7              # ret2win
 $ make variants                                         # 検証用を一括ビルド
 $ python3 -c 'print("A"*5000)' | ./hello_safe           # 溢れない（正常終了）
-$ python3 -c 'print("A"*5000)' | ./hello_global         # 正常終了（落ちない）
-$ python3 -c 'print("A"*20000)' | ./hello_global        # malloc(): corrupted top size（rc=134）
+$ make x64                                             # x64 は x64/ に作る
+$ python3 -c 'print("A"*5000)' | ./x64/hello_global     # 正常終了（落ちない）
+$ python3 -c 'print("A"*20000)' | ./x64/hello_global    # malloc(): corrupted top size（rc=134）
 
 $ make clean           # 生成物を削除（aarch64 のビルドと x64/ も消す）
 ```
@@ -1713,6 +1714,7 @@ AArch64 版（5 章）:
 - `tools/list_stages.py` … 段階の一覧（`make list` = 講義番号で横に揃えた表 / `make list-by-arch` = アーキごとの縦一覧）。
 - `tools/verify_all.sh` … 3アーキの検証を並列で回す（`make verify-all` / `make stress`）。
 - `tools/check_readme.py` … この README の内部リンク切れを見る自己点検（`make lint`）。
+- `tools/readme_facts.py` … README に書いた**ビルド依存の数値**（`.space`、ガジェットのアドレス、静的リンク版のサイズと `svc` の数、`stage` / `win` のオフセット）を、いまのバイナリ（`nm` / `objdump` / `stat`）と突き合わせる（`make facts`）。`verify.sh` は clean build の直後にこれを回すので、**数値が古いまま緑になることがない**。
 
 **両アーキで同じ規則**（片方だけ直す事故を防ぐため）:
 
@@ -1826,7 +1828,7 @@ PASS=15 FAIL=0 SKIP=1
 
 移植で分かったことを4つ。
 
-**1. `aslr=False` の代わりは `setarch -R`。** pwntools の `aslr=False` はネイティブ専用なので qemu 越しでは効かない。`setarch -R qemu-x86_64 ...`（ADDR_NO_RANDOMIZE）にすると、ゲストの SP が3回とも `0xfffff71edd50` で一致した。付けないと毎回変わる。
+**1. `aslr=False` の代わりは `setarch -R`。** pwntools の `aslr=False` はネイティブ専用なので qemu 越しでは効かない。`setarch -R qemu-x86_64 ...`（ADDR_NO_RANDOMIZE）にすると、ゲストの SP が3回とも同じ値で一致した（この環境で `0xfffff71edd50`。値は起動時の環境変数の長さで数十バイト動くので、自分の箱で測り直す）。付けないと毎回変わる。
 
 **2. ゲストの libc ベースは `/proc/<pid>/maps` から取る。** クロスビルドしたバイナリでは `elf.libc` が `None` になる（ホストの ldd に頼るため）。qemu プロセスの maps にはゲストの libc（`/usr/x86_64-linux-gnu/lib/libc.so.6`）が載っているので、そこから先頭アドレスを読む。ホストのディストロ向けに較正した `LIBC_RET_OFF`（`0x2a601`）は cross の libc には合わないので、`libc.address` は maps の値で上書きしている。
 
@@ -1974,7 +1976,7 @@ PASS=19 FAIL=0 SKIP=3
 **信用してよい**
 
 - ROP の組み立て、リーク → ベース算出 → ret2libc の流れ、段階どうしの比較。ゲストの `maps` には `[stack]` / `[vdso]` / `[vsyscall]` も見えている（実測）ので、メモリ配置を読む手順はそのまま使える
-- `setarch -R`（ADDR_NO_RANDOMIZE）で ASLR を止めた状態の再現性。ゲストのスタックは 3 回とも `0xfffff71edc60` で一致した。`qemu -g` で gdbstub を付けた状態でも同じ値だったので、**デバッグ用の計測はそのまま信用できる**
+- `setarch -R`（ADDR_NO_RANDOMIZE）で ASLR を止めた状態の再現性。ゲストのスタックは 3 回とも `0xfffff71edc60` で一致した（付録A の `0xfffff71edd50` とは起動条件が違うだけで、同じ `setarch -R` でも環境変数の長さで数十バイト動く）。`qemu -g` で gdbstub を付けた状態でも同じ値だったので、**デバッグ用の計測はそのまま信用できる**
 - ゲストの libc のベースを `/proc/<pid>/maps` から取る方法（`/usr/x86_64-linux-gnu/lib/libc.so.6` として見える）
 
 **条件付き**
@@ -2009,14 +2011,14 @@ PASS=19 FAIL=0 SKIP=3
 
 題材は `hello_srop`（`read(0, buf, 2048)`、`buf` は 256 バイト、NX 有効・No PIE・カナリア無し）。`levels_x64/lv14_srop.py` が通すと終了コードが **42** になる（`exit(42)` が走ったこと自体が、フレームで全レジスタを復元できた証拠）。
 
-チェーンは3手。`pop rax ; ret` で `rax = 15`（`rt_sigreturn`）を入れて `syscall ; ret` を叩き、その直後に sigframe を置く。ガジェットは題材が No PIE なので **`gadgets.S` が供給するバイナリ内の固定アドレス**（`0x4011ad` / `0x4011b3`）を使う。libc から `syscall ; ret` / `pop rax ; ret` を探すやり方は libc のビルド次第で見つからず、実際に CI の ubuntu-26.04 の libc には `pop rax ; ret` が無くて落ちた（付録C）。
+チェーンは3手。`pop rax ; ret` で `rax = 15`（`rt_sigreturn`）を入れて `syscall ; ret` を叩き、その直後に sigframe を置く。ガジェットは題材が No PIE なので **`gadgets.S` が供給するバイナリ内の固定アドレス**（`0x4011bc` / `0x4011c2`）を使う。libc から `syscall ; ret` / `pop rax ; ret` を探すやり方は libc のビルド次第で見つからず、実際に CI の ubuntu-26.04 の libc には `pop rax ; ret` が無くて落ちた（付録C）。
 
 ```
 A*264 | pop rax | 15 | syscall ; ret | sigframe
                                   ↑ rt_sigreturn は rsp-8 をフレーム先頭とみなす
 ```
 
-フレームのオフセットは実測値（`sigframe_dump_x64.c` で確認）。フレーム先頭から `ucontext` が +8、`mcontext` が +48、`RAX` が +104、`RDI` が +64、`RIP` が +128、セレクタ（`cs`/`gs`/`fs`/`ss` の順に uint16）が +144。
+フレームのオフセットは実測値（`sigframe_dump_x64.c` で確認）。**どこを起点に数えるかを混ぜると 48 バイトずれる**ので、段階の実装（`levels_x64/lv14_srop.py`）と同じ起点で書く。フレーム先頭から `ucontext` が +8、`mcontext`（= `uc` + 40）が +48。`mcontext` 起点では `RDI` が +64、`RAX` が +104、`RIP` が +128、セレクタ（`cs`/`gs`/`fs`/`ss` の順に uint16）が +144 なので、**フレーム先頭からは `RDI` +112、`RAX` +152、`RIP` +176、セレクタ +192** になる。
 
 ここで2つ踏んだ。
 

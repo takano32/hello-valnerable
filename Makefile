@@ -196,7 +196,7 @@ x64:
 	rm -rf .x64build
 	@echo "built: $$(ls x64 | tr '\n' ' ')"
 
-.PHONY: x64 verify-all verify-native stress test lint lv x64lv armhflv tools list list-by-arch clone-check
+.PHONY: x64 verify-all verify-native stress test lint facts lv x64lv armhflv tools list list-by-arch clone-check
 
 $(TARGET): hello.c
 	$(CC) $(CFLAGS) -o $@ $<
@@ -359,6 +359,12 @@ lint:
 	fi
 	/usr/bin/python3 -m compileall -q *.py tests/ tools/
 	/usr/bin/python3 tools/check_readme.py
+	/usr/bin/python3 tools/readme_facts.py
+
+# README の実測値（.space / ガジェット / サイズ / svc）をバイナリと照合する。
+# ビルドが要るので lint とは別に持つ（verify.sh も clean build の直後に呼ぶ）。
+facts:
+	/usr/bin/python3 tools/readme_facts.py
 
 # fmtpayload など、段階から切り出した部品の単体テスト（要 python3-pytest）
 test:
