@@ -453,6 +453,16 @@ T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー
 - ついで: `exploit_armhf.py` が実行ビット無し（644）で `./exploit_armhf.py` が `Permission denied`。`chmod +x`（README に `./exploit_armhf.py` の記載は無く、`make armhflv` 経由が主）
 
 
+### T41 Lv9 を ASLR 有効にしたら CI（x86_64 ネイティブ）で落ちた（済み）
+
+- T29 で Lv2/8/9/11/12/22 を一括して `no_aslr=False` にしたが、**Lv9 だけは誤り**だった
+- 実測（CI run `42186246848`、x86_64 ネイティブジョブ）: `4096 バイト → exit -11` で `RESULT: Lv9 FAIL`
+- 原因: `hello_global` は PIE。ASLR 有効だと .bss の位置が変わり、4096 バイトの溢れが未マップ域に届く。
+  手元（aarch64 ホスト + qemu-x86_64）では qemu の配置規則のせいで通ってしまい、**ネイティブでしか出ない**
+- やったこと: Lv9 だけ `spawn()` 既定（ASLR オフ）に戻し、台帳の `aslr` を `False` に。理由をコードと台帳に書いた
+- 題材の主張は「.bss だから canary が付かない」であって、ASLR 耐性ではない。他の5段階は ASLR 有効のまま通っている
+- 実測: 手元（qemu 経由）`RESULT: Lv9 PASS`
+
 ## 済み（このレビューで直したもの）
 
 - aarch64 の `verify.sh` が終了コードだけで判定していた → 台帳の marker も条件に追加（`e8167c4`）

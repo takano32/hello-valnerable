@@ -99,7 +99,10 @@ LEVELS = {
         "desc": "番外: scanf(\"%255s\") なら 300/4096 バイトでも 1 回の読み取りは 255 文字（exit 0）",
     },
     "Lv9": {
-        "mod": "lv09_global", "binary": "hello_global", "aslr": True,
+        # Lv9 だけ aslr を切る。PIE の .bss に 4096 バイト書くと、ASLR 有効時は
+        # 未マップ域に届いて SIGSEGV になる（x86_64 ネイティブ CI で実測）。題材の主張は
+        # 「.bss だから canary が付かない」なので、ASLR は前提にしない。
+        "mod": "lv09_global", "binary": "hello_global", "aslr": False,
         "expect": {"relro": "full", "canary": "no", "nx": "yes", "pie": "yes"},
         "marker": "GLOBAL_NO_CANARY_LV9",
         "desc": "番外: 溢れる先が .bss なら カナリアが付かず、300/4096 バイトでも落ちない",

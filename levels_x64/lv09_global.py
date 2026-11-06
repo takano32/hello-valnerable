@@ -19,7 +19,10 @@ def run() -> bool:
     ok = True
 
     for size in (300, 4096):
-        io = spawn("hello_global", no_aslr=False)
+        # ASLR は切る。この題材は PIE なので、ASLR 有効だと .bss の位置が変わり、
+        # 4096 バイトの溢れが未マップ域に届いて SIGSEGV になる（x86_64 ネイティブの CI で実測）。
+        # 主張は「.bss だからカナリアが付かない」であって、ASLR 耐性ではない。
+        io = spawn("hello_global")
         io.sendline(b"A" * size)
         io.shutdown("send")
         out = io.recvall(timeout=8)
@@ -31,7 +34,7 @@ def run() -> bool:
         # 大事なのは「256 をはるかに超えて書き、それでも落ちない」こと。
         ok &= rc == 0 and echoed >= size - 2
 
-    io = spawn("hello", no_aslr=False)
+    io = spawn("hello")
     io.sendline(b"A" * 300)
     io.shutdown("send")
     out = io.recvall(timeout=8)
