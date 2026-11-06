@@ -58,13 +58,6 @@ if ! make aarch64; then
     exit 1
 fi
 
-# README の実測値（.space / ガジェット / サイズ / svc）が、いまビルドしたバイナリと
-# 合っているか。手で直すと次のビルドでまた古くなるので、正はバイナリ側に置く。
-if ! /usr/bin/python3 tools/readme_facts.py; then
-    echo "README の数値がバイナリとずれている（tools/readme_facts.py）"
-    exit 1
-fi
-
 echo "== 段階ごとの検証 =="
 for lv in $(seq 1 22); do
     case " $SKIP_LEVELS " in
@@ -154,6 +147,14 @@ if [ "$assert_skips" -eq 1 ] && [ -n "$SKIP_LEVELS" ]; then
             printf 'Lv%s は期待どおり失敗（SKIP の根拠）\n' "$lv"
         fi
     done
+fi
+
+# README の実測値（.space / ガジェット / stage / win）が、いまビルドしたバイナリと
+# 合っているか。手で直すと次のビルドでまた古くなるので、正はバイナリ側に置く。
+# 段階の判定は曲げない（ここは最後に回して fail を立てるだけ）。
+if ! "$PY" tools/readme_facts.py; then
+    echo "README の数値がバイナリとずれている（tools/readme_facts.py）"
+    fail=1
 fi
 
 echo "== 結果 =="

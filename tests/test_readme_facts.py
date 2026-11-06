@@ -58,10 +58,10 @@ def test_detects_wrong_value(tmp_path: Path) -> None:
 def test_detects_missing_claim(tmp_path: Path) -> None:
     copy = tmp_path / "README.md"
     text = README.read_text(encoding="utf-8")
-    old = "`svc #0` は 134 個ある"
+    old = "ガジェット 0x400790 0x4007a0 0x4007a8 0x4007b0 0x4007b8"
     if old not in text:
         pytest.skip("照合対象の文字列が README に無い（記述を変えたらこのテストも直す）")
-    copy.write_text(text.replace(old, "`svc #0` はたくさんある"), encoding="utf-8")
+    copy.write_text(text.replace(old, "ガジェットは先頭から順に並ぶ"), encoding="utf-8")
     r = run(copy)
     assert r.returncode == 1
-    assert "5.25" in r.stderr
+    assert "5.16" in r.stderr

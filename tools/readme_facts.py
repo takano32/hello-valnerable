@@ -4,7 +4,10 @@
 数値を手で直すと次のビルドでまた古くなるので、正は常にバイナリ側に置く。
 `make facts` で照合し、`verify.sh` は clean build の直後にこれを回す。
 
-対象は nm / objdump / stat / ソースの `.space` から引ける静的な値だけ。
+対象は nm / objdump / ソースの `.space` から引ける、このリポジトリ自身が決める値だけ。
+`hello_aarch64_static` のサイズや `__getpid` の位置は**リンクする libc.a 次第**で環境ごとに
+変わる（実測: 手元 701KB / `0x40b440`、CI の aarch64 ランナー 694KB / `0x40b300`）ので、
+照合の対象外にして README 側に「そのビルドでの実測」と書く。
 実行しないと出ない値（1 回のサンプル出力）はここでは扱わない。
 バイナリが無い環境（lint はビルド前、テストの一時コピーなど）では、
 その項目だけスキップして、照合できた項目だけで判定する。
@@ -25,7 +28,6 @@ README = ROOT / "README.md"
 BINS = (
     "hello_aarch64",
     "hello_aarch64_pie",
-    "hello_aarch64_static",
     "hello_aarch64_pivot",
     "hello_aarch64_piebrute",
     "x64/hello_srop",
@@ -44,10 +46,6 @@ def symbol(binary: str, name: str) -> int:
         if len(parts) == 3 and parts[2] == name:
             return int(parts[0], 16)
     raise SystemExit(f"シンボルが無い: {binary} {name}")
-
-
-def svc_count(binary: str) -> int:
-    return len(re.findall(r"svc\s+#0x0\b", _run("objdump", "-d", binary)))
 
 
 def aspace() -> int:
@@ -82,8 +80,12 @@ def main() -> int:
         elif m.groups() != expected:
             problems.append(f"{label}: README={m.groups()} バイナリ={expected}")
 
+    groups = 0
+
     def guarded(binaries: tuple[str, ...], label: str, fn) -> None:
         """必要なバイナリが無ければ、その項目だけスキップする。"""
+        nonlocal groups
+        groups += 1
         missing = [b for b in binaries if not (ROOT / b).exists()]
         if missing:
             skipped.append(f"{label}（未ビルド: {' '.join(missing)}）")
@@ -110,28 +112,6 @@ def main() -> int:
             "5.16 ガジェット列",
         )
 
-    def _5_25() -> None:
-        static = ROOT / "hello_aarch64_static"
-        want(
-            r"ビルドした ([0-9]+KB) のバイナリ",
-            (f"{kib(static.stat().st_size)}KB",),
-            "5.25 静的リンク版のサイズ",
-        )
-        want(
-            r"`svc #0` は ([0-9]+) 個ある",
-            (str(svc_count("hello_aarch64_static")),),
-            "5.25 svc の個数",
-        )
-        # 選んだ `svc #0` は libc.a の __getpid の中にある（+8 の命令を選ぶ）
-        m = re.search(r"svc=(0x[0-9a-f]+)（PIE 無し・libc\.so 無し）", readme)
-        getpid = symbol("hello_aarch64_static", "__getpid")
-        if not m:
-            problems.append("5.25 svc の記述が無い")
-        elif not getpid <= int(m.group(1), 16) <= getpid + 16:
-            problems.append(
-                f"5.25 選択した svc: README={m.group(1)} は __getpid={hex(getpid)} の ±16 に無い"
-            )
-
     def _srop() -> None:
         for name in ("gadget_pop_rax", "gadget_syscall"):
             addr = hex(symbol("x64/hello_srop", name))
@@ -140,7 +120,6 @@ def main() -> int:
 
     guarded(("hello_aarch64", "hello_aarch64_pie"), "5.8", _5_8)
     guarded(("hello_aarch64",), "5.16", _5_16)
-    guarded(("hello_aarch64_static",), "5.25", _5_25)
     guarded(
         ("hello_aarch64_pivot",),
         "5.21",
@@ -175,7 +154,7 @@ def main() -> int:
             print("  - " + p, file=sys.stderr)
         return 1
 
-    if len(skipped) == 6:
+    if groups and len(skipped) == groups:
         # 未ビルド（lint はビルド前に走る）。verify.sh は clean build の直後に
         # 呼ぶので、CI と手元の verify では必ず照合される。
         print("未ビルドなので README の数値照合はスキップ（make aarch64 後に再実行）")

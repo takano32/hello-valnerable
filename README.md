@@ -1374,7 +1374,7 @@ libc 先頭 4 バイト: b'\x7fELF'
 
 ### 5.25. Lv20: 静的リンク（libc 無し）で syscall を直に組む
 
-`hello_aarch64_static` は `-static -no-pie -fno-stack-protector` でビルドした 701KB のバイナリ（[`hello_aarch64_static.c`](./hello_aarch64_static.c)）。**libc.so が無いので、ret2libc も GOT 書き換えも `%s` のリークも使えない**。その代わり libc.a のコードがバイナリ内に入っているので、`svc #0` は 134 個ある。
+`hello_aarch64_static` は `-static -no-pie -fno-stack-protector` でビルドした約 700KB のバイナリ（手元の 1 例で 717576 B。**サイズと `__getpid` の位置はリンクする libc.a 次第**で、CI の aarch64 ランナーでは 694KB / `0x40b300` だった）（[`hello_aarch64_static.c`](./hello_aarch64_static.c)）。**libc.so が無いので、ret2libc も GOT 書き換えも `%s` のリークも使えない**。その代わり libc.a のコードがバイナリ内に入っているので、`svc #0` は 134 個ある（この個数も libc.a 次第）。
 
 ```console
 $ /usr/bin/python3 exploit_aarch64.py --level 20
