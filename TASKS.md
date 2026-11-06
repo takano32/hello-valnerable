@@ -17,6 +17,22 @@ review で見つかった穴（2026-10-31 の2周目）を T1〜 として起票
 | T10 | 攻撃側が送る文字列にマーカーを裸で入れている経路（x64 Lv2）を潰す | **済み** | T7 |
 | T11 | x64 の pty 設定の二重管理を解消し、死んだ `main()` を消す | **済み** | T8 |
 | T12 | 検証で溜まった core（782 本 7.3GB）の掃除と、再発防止 | **済み** | — |
+| T13 | 夜間 CI の aarch64 が `--quick` のまま回っている（`QUICK=0` が効かない） | 未着手 | — |
+| T14 | `make warncheck` がビルド失敗を「警告0件」と誤認する | 未着手 | — |
+| T15 | `verify.sh` の clean build が 17 本中 13 本しか消していない | 未着手 | — |
+| T16 | aarch64 / armhf の10回集計が終了コードだけで marker を見ていない | 未着手 | — |
+| T17 | marker が取れないと判定が「終了コードだけ」に退化する（x64 は空 grep で全一致） | 未着手 | — |
+| T18 | x64 Lv1 の失敗が SKIP に降格される（ネイティブでも） | 未着手 | — |
+| T19 | 段階側の細かい判定穴（aarch64 Lv22 の None 成功、armhf Lv22 の rc 未確認、対照段階の `st == -11` だけ） | 未着手 | — |
+| T20 | 付録D.3 の armhf 対応表が振り直し前の番号のまま | 未着手 | — |
+| T21 | 第4章の「レベル N」と CLI の `LvN` の対応が章内に無い | 未着手 | — |
+| T22 | `hello_armhf_fmt_full` の対照が誰にも実行されていない | 未着手 | — |
+| T23 | 付録・本文の小粒の文書ズレ（D.2 の `Lv1b`、付録A の SIGSEGV、付録B の `--leak` 等） | 未着手 | — |
+| T24 | Makefile の `fmt_fortify` 二重レシピと、`make clean` が `.verify-all` / `*.core` を消さない | 未着手 | — |
+| T25 | aarch64 の台帳に `ORDER` と `skip` が無く、`exploit_aarch64.py` の skip 処理が死んでいる | 未着手 | — |
+| T26 | verify スクリプトの段階リストと台帳を突き合わせるテストが無い（1段階消しても緑） | 未着手 | — |
+| T27 | CI の観測性（ログの置き場所・所要時間・pwntools の版・timeout / concurrency） | 未着手 | — |
+| T28 | ruff 由来の掃除（F401 14 件・F841 5 件・RUF100 78 件） | 未着手 | — |
 
 ## T1 aarch64 のマーカーを段階ごとに固有にする（済み）
 
@@ -213,6 +229,113 @@ common 側より厳しく、編集用の特殊文字（VERASE など）を潰し
   `levels_*/common.py` の末尾で `resource.setrlimit(RLIMIT_CORE, (0, 0))`
   （`make lv` のような単発実行はスクリプトを通らないため）
 - 実測: Lv4（canary abort が期待値）を単発で回して core 0 本、3アーキの verify 後も 0 本
+
+## T13〜T28 2026-11-06 の4者レビューで出た候補
+
+読み取り専門の4人（判定の穴 / 教材の完成度 / 検証基盤とCI / コード構造）に別々の観点で調べさせ、
+重複を落として番号を振ったもの。**番号は T1〜T12 が使用済みなので T13 から**（使い回さない決まり）。
+T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー側の報告で、着手時にまず再現を取る。
+
+### T13 夜間 CI の aarch64 が quick のまま（未着手）
+
+- 根拠: `Makefile:352/360/362/411` が `$(if $(QUICK),--quick)`。`$(if)` は「空か否か」しか見ないので
+  `QUICK=0` でも `--quick` を渡す。workflow は夜間に `QUICK='0'` を入れる（`verify.yaml:40`）
+- 実測: `make -n verify QUICK=0` → `./verify.sh --quick`。夜間の「確率系10回集計」が一度も走っていない
+- あわせて: aarch64 には `--repeat 2` を渡す経路が無い（x64/armhf は `verify.yaml:86,91` で渡している）
+- 受け入れ: `make -n verify QUICK=0` が `--quick` を出さない、夜間の aarch64 ログに10回集計の行が出る
+
+### T14 `make warncheck` がビルド失敗を「警告0件」と誤認（未着手）
+
+- 根拠: `Makefile:329-334` は `$(MAKE) -B $arch 2>&1 | grep -c "warning:"` の数だけ見る。ビルドが落ちても 0 件
+- さらに: `AARCH64_CC` は workflow の「反対アーキ」ステップにしか無い（`verify.yaml:102`）。x86_64 ランナーの
+  `aarch64: 警告 0 件` は aarch64 を組めていない（レビュー側の実測ではこの行が 0.13 秒で完了）
+- 受け入れ: ビルド失敗時に `warncheck` が非0で落ちる。`AARCH64_CC` を job env に移す
+
+### T15 `verify.sh` の clean build が 17 本中 13 本しか消さない（未着手）
+
+- 根拠: `verify.sh:45-48` の `rm -f` は 13 本、`Makefile:308-312` の `AARCH64_BINS` は 17 本。
+  消し漏れは `_static` / `_dl` / `_piebrute` / `_fmt_fortify`
+- 実測（レビュー側）: rm 後に make せず verify を回すと Lv18/20/21/22 が PASS する
+- 受け入れ: 消すリストを `AARCH64_BINS` から生成し、両者の一致を pytest で固定
+
+### T16 10回集計が終了コードだけ（未着手）
+
+- 根拠: `verify.sh:102`、`verify_armhf.sh:96` は `>/dev/null 2>&1` で rc だけ。x64 の `run10` は marker も見る
+  （`verify_x64.sh:131-132`）ので3アーキで規則が揃っていない
+- 受け入れ: 「rc=0 だが何も出力しない」スタブで 10/10 にならないこと
+
+### T17 marker が取れないと判定が退化する（未着手）
+
+- 根拠: `verify.sh:65,70` と `verify_armhf.sh:49-50,57-58` は marker が空だと marker 要求を丸ごと落とす。
+  `verify_x64.sh:49,52` は `grep -q ""` が常に一致する
+- 受け入れ: marker が空なら FAIL。grep は `-qF --` に統一
+
+### T18 x64 Lv1 の失敗が SKIP に降格（未着手）
+
+- 根拠: `verify_x64.sh:81-87` は「PASS しなければ SKIP」。ネイティブの期待値は SKIP 0（CI 実績あり）
+- 受け入れ: ホストが x86_64 なら Lv1 の失敗は FAIL、SKIP は qemu 経路のみ。期待 SKIP 数を assert
+
+### T19 段階側の細かい判定穴（未着手）
+
+- aarch64 Lv22: `rc in (0, None)` でハングを成功扱い（`levels_aarch64/lv22_fortify.py:44`）
+- armhf Lv22: abort のメッセージだけで rc を見ていない（`levels_armhf/lv22_fortify.py:49-55`）
+- aarch64 Lv2/Lv3 の対照: `st == -11` だけで判定（`levels_aarch64/lv02_aslr.py:41`、`lv03_nx.py:50`）
+- 受け入れ: それぞれ「期待と違う理由で落ちた」変異で FAIL になること
+
+### T20 付録D.3 の armhf 対応表が古い（未着手）
+
+- 根拠: README.md:1880 は Lv12 を「部分 RELRO の GOT」とするが、実体は `g_flag`（`levels_armhf/registry.py:49`）。
+  README.md:1883 の「Lv15 Full RELRO の陰性対照」という段階は現存しない。README.md:1926 は静的リンクを Lv11 と
+  書くが実際は Lv20。実行例の `PASS=*** FAIL=0` も SKIP=3 が抜けている
+- 受け入れ: 表の「題材」列を `registry.py` の `binary` と機械照合するテストを追加
+
+### T21 第4章の「レベル N」と `LvN` の対応（未着手）
+
+- 根拠: README.md:382 の章題は「Lv1〜Lv15＋番外」だが `### レベル 16`（:933）まである。見出しと本文のコマンドが
+  食い違う（:705「レベル 7」の節で :727 は `--level Lv15`）。断りは 5.27（:1426）にしかない
+- 受け入れ: 章頭に1行の対応案内、見出しに `LvN` を併記、`check_readme.py` に章題の段階数を追加
+
+### T22 `hello_armhf_fmt_full` の対照が未実行（未着手）
+
+- 根拠: `Makefile:145` でビルドされるが `levels_armhf/` からの参照は 0 件。README.md:1932 は「撃つ」と現在形
+- 受け入れ: Lv15 に Full RELRO 版の対照を足す（x64 Lv15 の `CONTROL_FULL_RELRO_BLOCKS_WRITE` と同じ形）か、
+  README と Makefile から落とす
+
+### T23 付録・本文の小粒の文書ズレ（未着手）
+
+- 付録D.2 の `--level Lv1b` は現行 CLI で通らない（実測: `未知の段階: Lv1b`）、パスも `././exploit_x64.py`
+- 付録A の `hello_global 5000 # SIGSEGV` は実測 exit 0（20000 で `malloc(): corrupted top size`）
+- 付録B の `--leak` / `--nx` は段階分割で消えたオプション。台帳の「x64 の `aslr`・`expect` は未使用」も誤り
+- 5.29 の「Lv8（`%hn` で戻り先）」は aarch64 では Lv12
+- 6章の `RESULT: Lv18 SKIP` は `Lv14` の誤り。`levels_armhf/registry.py:3` の「いまは Lv1 だけ」も古い
+
+### T24 Makefile の二重レシピと `make clean` の穴（未着手）
+
+- 根拠: `Makefile:158-159` は同一コマンドが2行（`hello_armhf_fmt_fortify` を2回コンパイル）。
+  `clean`（`Makefile:250-254`）は `.verify-all/` と `*.core` を消さない（T12 の再発防止が片手落ち）
+
+### T25 aarch64 の台帳に `ORDER` と `skip` が無い（未着手）
+
+- 根拠: x64/armhf は `ORDER` を持つが aarch64 は `sorted()` に頼る。`exploit_aarch64.py:64,73,85` に `skip` 処理が
+  あるのに台帳にキーが無い（死んだコード）
+
+### T26 verify の段階リストと台帳の突き合わせ（未着手）
+
+- 根拠: `verify_x64.sh:89-120` は手書き、`verify_armhf.sh:43` は文字列、`verify.sh:55` は `seq 1 22`。
+  段階を台帳に足して verify 側を忘れても緑のまま（`PASS` の期待値検査も無い）
+- 受け入れ: 「registry の全キーが実行リストにある」「PASS+SKIP == len(LEVELS)」を pytest で固定
+
+### T27 CI の観測性（未着手）
+
+- `verify.sh` のログは `mktemp -d` なので artifact の `/tmp/*.log` に載らない。armhf はファイルを残さない
+- `pwn.version[0]` は文字列の1文字目（CI ログは `pwntools 4`）。段階ごとの所要時間が無い
+- job に `timeout-minutes`、workflow に `concurrency` が無い。push でも「反対アーキ」が10回集計で走る
+  （`verify.yaml:103` が `QUICK: "0"` 固定。実測 203 秒／ジョブ 289 秒）
+
+### T28 ruff 由来の掃除（未着手）
+
+- `levels_aarch64` / `levels_x64` の `common.py` に `__all__` が無い（armhf だけある）。F401 14 件、F841 5 件、
+  未使用 `noqa` 78 件（RUF100）。`__import__("x64qemu")` の使用（`levels_x64/lv15_got_overwrite.py:73,122`）も整理
 
 ## 済み（このレビューで直したもの）
 
