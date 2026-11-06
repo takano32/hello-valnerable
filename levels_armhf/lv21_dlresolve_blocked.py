@@ -64,7 +64,10 @@ def run() -> bool:
         io.close()
         log.info(f"実際に撃つと rc={rc}（-11 = SIGSEGV）")
 
-    ok = dist > 0x10000 and (built is None or rc in (-11, -6))
+    # 距離の下限。`0x10000`（64KB）だと緩すぎて、配置が縮んでも通ってしまう。
+    # 実測は 0x1fcd4（130260 バイト ≒ 130KB）なので、その少し下を下限にする。
+    MIN_GAP = 0x1F000
+    ok = dist > MIN_GAP and (built is None or rc in (-11, -6))
     if ok:
         log.success(f"この配置では成立しないことを確認（{REASON}）")
     else:

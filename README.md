@@ -1959,7 +1959,7 @@ PASS=19 FAIL=0 SKIP=3
 - **Lv12（書式文字列でアプリのデータを書き換える）**: 題材は `hello_armhf_fmt_write`（Full RELRO / canary 有り）。GOT は起動時に読み取り専用になるので書けず、代わりにアプリのデータ `g_flag` を `%hn` で `"NO"` → `"YES"` にする。書き込み先のアドレスをペイロードに置くので、PIE のベースを先に漏らす。
   - **対照は静的性質で示す**: `hello_armhf_fmt_full`（`-Wl,-z,relro,-z,now`）は PIE なので、同じペイロードを撃つにはベースを漏らし直す必要がある。代わりに「Full RELRO 版では `.got` が `PT_GNU_RELRO` の範囲に入る（＝起動時に読み取り専用）」ことを readelf で確かめる（`tests/test_relro_control.py`。部分 RELRO 版では `.got` が範囲外＝書けることも同時に見る）
 - **ret2dlresolve は armhf で未移植**（aarch64 / x64 にはある）。理由と、実際に試したことを残す:
-  - 偽の `Elf32_Rel` / `Elf32_Sym` / 文字列を置く場所が要る。定石はスタックだが、**qemu-user ではゲストのスタックが `/proc/<pid>/maps` に出ない**（見えるのはホストの `[stack]` だけ）ので、スタックのアドレスが分からない
+  - 偽の `Elf32_Rel` / `Elf32_Sym` / 文字列を置く場所が要る。定石はスタック。**ゲストのスタックは `maps` に名前付きでは出ない**（`[stack]` に見えるのはホストのもので、ゲストのぶんは `0x40001000-0x40801000 rw-p` の 8MB の**名前の無い**匿名領域として現れる。実測: ゲストの `sp=0x40800090` で、この領域の上端の内側）。名前が無いので他の匿名領域と区別が付かず、アドレスは上端からの差分でしか当てにできない
   - 書ける領域は `.got` のページ（`0x30000-0x31000`）だけ。そこへ書くには先に `read` を ROP で呼ぶ必要がある（`armhf_pop_syscall` / `armhf_svc_continue` で組める）
   - そのうえで `plt0`（`0x10354`）に `r0 = reloc_arg` を渡す定石を試したが、**`r0 = reloc_arg` でも `r1 = reloc_arg` でも SIGSEGV**（glibc 2.43 / armhf、qemu 越し）。ARM の遅延解決の呼び出し規約が古典的な解説どおりには動かず、ここで止めた。**測った事実として「動かなかった」を残す**（推測で「できるはず」とは書かない）
 
@@ -1998,7 +1998,7 @@ PASS=19 FAIL=0 SKIP=3
 
 - **ネイティブ実行は不可。** この箱の CPU は AArch32 非対応で rc=127。全部 `qemu-arm -L /usr/arm-linux-gnueabihf` 越しになる
 - **ゲストの ASLR は効かない。** PIE ベース `0x40050d`、libc の `printf` `0x4089dce5`、スタックの `buf` が 5/5 同値（`setarch -R` でも同じ）。だから armhf の Lv2 は「ASLR の段階」ではなく **PIE の対照**として作ってある
-- **ゲストのスタックが `maps` に出ない。** 偽の構造体をスタックに置けないので、ret2dlresolve（Lv21）は成立しなかった
+- **ゲストのスタックは `maps` に名前付きで出ない。** `[stack]` はホストのもので、ゲストのスタックは `0x40001000-0x40801000` の匿名 8MB 領域の中にある（実測: ゲスト `sp=0x40800090`）。名前からアドレスを引けないので、ret2dlresolve（Lv21）の偽構造体をスタックに置く道は採らず、実際に成立しなかった理由は `.rel.plt` と `.bss` の距離（実測 `0x1fcd4`）と pwntools が ROP を組めないことの2つ（[D.3](#d3-32bit-armarmhf)）
 - **`rt_sigreturn` が実装されていない。** `r7=173` で `svc #0` を撃つと `-strace` に `rt_sigreturn((nil)) = -1 errno=513 (Successful exit from sigreturn)` の後 SIGSEGV。SROP（Lv14）は作っていない
 - **`checksec` が ARM32 の ELF を読めない版がある。** GitHub ランナー（両アーキ）で `checksec --file=hello_armhf --output=json` が exit 2。armhf は `readelf` で自前に判定している（`levels_armhf/common.py` の `elf_facts`）
 

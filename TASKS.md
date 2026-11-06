@@ -429,13 +429,16 @@ T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー
 - やったこと: `x64/hello_vuln` が無い、または `*.c` / `*.S` / `Makefile` がそれより新しければ `make x64` を実行し、失敗したら `FAIL` で止める
 - 実測: ソースを触った直後の実行で `== ビルド ==` が走り、`PASS=20 FAIL=0 SKIP=1`。2回目はビルドを省略
 
-### T38 端末層と判定の穴（一部だけ実施）
+### T38 端末層と判定の穴（済み）
 
-第二波のレビューで出たもののうち、まだ直していない分。
+第二波のレビューで出た3件。どれも「静かに待つ」「緩い条件で通す」「理由の書き方が事実と違う」類型。
 
-- `levels_x64/lv05_fmt_leak.py:46-48` / `lv06_read_leak.py:57-59` / `lv07_ret2win.py:42-44` — 親が slave fd を閉じないので master に EOF/EIO が来ず、子の死を検知できない（実測: 子の死後も write が通る）。fd の後始末が全 return に散っているので、直すなら `try/finally` にまとめてから
-- `README.md:1995` — 「ゲストのスタックが maps に出ない」は不正確。qemu-arm の maps には 8MB の匿名 rw-p 領域があり、ゲストスタックはその中にある（実測）。Lv21 の根拠の書き方を直す必要がある
-- `levels_armhf/lv21_dlresolve_blocked.py:41` — SKIP の距離判定が `> 0x10000` だけで、実測 `0x1fcd4`（130260 B）に対して緩い
+- **親が pty の slave を持ち続けていた**（`levels_x64/lv05_fmt_leak.py` / `lv06_read_leak.py` / `lv07_ret2win.py`）。子が死んでも master に EOF/EIO が来ず、`select` が readable を返さないので `read_for` は自分のタイムアウトまで待つ（実測: 子の死後 180 秒ブロック）。`os.close(s)` を `Popen` の直後に移し、後片付け側の7/6/1 か所からは外した（二重 close は EBADF）。
+  - 回帰: `tests/test_pty_slave_close.py` の5件。**機構そのものを実測する**（slave を閉じれば子の死で master が readable になり `b""`/EIO、閉じなければ readable にならない）＋3ファイルの構造チェック
+  - 実測: `Lv5 PASS` / `Lv6 PASS` / `Lv7 PASS`
+- **「ゲストのスタックが maps に出ない」は誤り**（README の D.3 と D.5）。実測するとゲストのスタックは `0x40001000-0x40801000 rw-p` の**名前の無い 8MB 匿名領域**の中にあり、ゲストの `sp=0x40800090` はその上端の内側だった。`[stack]` に見えるのはホストのもの。名前からアドレスを引けないだけで、領域自体は maps に載っている。書き方を実測に合わせ、Lv21 が成立しない理由は「`.rel.plt`/`.bss` の距離 `0x1fcd4`」と「pwntools が ROP を組めない」の2つに整理した
+- **SKIP の距離判定が緩かった**（`levels_armhf/lv21_dlresolve_blocked.py`）。`dist > 0x10000` は実測 `0x1fcd4` に対して64KB でも通る。`MIN_GAP = 0x1F000` を定数にして下限を上げた（実測 130260 バイトの少し下）
+  - 実測: `RESULT: Lv21 SKIP`（`dist=0x1fcd4` で条件を満たし、pwntools の `Could not satisfy setRegisters({'r0': 196720})` も再現）
 
 ### T39 fork サーバの時間切れを「外れ」と混ぜていた（済み）
 

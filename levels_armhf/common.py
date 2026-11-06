@@ -51,13 +51,17 @@ def shellcode() -> bytes:
     `mov r7, #1` はどちらも空白を含まない（`mov r2, #…` は Rd=2 で 0x20 が入るので、
     長さを扱う write 系はこの題材では書けない）。
     """
-    return asm(
-        """
-        mov r0, #7
-        mov r7, #1
-        svc #0
-        """
-    )
+    # グローバルの `context` に頼らない。levels_x64.common を import すると
+    # `context.clear(arch="amd64")` が走るので、import 順でアセンブラが変わり
+    # `no such instruction: 'svc'` になる（テストの実行順で実際に踏んだ）。
+    with context.local(arch="arm", os="linux"):
+        return asm(
+            """
+            mov r0, #7
+            mov r7, #1
+            svc #0
+            """
+        )
 
 
 def gadget_address(name: str = "hello_armhf") -> int:
