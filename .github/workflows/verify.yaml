@@ -22,10 +22,17 @@ on:
         type: boolean
         default: false
 
+# 同じブランチで連続 push したときに走りっぱなしのジョブを残さない（新しいほうを優先）。
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     name: verify (${{ matrix.arch }} native)
     runs-on: ${{ matrix.os }}
+    # ハングしたときに既定の 360 分を占有しないように上限を置く（夜間の実測は 5〜6 分）。
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -62,7 +69,7 @@ jobs:
         run: |
           uname -m
           cc --version | head -1
-          python3 -c 'import pwn; print("pwntools", pwn.version[0])'
+          python3 -c 'import pwn; print("pwntools", pwn.version)'
           checksec --version | head -1
           qemu-x86_64 --version | head -1 || true
 
@@ -102,11 +109,11 @@ jobs:
       - name: 反対アーキ（aarch64 を qemu 越し）
         if: matrix.arch == 'x86_64'
         env:
-          AARCH64_CC: aarch64-linux-gnu-gcc
-          QUICK: "0"
           SKIP_LEVELS: "14"
           SKIP_REASON: "qemu 越しでは実演できない（Lv14=SROP: qemu の rt_sigreturn がホストと違う扱いで 3/3 失敗）"
-        run: make aarch64 && ./verify.sh --assert-skips
+        run: |
+          make aarch64
+          ./verify.sh $([ "$QUICK" = "1" ] && echo --quick || echo --repeat 2) --assert-skips
 
       # CET（Intel の SHSTK / IBT）を段階にできるかを測る。Ubuntu は -fcf-protection を
       # 既定で付けるので題材としては自然だが、CPU・カーネル・glibc のどれかが欠けると
@@ -129,6 +136,7 @@ jobs:
         with:
           name: verify-logs-${{ matrix.arch }}
           path: |
+            /tmp/hello-verify-*/*.log
+            /tmp/hello-verify-*/timings.tsv
             /tmp/*.log
-            /tmp/x64_*.log
           if-no-files-found: ignore

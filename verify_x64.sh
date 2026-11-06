@@ -13,6 +13,9 @@ ulimit -c 0
 
 PY=/usr/bin/python3
 CLI=exploit_x64.py
+# 失敗時に artifact として拾えるよう、ログは固定パスに置く。
+LOGDIR=${LOGDIR:-/tmp/hello-verify-x64}
+mkdir -p "$LOGDIR"
 
 # 判定マーカーは台帳（levels_x64/registry.py）が唯一の正。ここに直書きすると
 # 台帳と二重管理になり、片方だけ直したときに静かにずれる（aarch64 の verify.sh と同じ形）。
@@ -45,7 +48,7 @@ pass=0; fail=0; skip=0
 
 # 1段階を回して、終了コードと判定マーカーの両方を見る。
 run() {
-    local name="$1" marker log="/tmp/x64_$1.log" i=1 ok=1
+    local name="$1" marker log="$LOGDIR/$1.log" i=1 ok=1
     marker=$(marker_of "$name")
     # marker が空だと `grep -q ""` が常に一致し、rc だけで判定したのと同じになる。
     if [ -z "$marker" ]; then
@@ -84,14 +87,14 @@ echo "== x86_64 の段階（ネイティブ、または qemu-user 越し）=="
 # スタックを常に rw- でマップし、PT_GNU_STACK の exec ビットを見ないので実演できない
 # （実測: ゲストのスタックは rw-p、実行すると SIGSEGV）。判定は "uid=" で見る
 # （ペイロード自身の echo に拾われると偽陽性になるため）。
-if timeout 120 "$PY" "$CLI" --level=Lv1 > /tmp/x64_Lv1.log 2>&1 && grep -q "$(marker_of Lv1)" /tmp/x64_Lv1.log; then
+if timeout 120 "$PY" "$CLI" --level=Lv1 > "$LOGDIR/Lv1.log" 2>&1 && grep -qF -- "$(marker_of Lv1)" "$LOGDIR/Lv1.log"; then
     echo "PASS Lv1"
     pass=$((pass + 1))
 elif [ "$(uname -m)" = "x86_64" ] || [ "$(uname -m)" = "amd64" ]; then
     # ネイティブ x86_64 では -z execstack が効くので、通らないのは本物の失敗。
     # 以前は何でも SKIP に落としていたので、Lv1 が壊れても緑のままだった。
-    echo "FAIL Lv1  (ネイティブ x86_64 なのに通らない)  ログ: /tmp/x64_Lv1.log"
-    tail -15 /tmp/x64_Lv1.log 2>/dev/null | sed 's/^/    /'
+    echo "FAIL Lv1  (ネイティブ x86_64 なのに通らない)  ログ: $LOGDIR/Lv1.log"
+    tail -15 "$LOGDIR/Lv1.log" 2>/dev/null | sed 's/^/    /'
     fail=$((fail + 1))
 else
     echo "SKIP Lv1: qemu-user はゲストのスタックを rw- でマップするため、-z execstack の段階は実演できない"
@@ -145,8 +148,8 @@ if [ "$quick" -eq 0 ]; then
             return
         fi
         while [ "$i" -le 10 ]; do
-            if timeout 120 "$PY" "$CLI" --level="$name" > "/tmp/x64_${name}_$i.log" 2>&1 &&
-               grep -qF -- "$marker" "/tmp/x64_${name}_$i.log"; then
+            if timeout 120 "$PY" "$CLI" --level="$name" > "$LOGDIR/${name}_$i.log" 2>&1 &&
+               grep -qF -- "$marker" "$LOGDIR/${name}_$i.log"; then
                 ok=$((ok + 1))
             fi
             i=$((i + 1))
@@ -154,7 +157,7 @@ if [ "$quick" -eq 0 ]; then
         printf '%s 成功率 %s/10\n' "$name" "$ok"
         if [ "$ok" -ne 10 ]; then
             echo "FAIL $name: 10 回中 $ok 回しか通らなかった"
-            tail -5 "/tmp/x64_${name}_1.log" 2>/dev/null | sed 's/^/    /'
+            tail -5 "$LOGDIR/${name}_1.log" 2>/dev/null | sed 's/^/    /'
             fail=$((fail + 1))
         fi
     }

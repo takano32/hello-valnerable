@@ -10,7 +10,11 @@ cd "$(dirname "$0")" || exit 1
 # shellcheck disable=SC3045
 ulimit -c 0 2>/dev/null || true
 PY=/usr/bin/python3
-LOGDIR=$(mktemp -d)
+# CI の失敗時に artifact として拾えるよう、ログは固定パスに置く（mktemp だと /tmp/tmp.XXXX になり
+# `/tmp/*.log` の glob に掛からない）。
+LOGDIR=${LOGDIR:-/tmp/hello-verify-aarch64}
+mkdir -p "$LOGDIR"
+rm -f "$LOGDIR"/*.log "$LOGDIR"/timings.tsv 2>/dev/null || true
 fail=0
 
 # --quick（または QUICK=1）: 確率要素のある段階の10回集計を省く。
@@ -75,6 +79,7 @@ for lv in $(seq 1 22); do
     fi
     i=1
     ok=1
+    t0=$(date +%s)
     while [ "$i" -le "$repeat" ]; do
         if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/lv$lv.log" 2>&1 &&
            grep -qF -- "$marker" "$LOGDIR/lv$lv.log"; then
@@ -85,6 +90,7 @@ for lv in $(seq 1 22); do
         fi
         i=$((i + 1))
     done
+    printf 'Lv%s\t%s\n' "$lv" "$(( $(date +%s) - t0 ))" >> "$LOGDIR/timings.tsv"
     if [ "$ok" -eq 1 ]; then
         if [ "$repeat" -gt 1 ]; then
             printf 'Lv%s PASS (%s 回とも)\n' "$lv" "$repeat"

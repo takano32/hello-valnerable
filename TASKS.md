@@ -31,7 +31,7 @@ review で見つかった穴（2026-10-31 の2周目）を T1〜 として起票
 | T24 | Makefile の `fmt_fortify` 二重レシピと、`make clean` が `.verify-all` / `*.core` を消さない | **済み** | — |
 | T25 | aarch64 の台帳に `ORDER` と `skip` が無く、`exploit_aarch64.py` の skip 処理が死んでいる | **済み** | — |
 | T26 | verify スクリプトの段階リストと台帳を突き合わせるテストが無い（1段階消しても緑） | **済み** | — |
-| T27 | CI の観測性（ログの置き場所・所要時間・pwntools の版・timeout / concurrency） | 未着手 | — |
+| T27 | CI の観測性（ログの置き場所・所要時間・pwntools の版・timeout / concurrency） | **済み** | — |
 | T28 | ruff 由来の掃除（F401 14 件・F841 5 件・RUF100 78 件） | **済み** | — |
 
 ## T1 aarch64 のマーカーを段階ごとに固有にする（済み）
@@ -349,12 +349,19 @@ T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー
   段階を台帳に足して verify 側を忘れても緑のまま（`PASS` の期待値検査も無い）
 - やったこと: `tests/test_verify_coverage.py`。`verify.sh` の `seq 1 N`、`verify_x64.sh` の `run "LvN"` と Lv1 の特別扱い、`verify_armhf.sh` の `LEVELS="..."` を読み取り、3アーキとも台帳のキー集合と完全一致することを固定（足りない段階・台帳に無い段階の両方を検出）
 
-### T27 CI の観測性（未着手）
+### T27 CI の観測性（済み）
 
 - `verify.sh` のログは `mktemp -d` なので artifact の `/tmp/*.log` に載らない。armhf はファイルを残さない
 - `pwn.version[0]` は文字列の1文字目（CI ログは `pwntools 4`）。段階ごとの所要時間が無い
 - job に `timeout-minutes`、workflow に `concurrency` が無い。push でも「反対アーキ」が10回集計で走る
   （`verify.yaml:103` が `QUICK: "0"` 固定。実測 203 秒／ジョブ 289 秒）
+
+- やったこと: 3つの verify ともログを固定パス（`/tmp/hello-verify-{aarch64,armhf,x64}/`）に置き、
+  artifact の `path` を通した。aarch64 は段階ごとの秒数を `timings.tsv` に残す。
+  `pwn.version` を丸ごと出力。workflow に `timeout-minutes: 30` と `concurrency`（同じ ref は新しいほうを優先）を追加。
+  「反対アーキ」の `QUICK: "0"` 固定をやめ、push は `--quick`・夜間は `--repeat 2` に
+- 実測: 段階ごとの上位は Lv10 7 秒 / Lv15 6 秒 / Lv22 3 秒。`make test` 277 passed、
+  aarch64 ALL PASS (skip=0)、armhf `PASS=19 FAIL=0 SKIP=3`、x64 `PASS=20 FAIL=0 SKIP=1`
 
 ### T28 ruff 由来の掃除（一部だけ実施）
 

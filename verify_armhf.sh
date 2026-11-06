@@ -13,6 +13,9 @@ cd "$(dirname "$0")" || exit 1
 ulimit -c 0
 
 PY=/usr/bin/python3
+# 失敗時に artifact として拾えるよう、段階の出力を固定パスに残す。
+LOGDIR=${LOGDIR:-/tmp/hello-verify-armhf}
+mkdir -p "$LOGDIR"
 quick=0
 repeat=1
 prev=""
@@ -60,6 +63,7 @@ for lv in $LEVELS; do
     while [ "$i" -le "$repeat" ]; do
         out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1)
         rc=$?
+        printf '%s\n' "$out" > "$LOGDIR/Lv$lv.log"
         # SKIP は「この環境では実演できないことを実測で確かめた」段階なので、通った扱いにする
         if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qE "RESULT: Lv$lv (PASS|SKIP)" &&
            printf '%s' "$out" | grep -qF -- "$marker"; then
@@ -83,7 +87,7 @@ for lv in $LEVELS; do
         fi
         pass=$((pass + 1))
     else
-        printf 'FAIL Lv%s (rc=%s, %s 回目)\n' "$lv" "$rc" "$i"
+        printf 'FAIL Lv%s (rc=%s, %s 回目, %s)\n' "$lv" "$rc" "$i" "$LOGDIR/Lv$lv.log"
         printf '%s\n' "$out" | tail -6
         fail=$((fail + 1))
     fi
