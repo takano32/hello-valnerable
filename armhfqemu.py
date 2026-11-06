@@ -13,10 +13,11 @@
 """
 import os
 
-from pwn import context, process as _process
+from pwn import context, ELF, process as _process
 
 QEMU = "/usr/bin/qemu-arm"
 LIB = "/usr/arm-linux-gnueabihf"
+LIBC_PATH = os.path.join(LIB, "lib", "libc.so.6")
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -32,3 +33,36 @@ def process(path=None, *args, **kwargs):
 
 def spawn(name: str, *args, **kwargs):
     return process(binary(name), *args, **kwargs)
+
+
+def argv(name: str) -> list[str]:
+    """起動コマンド列。gdb や timeout から同じ起動にするため。"""
+    return [QEMU, "-L", LIB, binary(name)]
+
+
+def libc_elf():
+    """cross の armhf libc。**ホストの libc ではない**ので、オフセットは必ずこちらから。"""
+    return ELF(LIBC_PATH, checksec=False)
+
+
+def libc_base(pid: int, tries: int = 50):
+    """`/proc/<pid>/maps` からゲスト libc のベースを取る。
+
+    qemu-arm はゲストのライブラリを自分の maps に写すので、ホストの libc ではなく
+    cross の libc がそのまま見える。プロセスが立ち上がった直後は maps がまだ
+    揃っていないことがあるので、少し待つ。
+    """
+    import time
+
+    want = os.path.basename(LIBC_PATH)
+    for _ in range(tries):
+        try:
+            with open(f"/proc/{pid}/maps") as fp:
+                for line in fp:
+                    parts = line.split()
+                    if len(parts) >= 6 and os.path.basename(parts[-1]) == want:
+                        return int(parts[0].split("-")[0], 16)
+        except FileNotFoundError:
+            pass
+        time.sleep(0.02)
+    raise RuntimeError("libc のベースが取れない（maps を読めていない）")

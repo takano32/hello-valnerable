@@ -17,7 +17,7 @@
 import os
 import platform
 
-from pwn import process as _process
+from pwn import ELF, process as _process
 
 AARCH64_ROOT = os.path.dirname(os.path.abspath(__file__))
 QEMU = ["qemu-aarch64", "-L", "/usr/aarch64-linux-gnu"]
@@ -56,3 +56,44 @@ def process(path, *args, **kwargs):
     # コマンド列は argv として **1 つのリストで** 渡す（展開すると argv/shell/executable
     # にばらけて cwd に実行ファイルが入り、NotADirectoryError になる）。
     return _process(pre + QEMU + [path], *args, **kwargs)
+
+
+def spawn(name: str, no_aslr: bool = True, **kwargs):
+    """バイナリ名で起動する（x64qemu / armhfqemu と同じ入口）。
+
+    aarch64 は**ホストで直接走る**ので、ASLR の on/off は pwn の `aslr=` に渡せば効く。
+    既定を `no_aslr=True` にしているのは x64qemu と揃えるため（段階の再現性を優先し、
+    ASLR を見る段階だけ `no_aslr=False` を明示する）。
+    """
+    return process(binary(name), aslr=not no_aslr, **kwargs)
+
+
+def argv(name: str, no_aslr: bool = False) -> list[str]:
+    """起動コマンド列。pwntools を使わない道具（gdb・timeout）から同じ起動にするため。"""
+    path = binary(name)
+    if HOST_IS_AARCH64:
+        return (["setarch", "-R", path] if no_aslr else [path])
+    return (["setarch", "-R"] if no_aslr else []) + QEMU + [path]
+
+
+def libc_elf():
+    """aarch64 の libc（ホスト or cross の sysroot）。x64qemu.libc_elf と同じ役割。"""
+    return ELF(LIBC_PATH, checksec=False)
+
+
+def libc_base(pid: int):
+    """`/proc/<pid>/maps` から libc の先頭アドレス。取れなければ None。
+
+    aarch64 はネイティブでも qemu 越しでも、ゲストの libc はこのプロセスの maps に
+    載っている（qemu の場合はゲストのライブラリがそのまま見える）。
+    """
+    want = os.path.basename(LIBC_PATH)
+    try:
+        with open(f"/proc/{pid}/maps") as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) >= 6 and os.path.basename(parts[-1]) == want:
+                    return int(parts[0].split("-")[0], 16)
+    except OSError:
+        return None
+    return None

@@ -364,6 +364,18 @@ sudo apt install -y \
   python3-ropgadget
 ```
 
+**root を使えない場合。** コンパイラと gdb さえあれば段階の大部分は動きます。`pwntools` /
+`ROPgadget` / `checksec` は venv に入れられるので、sudo 無しでも攻略スクリプトは書けます
+（`checksec` と `ROPgadget` は pwntools の wheel に同梱されます）。
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install pwntools   # sudo 不要
+.venv/bin/python exploit_x64.py --level Lv7               # この venv で実行する
+```
+
+`qemu-user`（付録A・付録D の cross 実行）だけは apt が要ります。ホストと同じ
+アーキテクチャの段階（この箱なら aarch64）は qemu 無しで走るので、まずはそちらを。
+
 - **build-essential / gdb** … ビルドとデバッグ（オフセット特定）。
 - **python3-pwntools** … 攻略スクリプトの中核（`ELF` / `ROP` / `process` / I/O を肩代わり）。
 - **checksec** … 保護状況（Canary / NX / PIE / RELRO）の一覧表示。
@@ -437,7 +449,16 @@ $ python3 -c 'from pwn import *; print(cyclic_find(0x6361617263616171 & 0xffffff
 
 **オフセット = 264 バイト**（`buf[256]` ＋ 保存 RBP の 8 バイト）。その直後がリターンアドレスです。
 
-> 上の `$rsp` は x86_64 の話です。aarch64 の題材を同じように調べるときは `$sp`（と `$x29`・`$x30`）を見てください。`make hello_vuln` はホストの `cc` で **aarch64 のバイナリ**を作るので、そこに `$rsp` はありません。
+> 上の `$rsp` と 264 は x86_64 の話です。**aarch64 では同じ手順がそのままは通りません。**
+> 理由はフレームの並びで、aarch64 の prologue は `stp x29, x30, [sp, #-272]!` なので
+> 保存 `x30` は **バッファより低いアドレス**に入り、溢れは上（呼び出し元のフレーム）へ抜けます。
+> 実測: ホストの `cc` で作った `hello_vuln`（= `hello.c`、`main` の中に `char buf[256]`）に
+> 600 / 1024 / 8000 バイトを流しても **rc=0 で正常終了**し、戻り先は奪えません。
+> `main` は `__libc_start_call_main` に戻ったあと `exit()` を呼ぶので、壊れた戻り先が
+> 使われないためです。aarch64 で戻り先を奪うには、`char buf[]` を **別の関数**に置いて
+> その関数の保存 `x30`（= `main` のフレーム側）を上書きします。第5章の題材
+> `hello_aarch64` はその形（`vuln()` から `main` へ戻る）で作ってあります。
+> aarch64 のオフセットは `$sp`・`$x29`・`$x30` を見て測り直してください。
 （このビルドはカナリア無し。前章の図のようにカナリアがある場合は、その 8 バイトぶん後ろの +280 がリターンアドレスになります。）
 
 #### ② 攻略方針：`jmp rsp` でシェルコードへ飛ぶ
@@ -1590,9 +1611,11 @@ qemu-arm と題材のリンカ配置の都合で、この箱では実演でき�
 - push / PR は `QUICK=1`（各段階1回）、夜間（UTC 18:00）は確率系を10回ずつ。**夜間の実績は 2026-10-22〜10-29 の8日連続 success**
 - 交差のステップは `--assert-skips` 付きで、SKIP した段階が本当に通らないことも毎回確かめる
 
-**実測（2026-10-20 時点の最新回）**: `ubuntu-26.04`（x64 ネイティブ）は
-`PASS=16 FAIL=0 SKIP=0`、`ubuntu-26.04-arm`（aarch64 ネイティブ）は aarch64 が
-ALL PASS で x64 の qemu 越しが `PASS=15 FAIL=0 SKIP=1`。ネイティブでは **Lv1
+**実測（2026-10-20 時点の最新回。当時は x64 が 16 段階・aarch64 が 21 段階だった）**:
+`ubuntu-26.04`（x64 ネイティブ）は `PASS=16 FAIL=0 SKIP=0`、`ubuntu-26.04-arm`
+（aarch64 ネイティブ）は aarch64 が ALL PASS で x64 の qemu 越しが
+`PASS=15 FAIL=0 SKIP=1`。**いまは x64 21 段階・aarch64 22 段階・armhf 22 段階**なので、
+数字は同じではない（下の付録Dの実測と `make list` を見ること）。ネイティブでは **Lv1
 （`-z execstack`）も通る**（SKIP が消える）ので、qemu の SKIP は段階の欠陥ではなく
 *qemu の制約*だと、この2ジョブの数字で言い切れる。逆向き（x86_64 ホストで aarch64 を
 qemu 越し）は 21/22 で、SKIP は Lv14（SROP）の1つだけ。
@@ -1803,7 +1826,7 @@ AArch64 版（5 章）:
 ### D.1 この箱（aarch64）で x86_64 を動かす
 
 ```console
-$ sudo apt install -y qemu-user qemu-user-binfmt \
+$ sudo apt install -y qemu-user qemu-user-binfmt   # root が無い環境は §3 の代案を見てください \
       gcc-x86-64-linux-gnu libc6-dev-amd64-cross binutils-x86-64-linux-gnu gdb-multiarch
 
 $ make CC=x86_64-linux-gnu-gcc variants          # hello などが x86-64 になる
@@ -1823,7 +1846,7 @@ $ ./verify_x64.sh
 SKIP Lv1: qemu-user はゲストのスタックを rw- でマップするため、-z execstack の段階は実演できない
 PASS Lv2 / Lv3 / Lv4 / Lv5 / Lv6 / Lv7 / Lv8 / Lv9 / Lv11 / Lv12 / Lv13 / Lv14 / Lv15 / Lv16 / Lv17 / Lv18 / Lv19 / Lv20 / Lv21 / Lv22
 SKIP Lv1
-PASS=15 FAIL=0 SKIP=1
+PASS=20 FAIL=0 SKIP=1
 ```
 
 移植で分かったことを4つ。
@@ -1855,7 +1878,7 @@ PWNED_MPROTECT_X64
 逆向きも同じ形で通る。CI の `ubuntu-26.04`（x86_64）ジョブが毎回この経路を回していて、実測は **21 段階 PASS + SKIP 1**（SKIP は Lv14 の SROP。理由は 付録D.5）。
 
 ```console
-$ sudo apt install -y qemu-user gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
+$ sudo apt install -y qemu-user gcc-aarch64-linux-gnu libc6-dev-arm64-cross   # root が無いとこれは入らない \
       binutils-aarch64-linux-gnu
 
 $ AARCH64_CC=aarch64-linux-gnu-gcc make aarch64      # README のビルドはこの変数を使う

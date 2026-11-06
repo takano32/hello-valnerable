@@ -530,17 +530,24 @@ T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー
 - やったこと（追加）: `.deb` を `actions/cache` でキャッシュ（`~/aptcache` を `-o Dir::Cache::archives` に向ける）。2 回目以降はキャッシュから入るので、遅いミラーを待たない。あわせて `Acquire::Retries=5` / `Acquire::http::Timeout=30` を付け、上限は 60 分にした（初回だけは遅い日があり得るため）
 - 注意: キャッシュのキーに workflow 自身のハッシュを入れているので、依存を変えたら自動で外れる。`restore-keys` で同一ランナー・同一アーキの古いキャッシュは拾う
 
-### T46 第4波の残件（一部だけ実施）
+### T46 第4波の残件（済み。LICENSE だけ持ち主待ち）
 
-第4波の残件。**コード側の3件は片付けた**（下の「済み」）。残りは文書と API の非対称。
+第4波の残件。**コード側3件・文書3件・API 非対称まで片付けた**（下の「済み」）。
+残りは LICENSE のみで、これは持ち主（はかせ）の判断。
 
-**まだ残っているもの**
+**持ち主待ち**
 
-- `README.md:1` — LICENSE が無い。教材として配るなら条件を明示する必要がある。**ライセンスの選択は持ち主（はかせ）の判断**なので、決めてもらうまで着手しない
-- `README.md:359,1800,1852` — 環境構築が `sudo apt` 前提。sudo 無しの逃げ道（`--system-site-packages` の venv で pwntools）を添えるか
-- `README.md:426-436` — Lv1 のオフセット手順が x86_64 前提。aarch64 ホストで `make hello_vuln` すると 600 バイトでは落ちない（実測）。x64 章への誘導を強める
-- `README.md:1591,1594,1824` — 過去の CI 実績値が現行の台帳（x64 21段階・20 PASS+1 SKIP）と合わない。日付付きの「当時の値」と明記するか消すか
-- `aarch64qemu.py` — x64 / armhf の qemu ヘルパにある `spawn` / `argv` / `libc_base` を持たず、aarch64 だけ `process()` 直呼びで API が非対称（段階側を書き換えるので、単独のコミットにする）
+- `README.md:1` — LICENSE が無い。教材として配るなら条件を明示する必要がある。**ライセンスの選択は持ち主（はかせ）の判断**なので、決めてもらうまで着手しない（「ライセンス以外はやってください」の指示により今回も対象外）
+
+**済み（文書・API）**
+
+- `README.md` §3 — `sudo apt` の下に「root を使えない場合」を追加。venv（`python3 -m venv .venv && .venv/bin/pip install pwntools`）で pwntools / ROPgadget / checksec が入り、qemu-user だけ apt が要ることを明記
+- `README.md:426-436`（Lv1 のオフセット）— 「264 は x86_64 の話」で終わらせず、**なぜ aarch64 で通らないか**を実測付きで書いた。`stp x29, x30, [sp, #-272]!` なので保存 `x30` はバッファより**低い**アドレスにあり、溢れは呼び出し元のフレームへ抜ける。実測: `hello_vuln` に 600 / 1024 / 8000 バイトを流しても **rc=0 で正常終了**（`main` は `__libc_start_call_main` に戻って `exit()` するので壊れた戻り先が使われない）。戻り先を奪うには `char buf[]` を別関数に置く＝第5章の `hello_aarch64`（`vuln()` → `main`）の形
+- `README.md` の CI 実績値 — 「2026-10-20 時点（当時 x64 16段階・aarch64 21段階）」と日付と段階数を添え、現行（22/21/22）とは違うことを明記。付録D の `verify_x64.sh` 出力例の `PASS=15` を `PASS=20` に直した（21段階中 20 PASS + 1 SKIP と整合）
+- `aarch64qemu.py` — `spawn` / `argv` / `libc_elf` / `libc_base` を追加して x64qemu と揃えた。`armhfqemu.py` にも `argv` / `libc_elf` / `libc_base` を足し、`levels_armhf/common.py` の二重定義（`LIBC_PATH` / `libc_base` / `libc_elf`）を armhfqemu からの import に置き換えた
+- 追加した入口は**使うところまで**通した: `lv10_ret2libc` / `lv15_got_overwrite` / `lv19_fmt_read` は `libc_elf()`、`levels_aarch64/expect.py` の4か所は `spawn(binary, no_aslr=not use_aslr)`。`lv19` はリークから出した libc ベースを `libc_base(io.pid)`（maps）と突き合わせる**検算**を追加（README が「検算する」と書いていたのに実装が無かった）
+- `tests/test_qemu_api_parity.py`（3件）— 3アーキが `binary` / `spawn` / `argv` / `libc_elf` / `libc_base` を持つこと、`spawn` の既定が ASLR オフ（armhf は `no_aslr` を取らない。qemu-arm にゲスト ASLR が無いため）を機械的に見張る
+- 実測: `pytest tests/test_qemu_api_parity.py tests/test_levels_armhf_wiring.py` 14 passed、`Lv10` / `Lv15` / `Lv19`（aarch64）と `Lv10`（armhf）すべて PASS
 
 **済み（コード衛生）**
 

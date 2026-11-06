@@ -170,29 +170,8 @@ def runs_code(name: str) -> bool:
 # 題材は No PIE でも libc のベースは qemu が固定する（実測 0x40860000）。
 # ただし値を焼き込むと環境が変わったときに黙って壊れるので、起動中プロセスの
 # /proc/<pid>/maps から取る。
-LIBC_PATH = "/usr/arm-linux-gnueabihf/lib/libc.so.6"
-
-
-def libc_base(pid: int, tries: int = 50) -> int:
-    """qemu プロセスの maps からゲスト libc のベースを取る（qemu はゲストを自分に写す）。"""
-    import time
-
-    for _ in range(tries):
-        try:
-            with open(f"/proc/{pid}/maps") as fp:
-                for line in fp:
-                    if "libc.so.6" in line:
-                        return int(line.split("-")[0], 16)
-        except FileNotFoundError:
-            pass
-        time.sleep(0.02)
-    raise RuntimeError("libc のベースが取れない（maps を読めていない）")
-
-
-def libc_elf():
-    from pwn import ELF
-
-    return ELF(LIBC_PATH, checksec=False)
+# 実体は armhfqemu 側に置く（3アーキで同じ入口にするため。二重定義をやめた）
+from armhfqemu import LIBC_PATH, libc_base, libc_elf  # noqa: F401,E402
 
 
 def find_gadget(pattern: bytes, lo: int = 0x1000) -> int:

