@@ -42,7 +42,7 @@ jobs:
     # （実測: run 42211392304 の x86_64 ジョブが 11:35:35 に始まり 12:05:51 に cancelled。
     #  cpp-15 12MB に 5 分、gcc-15-aarch64 26MB に 11 分かかっていた）。再実行では 2 分で通った。
     # 段階の検証そのものは数分なので、遅い apt を吸収できる 45 分を上限にする。
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -61,12 +61,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # `.deb` をキャッシュする。ミラーが遅い日は 26MB の cross gcc に 11 分かかり、
+      # そのせいで「依存を入れる」だけでジョブの上限を使い切る（実測: run 42211392304 /
+      # 42215982267 が両方 cancelled）。2 回目以降はキャッシュから入るので待ち時間が消える。
+      - name: apt の .deb をキャッシュ
+        uses: actions/cache@v4
+        with:
+          path: ~/aptcache
+          key: apt-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('.github/workflows/verify.yaml') }}
+          restore-keys: |
+            apt-${{ runner.os }}-${{ matrix.arch }}-
+
       - name: 依存を入れる
         run: |
           # pwntools は apt 版（4.15.0-1）を使う。pip で入れると 13MB の wheel 取得だけで
           # 実測 149 秒かかる（PyPI が遅い時間帯）。apt 版があればそれを優先する。
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          mkdir -p ~/aptcache/partial
+          APT="-o Dir::Cache::archives=$HOME/aptcache -o Acquire::Retries=5 -o Acquire::http::Timeout=30"
+          sudo apt-get $APT update
+          sudo apt-get $APT install -y --no-install-recommends \
             build-essential python3-pip python3-pytest python3-pwntools checksec qemu-user \
             gcc-x86-64-linux-gnu libc6-dev-amd64-cross binutils-x86-64-linux-gnu \
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu \
