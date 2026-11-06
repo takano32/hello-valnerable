@@ -161,7 +161,6 @@ hello_armhf_win: hello_armhf_win.c gadgets_armhf.S
 # Lv15: FORTIFY_SOURCE（x64/aarch64 の Lv22 と対）。-O1 以上でないと __printf_chk にならない。
 hello_armhf_fmt_fortify: hello_armhf_fmt.c gadgets_armhf.S
 	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O1 -D_FORTIFY_SOURCE=2 -g -o $@ hello_armhf_fmt.c gadgets_armhf.S
-	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O1 -D_FORTIFY_SOURCE=2 -g -o $@ hello_armhf_fmt.c gadgets_armhf.S
 hello_armhf_pivot: hello_armhf_pivot.c gadgets_armhf.S
 	$(ARMHF_CC) -Wall -fno-stack-protector -no-pie -O0 -g -o $@ hello_armhf_pivot.c gadgets_armhf.S
 
@@ -256,6 +255,9 @@ clean:
 	rm -f $(TARGET) $(VARIANTS) $(AARCH64_BINS) $(ARMHF_BINS)
 	rm -rf $(TOOLDIR)
 	rm -rf x64
+	rm -rf .verify-all .pytest_cache __pycache__ tests/__pycache__ tools/__pycache__
+	rm -f *.core
+	@find levels_aarch64 levels_x64 levels_armhf -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true
 
 $(AARCH64): hello_aarch64.c gadgets_aarch64.S
 	$(AARCH64_CC) $(VULN_CFLAGS) -o $@ hello_aarch64.c gadgets_aarch64.S

@@ -47,9 +47,15 @@ pass=0; fail=0; skip=0
 run() {
     local name="$1" marker log="/tmp/x64_$1.log" i=1 ok=1
     marker=$(marker_of "$name")
+    # marker が空だと `grep -q ""` が常に一致し、rc だけで判定したのと同じになる。
+    if [ -z "$marker" ]; then
+        echo "FAIL $name  (台帳から marker を取れない)"
+        fail=$((fail + 1))
+        return
+    fi
     # --repeat N のときは N 回とも通ることを要求する（1 回でも落ちたら FAIL）。
     while [ "$i" -le "$repeat" ]; do
-        if timeout 120 "$PY" "$CLI" --level="$name" > "$log" 2>&1 && grep -q "$marker" "$log"; then
+        if timeout 120 "$PY" "$CLI" --level="$name" > "$log" 2>&1 && grep -qF -- "$marker" "$log"; then
             :
         else
             ok=0
@@ -127,9 +133,14 @@ if [ "$quick" -eq 0 ]; then
     run10() {
         local name="$1" marker ok=0 i=1
         marker=$(marker_of "$name")
+        if [ -z "$marker" ]; then
+            echo "FAIL $name  (台帳から marker を取れない)"
+            fail=$((fail + 1))
+            return
+        fi
         while [ "$i" -le 10 ]; do
             if timeout 120 "$PY" "$CLI" --level="$name" > "/tmp/x64_${name}_$i.log" 2>&1 &&
-               grep -q "$marker" "/tmp/x64_${name}_$i.log"; then
+               grep -qF -- "$marker" "/tmp/x64_${name}_$i.log"; then
                 ok=$((ok + 1))
             fi
             i=$((i + 1))

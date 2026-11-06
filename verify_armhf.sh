@@ -47,6 +47,13 @@ for lv in $LEVELS; do
     # 題材が入力を echo する段階で偽陽性になり得るので、台帳の marker も要求する。
     # SKIP_ で始まる marker は「実演できないことの確認」なので出力には出ない（要求しない）。
     marker=$("$PY" -c "from levels_armhf import LEVELS; print(LEVELS['Lv$lv']['marker'] or '')" 2>/dev/null)
+    # marker が空だと grep が常に偽になり、RESULT 行だけで判定したのと同じになる。
+    # 台帳から何も取れないのは異常なので FAIL（SKIP_ の除外より先に見る）。
+    if [ -z "$marker" ]; then
+        printf 'FAIL Lv%s (台帳から marker を取れない)\n' "$lv"
+        fail=$((fail + 1))
+        continue
+    fi
     case "$marker" in SKIP_*) marker="" ;; esac
     i=1
     ok=1
@@ -55,7 +62,7 @@ for lv in $LEVELS; do
         rc=$?
         # SKIP は「この環境では実演できないことを実測で確かめた」段階なので、通った扱いにする
         if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qE "RESULT: Lv$lv (PASS|SKIP)" &&
-           { [ -z "$marker" ] || printf '%s' "$out" | grep -qF -- "$marker"; }; then
+           printf '%s' "$out" | grep -qF -- "$marker"; then
             :
         else
             ok=0
@@ -91,9 +98,13 @@ if [ "$quick" -eq 0 ]; then
     echo "  Lv10 GOT を %s で読む（libc のアドレスに空白が入ると撃ち直す）"
     # 引数なしの10回（速い段階）。Lv8 だけは1回 2〜3 秒かかるので 3 回にとどめる。
     for lv in 1 5 7 10; do
+        marker=$("$PY" -c "from levels_armhf import LEVELS; print(LEVELS['Lv$lv']['marker'] or '')" 2>/dev/null)
         ok=0
         for _ in $(seq 1 10); do
-            if timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" >/dev/null 2>&1; then
+            out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1); rc=$?
+            # 本判定と同じ条件（rc と marker）。/dev/null に捨てていた頃は
+            # marker を出さない退行でも 10/10 になっていた。
+            if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qF -- "$marker"; then
                 ok=$((ok + 1))
             fi
         done
@@ -102,9 +113,11 @@ if [ "$quick" -eq 0 ]; then
             fail=$((fail + 1))
         fi
     done
+    marker=$("$PY" -c "from levels_armhf import LEVELS; print(LEVELS['Lv8']['marker'] or '')" 2>/dev/null)
     ok=0
     for _ in $(seq 1 3); do
-        if timeout 180 "$PY" exploit_armhf.py --level="Lv8" >/dev/null 2>&1; then
+        out=$(timeout 180 "$PY" exploit_armhf.py --level="Lv8" 2>&1); rc=$?
+        if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qF -- "$marker"; then
             ok=$((ok + 1))
         fi
     done

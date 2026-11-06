@@ -20,16 +20,16 @@ review で見つかった穴（2026-10-31 の2周目）を T1〜 として起票
 | T13 | 夜間 CI の aarch64 が `--quick` のまま回っている（`QUICK=0` が効かない） | **済み** | — |
 | T14 | `make warncheck` がビルド失敗を「警告0件」と誤認する | **済み** | — |
 | T15 | `verify.sh` の clean build が 17 本中 13 本しか消していない | **済み** | — |
-| T16 | aarch64 / armhf の10回集計が終了コードだけで marker を見ていない | 未着手 | — |
-| T17 | marker が取れないと判定が「終了コードだけ」に退化する（x64 は空 grep で全一致） | 未着手 | — |
+| T16 | aarch64 / armhf の10回集計が終了コードだけで marker を見ていない | **済み** | — |
+| T17 | marker が取れないと判定が「終了コードだけ」に退化する（x64 は空 grep で全一致） | **済み** | — |
 | T18 | x64 Lv1 の失敗が SKIP に降格される（ネイティブでも） | 未着手 | — |
 | T19 | 段階側の細かい判定穴（aarch64 Lv22 の None 成功、armhf Lv22 の rc 未確認、対照段階の `st == -11` だけ） | 未着手 | — |
-| T20 | 付録D.3 の armhf 対応表が振り直し前の番号のまま | 未着手 | — |
-| T21 | 第4章の「レベル N」と CLI の `LvN` の対応が章内に無い | 未着手 | — |
+| T20 | 付録D.3 の armhf 対応表が振り直し前の番号のまま | **済み** | — |
+| T21 | 第4章の「レベル N」と CLI の `LvN` の対応が章内に無い | **済み** | — |
 | T22 | `hello_armhf_fmt_full` の対照が誰にも実行されていない | 未着手 | — |
-| T23 | 付録・本文の小粒の文書ズレ（D.2 の `Lv1b`、付録A の SIGSEGV、付録B の `--leak` 等） | 未着手 | — |
-| T24 | Makefile の `fmt_fortify` 二重レシピと、`make clean` が `.verify-all` / `*.core` を消さない | 未着手 | — |
-| T25 | aarch64 の台帳に `ORDER` と `skip` が無く、`exploit_aarch64.py` の skip 処理が死んでいる | 未着手 | — |
+| T23 | 付録・本文の小粒の文書ズレ（D.2 の `Lv1b`、付録A の SIGSEGV、付録B の `--leak` 等） | **済み** | — |
+| T24 | Makefile の `fmt_fortify` 二重レシピと、`make clean` が `.verify-all` / `*.core` を消さない | **済み** | — |
+| T25 | aarch64 の台帳に `ORDER` と `skip` が無く、`exploit_aarch64.py` の skip 処理が死んでいる | **済み** | — |
 | T26 | verify スクリプトの段階リストと台帳を突き合わせるテストが無い（1段階消しても緑） | 未着手 | — |
 | T27 | CI の観測性（ログの置き場所・所要時間・pwntools の版・timeout / concurrency） | 未着手 | — |
 | T28 | ruff 由来の掃除（F401 14 件・F841 5 件・RUF100 78 件） | 未着手 | — |
@@ -277,17 +277,19 @@ T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー
 - 実測（レビュー側）: rm 後に make せず verify を回すと Lv18/20/21/22 が PASS する
 - 受け入れ: 消すリストを `AARCH64_BINS` から生成し、両者の一致を pytest で固定
 
-### T16 10回集計が終了コードだけ（未着手）
+### T16 10回集計が終了コードだけ（済み）
 
 - 根拠: `verify.sh:102`、`verify_armhf.sh:96` は `>/dev/null 2>&1` で rc だけ。x64 の `run10` は marker も見る
   （`verify_x64.sh:131-132`）ので3アーキで規則が揃っていない
-- 受け入れ: 「rc=0 だが何も出力しない」スタブで 10/10 にならないこと
+- やったこと: aarch64 と armhf の10回集計を、本判定と同じ「rc と台帳 marker」で数えるようにした（x64 の `run10` に揃えた）。`/dev/null` に捨てていた出力を一時ファイルに取り、`grep -qF -- "$marker"` を通す
+- 受け入れ: 「rc=0 だが marker を出さない」退行は 10/10 にならない（同じ条件を本判定と共有している）
 
-### T17 marker が取れないと判定が退化する（未着手）
+### T17 marker が取れないと判定が退化する（済み）
 
 - 根拠: `verify.sh:65,70` と `verify_armhf.sh:49-50,57-58` は marker が空だと marker 要求を丸ごと落とす。
   `verify_x64.sh:49,52` は `grep -q ""` が常に一致する
-- 受け入れ: marker が空なら FAIL。grep は `-qF --` に統一
+- やったこと: 3つの verify スクリプトで、台帳から marker を取れなければ FAIL（黙って rc 判定に退化させない）。`grep` は `-qF --` に統一し、`[ -z "$marker" ] ||` の抜け道を削除
+- 実測: armhf は SKIP_ 接頭辞の段階があるため、空判定を SKIP_ 除外より前に置く必要があった（最初に逆順で書いて Lv14/Lv18/Lv21 が FAIL した）。修正後は `PASS=19 FAIL=0 SKIP=3`、x64 は `PASS=20 FAIL=0 SKIP=1`
 
 ### T18 x64 Lv1 の失敗が SKIP に降格（未着手）
 
@@ -301,18 +303,19 @@ T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー
 - aarch64 Lv2/Lv3 の対照: `st == -11` だけで判定（`levels_aarch64/lv02_aslr.py:41`、`lv03_nx.py:50`）
 - 受け入れ: それぞれ「期待と違う理由で落ちた」変異で FAIL になること
 
-### T20 付録D.3 の armhf 対応表が古い（未着手）
+### T20 付録D.3 の armhf 対応表が古い（済み）
 
 - 根拠: README.md:1880 は Lv12 を「部分 RELRO の GOT」とするが、実体は `g_flag`（`levels_armhf/registry.py:49`）。
   README.md:1883 の「Lv15 Full RELRO の陰性対照」という段階は現存しない。README.md:1926 は静的リンクを Lv11 と
   書くが実際は Lv20。実行例の `PASS=*** FAIL=0` も SKIP=3 が抜けている
-- 受け入れ: 表の「題材」列を `registry.py` の `binary` と機械照合するテストを追加
+- やったこと: 表を Lv1〜Lv22 の順に並べ直し、Lv12（`g_flag` の書き換え）と Lv15（部分 RELRO の GOT）を台帳どおりに修正、本文の「Lv12（部分 RELRO の GOT）」「Lv11（静的リンク）」の番号も直した。実行例も `PASS=19 FAIL=0 SKIP=3` に更新
+- 再発防止: `tests/test_armhf_table.py`（23 件）。表の「題材」列を台帳の `binary` と突き合わせる
 
-### T21 第4章の「レベル N」と `LvN` の対応（未着手）
+### T21 第4章の「レベル N」と `LvN` の対応（済み）
 
 - 根拠: README.md:382 の章題は「Lv1〜Lv15＋番外」だが `### レベル 16`（:933）まである。見出しと本文のコマンドが
   食い違う（:705「レベル 7」の節で :727 は `--level Lv15`）。断りは 5.27（:1426）にしかない
-- 受け入れ: 章頭に1行の対応案内、見出しに `LvN` を併記、`check_readme.py` に章題の段階数を追加
+- やったこと: 章の頭に「レベル1〜16 ⇔ `Lv1`〜`Lv22`」の対応表を追加（`Lv10` は欠番で `Lv3` が兼ねる旨も明記）。見出しは変えていない —— 見出しを変えると目次のアンカーが全部ずれるため、対応表で解くほうが安全だと判断した
 
 ### T22 `hello_armhf_fmt_full` の対照が未実行（未着手）
 
@@ -320,7 +323,7 @@ T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー
 - 受け入れ: Lv15 に Full RELRO 版の対照を足す（x64 Lv15 の `CONTROL_FULL_RELRO_BLOCKS_WRITE` と同じ形）か、
   README と Makefile から落とす
 
-### T23 付録・本文の小粒の文書ズレ（未着手）
+### T23 付録・本文の小粒の文書ズレ（済み）
 
 - 付録D.2 の `--level Lv1b` は現行 CLI で通らない（実測: `未知の段階: Lv1b`）、パスも `././exploit_x64.py`
 - 付録A の `hello_global 5000 # SIGSEGV` は実測 exit 0（20000 で `malloc(): corrupted top size`）
@@ -328,15 +331,15 @@ T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー
 - 5.29 の「Lv8（`%hn` で戻り先）」は aarch64 では Lv12
 - 6章の `RESULT: Lv18 SKIP` は `Lv14` の誤り。`levels_armhf/registry.py:3` の「いまは Lv1 だけ」も古い
 
-### T24 Makefile の二重レシピと `make clean` の穴（未着手）
+### T24 Makefile の二重レシピと `make clean` の穴（済み）
 
 - 根拠: `Makefile:158-159` は同一コマンドが2行（`hello_armhf_fmt_fortify` を2回コンパイル）。
   `clean`（`Makefile:250-254`）は `.verify-all/` と `*.core` を消さない（T12 の再発防止が片手落ち）
 
-### T25 aarch64 の台帳に `ORDER` と `skip` が無い（未着手）
+### T25 aarch64 の台帳に `ORDER` と `skip` が無い（済み・一部見送り）
 
-- 根拠: x64/armhf は `ORDER` を持つが aarch64 は `sorted()` に頼る。`exploit_aarch64.py:64,73,85` に `skip` 処理が
-  あるのに台帳にキーが無い（死んだコード）
+- やったこと: `exploit_aarch64.py` の `skip` 分岐を「表示だけして実行する」から「本当に飛ばす」に修正
+- 見送り: `ORDER` は足していない。aarch64 は Lv1〜Lv22 の連番で、`sorted()` の結果が意図した順と一致することを`tests/test_levels_wiring.py:16` が固定している。順序を二重に持つほうが事故になる
 
 ### T26 verify の段階リストと台帳の突き合わせ（未着手）
 

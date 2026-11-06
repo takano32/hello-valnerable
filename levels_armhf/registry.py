@@ -1,6 +1,6 @@
 """armhf の段階の台帳。aarch64 / x64 と同じ6項目（`expect` は checksec の実測値）。
 
-いまは Lv1 だけ。armhf はネイティブ実行ができないので、判定はすべて qemu-arm 越しになる。
+Lv1〜Lv22 の22段階（Lv14 / Lv18 / Lv21 は理由つき SKIP）。armhf はネイティブ実行ができないので、検証はすべて qemu-arm 越しになる。
 """
 
 LEVELS = {

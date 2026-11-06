@@ -66,11 +66,18 @@ for lv in $(seq 1 22); do
     # 期待するマーカー（台帳 registry の marker）を取り出す。exit 0 だけを信じると、
     # 失敗を検出しない段階（攻撃が失敗しても例外を出さないもの）を PASS と誤判定する。
     marker=$("$PY" -c "from levels_aarch64 import LEVELS; print(LEVELS['Lv$lv']['marker'] or '')" 2>/dev/null)
+    # marker が取れないと grep が常に偽になり、rc だけで判定したのと同じになる（台帳が壊れた／
+    # import が失敗した／キー名を変えた）。黙って退化させずに FAIL にする。
+    if [ -z "$marker" ]; then
+        printf 'Lv%s FAIL  (台帳から marker を取れない)\n' "$lv"
+        fail=1
+        continue
+    fi
     i=1
     ok=1
     while [ "$i" -le "$repeat" ]; do
         if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/lv$lv.log" 2>&1 &&
-           { [ -z "$marker" ] || grep -qF -- "$marker" "$LOGDIR/lv$lv.log"; }; then
+           grep -qF -- "$marker" "$LOGDIR/lv$lv.log"; then
             :
         else
             ok=0
@@ -99,10 +106,14 @@ for lv in 5 6 10 12 13 14 15 17 19; do
     case " $SKIP_LEVELS " in
     *" $lv "*) continue ;;
     esac
+    marker=$("$PY" -c "from levels_aarch64 import LEVELS; print(LEVELS['Lv$lv']['marker'] or '')" 2>/dev/null)
     ok=0
     i=0
     while [ "$i" -lt 10 ]; do
-        if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >/dev/null 2>&1; then
+        # 10回集計も本判定と同じ条件（rc と marker）で数える。rc だけだと、何も出力しない
+        # 退行（判定を返すが marker を出さない）が 10/10 になってしまう。
+        if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/r${lv}_$i.log" 2>&1 &&
+           grep -qF -- "$marker" "$LOGDIR/r${lv}_$i.log"; then
             ok=$((ok + 1))
         fi
         i=$((i + 1))

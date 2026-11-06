@@ -381,6 +381,23 @@ $ cat /proc/sys/kernel/randomize_va_space
 
 ## 4. x86_64 を攻略する（Lv1〜Lv15＋番外）
 
+この章の「レベル N」は**講義の通し番号**で、CLI の `--level` が取る `LvN` とは別物です
+（番外や並べ替えのぶんだけずれます）。対応は次のとおり。
+
+| この章のレベル | `--level` | | この章のレベル | `--level` |
+| --- | --- | --- | --- | --- |
+| レベル1 | `Lv1` | | レベル9 | `Lv20` |
+| レベル2 | `Lv2` | | レベル10 | `Lv16` |
+| レベル3 | `Lv3` | | レベル11 | `Lv21` |
+| レベル4 | `Lv4` | | レベル12 | `Lv13` |
+| レベル5 | `Lv5` | | レベル13 | `Lv18` |
+| レベル6 | `Lv6` | | レベル14 | `Lv22` |
+| レベル7 | `Lv15` | | レベル15 | `Lv12` |
+| レベル8 | `Lv19` | | レベル16 | `Lv11` |
+
+台帳（`levels_x64/registry.py`）は 21 段階で、`Lv10` は欠番です（講義10「ret2libc」は `Lv3` が兼ねる）。
+全体の対応表は 5.27、段階の一覧は `./exploit_x64.py --list` で出ます。
+
 ここからが本編です。`hello.c` のソースには一切手を加えず、**ビルドオプションだけ**を変えて防御を 1 段ずつ強くしていきます。
 （一部のレベルでは、現実の規模のプログラムなら必ず持っている ROP ガジェットを、補助ファイル [`gadgets.S`](./gadgets.S) で供給します。）
 
@@ -1479,7 +1496,7 @@ FORTIFY_WRITE_BLOCKED
 ```
 
 - 素の `%p` 連打では **40 番目**が canary（位置指定の `%41$p` と 1 つずれる。Lv5 は位置指定を使っている）
-- **Lv8（`%hn` で戻り先を書く）と Lv15（GOT 書き換え）は FORTIFY があると不可能**（書き込み口が消える）。リーク側は素の `%p` 連打で残る
+- **Lv12（`%hn` で戻り先を書く）と Lv15（GOT 書き換え）は FORTIFY があると不可能**（書き込み口が消える）。リーク側は素の `%p` 連打で残る
 - checksec は `fortify_source: yes` を報告する（この段階の `expect` には `fortify_source` も入れてある）
 
 
@@ -1520,7 +1537,7 @@ aarch64 が本編、x86_64 は同じ話をなぞる移植編、armhf は ARM32 �
 
 qemu-arm と題材のリンカ配置の都合で、この箱では実演できません（qemu 側の制約の一覧は[付録D.5](#d5-qemu-越しの検証をどこまで信用するか)）。ただ「できない」と書くだけでは
 根拠が残らないので、**Lv14 / Lv18 / Lv21 は「その理由が本当かを毎回測る段階」**にしてあります
-（`--level Lv14` で走らせると `RESULT: Lv18 SKIP (<理由>)`、理由が崩れたら FAIL）。
+（`--level Lv21` で走らせると `RESULT: Lv21 SKIP (<理由>)`、理由が崩れたら FAIL）。
 
 | 段階 | 講義 | 何を測って「実演できない」と言うか |
 | --- | --- | --- |
@@ -1599,7 +1616,8 @@ $ make hello_read && ./exploit_x64.py --level Lv6            # L6: read() →陥
 $ make hello_win && ./exploit_x64.py --level Lv7              # ret2win
 $ make variants                                         # 検証用を一括ビルド
 $ python3 -c 'print("A"*5000)' | ./hello_safe           # 溢れない（正常終了）
-$ python3 -c 'print("A"*5000)' | ./hello_global         # SIGSEGV
+$ python3 -c 'print("A"*5000)' | ./hello_global         # 正常終了（落ちない）
+$ python3 -c 'print("A"*20000)' | ./hello_global        # malloc(): corrupted top size（rc=134）
 
 $ make clean           # 生成物を削除（aarch64 のビルドと x64/ も消す）
 ```
@@ -1640,7 +1658,7 @@ $ /usr/bin/python3 entropy.py --arch x64 --n 50  # ベースの下位16ビット
 - `levels_x64/` … 段階ごとの実装（旧 `exploit_*.py`）。`common.py` が pty の対話補助・`/proc/<pid>/maps` からのベース取得・qemu 越しの起動をまとめ、各モジュールは `from .common import *` で使う。`registry.py` が「段階 →（モジュール・判定マーカー・説明）」の表
 
 - `levels_x64/lv01_shellcode.py` … L1。`jmp rsp` ＋ シェルコード（ASLR 無効）。
-- `levels_x64/lv02_aslr.py` … ASLR 有効。既定=突破口A（固定 `jmp rsp`）、`--leak`=libc リーク、`--nx`=NX も有効（リーク→生 read→execve syscall で対話シェル）。
+- `levels_x64/lv02_aslr.py` … ASLR 有効（突破口A: 固定 `jmp rsp` でスタックのシェルコードへ）。libc リークと NX 版は段階として切り出してあり、`Lv2` のモジュールにフラグは無い（`Lv3` が `pop_shell_nx()` を使う）。
 - `levels_x64/lv04_default_prot.py` … L4。素の `hello` がカナリア abort ＆リーク不能で乗っ取れないことを実測。
 - `levels_x64/lv05_fmt_leak.py` … L5。書式文字列リーク（カナリア+libc）→ ret2libc。
 - `levels_x64/lv06_read_leak.py` … L6。`read` の非 NUL 終端リーク（カナリア+libc）→ ret2libc。
@@ -1700,7 +1718,7 @@ AArch64 版（5 章）:
 | 実装のパッケージ | `levels_aarch64/` | `levels_x64/` |
 | モジュール名 | `lvNN_<slug>.py` | `lvNN_<slug>.py`（3アーキとも同じ規則） |
 | 台帳 | `registry.py` の `LEVELS`（キーは表示名） | 同じ（キーは表示名＋`ORDER`） |
-| 台帳の項目 | `mod` / `binary` / `aslr` / `expect` / `marker` / `desc` | 同じ（x64 の `aslr`・`expect` は未使用で `None`） |
+| 台帳の項目 | `mod` / `binary` / `aslr` / `expect` / `marker` / `desc` | 同じ（x64 も `aslr`・`expect` を使い、`exploit_x64.py` が起動前に `preflight()` で緩和策を照合する） |
 | 共通部品 | `common.py` を `from .common import *` | 同じ |
 | 段階の関数 | `run() -> bool` | 同じ |
 | 配線の門番 | `tests/test_levels_wiring.py` | `tests/test_levels_x64_wiring.py` |
@@ -1791,13 +1809,14 @@ $ x86_64-linux-gnu-gcc -static -o hello_x64 hello.c && ./hello_x64   # static �
 **`-L` を忘れると動かない。** ホストに `/lib64/ld-linux-x86-64.so.2` が無いので、`qemu-x86_64 ./hello` は `Could not open '/lib64/ld-linux-x86-64.so.2'` で落ちる。cross の libc は `/usr/x86_64-linux-gnu/` にあるので、そこを教える。ret2libc のオフセットが要るときは `/usr/x86_64-linux-gnu/lib/libc.so.6` を ELF で読む。
 
 
-**x64 の段階を qemu 越しに実際に通した結果（実測）。** 専用の `make x64` を足して、`x64/` にクロスビルドする（ホストの aarch64 バイナリを上書きしない）。`./verify_x64.sh` で Lv2〜Lv7・Lv1b・SROP・Lv13・Lv15・Lv16・Lv18・Lv19・Lv20・Lv21 が通り、Lv1 だけは qemu の制約で SKIP になる。
+**x64 の段階を qemu 越しに実際に通した結果（実測）。** 専用の `make x64` を足して、`x64/` にクロスビルドする（ホストの aarch64 バイナリを上書きしない）。`./verify_x64.sh` で Lv2〜Lv9・Lv11〜Lv22 が通り（21 段階中 20）、Lv1 だけは qemu の制約で SKIP になる。
 
 ```console
 $ make x64
 $ ./verify_x64.sh
 SKIP Lv1: qemu-user はゲストのスタックを rw- でマップするため、-z execstack の段階は実演できない
-PASS Lv2 / Lv3 / Lv4 / Lv5 / Lv6 / Lv7 / Lv1b / SROP / Lv13 / Lv15 / Lv16 / Lv18 / Lv19 / Lv20 / Lv21
+PASS Lv2 / Lv3 / Lv4 / Lv5 / Lv6 / Lv7 / Lv8 / Lv9 / Lv11 / Lv12 / Lv13 / Lv14 / Lv15 / Lv16 / Lv17 / Lv18 / Lv19 / Lv20 / Lv21 / Lv22
+SKIP Lv1
 PASS=15 FAIL=0 SKIP=1
 ```
 
@@ -1820,7 +1839,8 @@ PASS=15 FAIL=0 SKIP=1
 - 長さに `0x2000` を使うと 2 バイト目が `0x20`（空白）で scanf に切られる。`0x3000` にしてある。こういう「値の選び方で詰まる」のは aarch64 側の `0x110c` と同じ種類の罠
 
 ```console
-$ /usr/bin/./exploit_x64.py --level Lv1b
+$ /usr/bin/python3 exploit_x64.py --level Lv17      # mprotect で NX を外す（Lv1 の代替）
+$ /usr/bin/python3 exploit_x64.py --level Lv14      # SROP（exit(42) で判定）
 PWNED_MPROTECT_X64
 ```
 
@@ -1875,16 +1895,16 @@ hello                                    (rc=0)
 | Lv8 番外（安全な書き方）| Lv8 | `hello_armhf_safe` | `%255s` なら 300/4096 バイトでも 255 文字で切り詰め |
 | Lv9 番外（グローバル）| Lv9 | `hello_armhf_global` | 溢れるが落ちない（300/4096 とも exit 0）|
 | Lv10 ret2libc | Lv3 後半 | `hello_armhf_read` | `pop {r0, r4, pc}`（`0x723f4`）→ `puts(/bin/sh)`。libc base は maps から |
-| Lv20 静的リンク | Lv20 | `hello_armhf_static` | `pop {r0,r1,r2,r7,pc}` + `svc #0` で `write(1, msg, …)` → `exit(7)` |
-| Lv11 ROP チェーン | Lv11 | `hello_armhf_read` | 引数を積んでから `puts@plt` を呼ぶ（Lv10 は `system` 直呼び）|
-| Lv12 部分 RELRO の GOT | Lv15 | `hello_armhf_fmt_lazy` | `%hn` 2回で `printf@got` → `system` |
+| Lv11 ROP チェーン | Lv11 | `hello_armhf_read` | 引数を積んでから libc の `puts` を呼ぶ（Lv10 は `system` 直呼び）|
+| Lv12 書式文字列の書き込み | Lv12 | `hello_armhf_fmt_write` | Full RELRO なので GOT は書けない。アプリのデータ `g_flag` を `%hn` で `"NO"` → `"YES"` にする |
 | Lv13 fork canary | Lv13 | `hello_armhf_fork` | 3 バイト × 平均 128 回（実測 2.3 秒）|
 | Lv14 SROP（**SKIP**）| Lv14 | `hello_armhf_win` | `rt_sigreturn` が `errno=513` を返して SIGSEGV（qemu がフレームを読まない） |
-| Lv15 Full RELRO の陰性対照 | Lv15 の対照 | `hello_armhf_fmt_full` | 同じ GOT 書き換えが通らないことの確認 |
+| Lv15 部分 RELRO の GOT | Lv15 | `hello_armhf_fmt_lazy` | `%hn` 2回で `printf@got` → `system` |
 | Lv16 ピボット | Lv16 | `hello_armhf_pivot` | 保存 lr を奪い、`mov sp, r0` で sp を .bss の2段目チェーンへ。`_dl_fixup` が下方向に作業領域を使うので 4KB 取り、チェーンは `+0xF00` に置く |
 | Lv17 NX 解除 | Lv17 | `hello_armhf_nx` | ROP で `mprotect(sp のページ, 0x3000, 7)` → `bx sp` でスタック上のコード（exit 7）。mprotect 無しの対照は SIGSEGV |
 | Lv18 PIE 部分書き換え（**SKIP**）| Lv18 | `hello_armhf_fmt` | `%71$p` が3回とも同値＝qemu はベース固定で総当たり不可 |
 | Lv19 `%s` 任意読み | Lv19 | `hello_armhf_fmt_lazy` | GOT を読んで libc base を出す（maps と照合）|
+| Lv20 静的リンク | Lv20 | `hello_armhf_static` | `pop {r0,r1,r2,r7,pc}` + `svc #0` で `write(1, msg, …)` → `exit(7)` |
 | Lv21 ret2dlresolve（**SKIP**）| Lv21 | `hello_armhf_pivot` | `.rel.plt`(0x10370) と `.bss`(0x30044) が約130KB 離れ、reloc_arg が届かない（pwntools も組めない） |
 | Lv22 FORTIFY | Lv22 | `hello_armhf_fmt_fortify` | 素の `%p` は通る（canary は 68 番）／位置指定は `invalid %N$ use`／`%n` は `%n in writable segments` で abort |
 
@@ -1894,10 +1914,11 @@ hello                                    (rc=0)
 $ make armhf && ./verify_armhf.sh
 PASS Lv1
 ...
-PASS Lv16
+SKIP Lv14  (qemu-arm が rt_sigreturn を自分で処理するため実演できない)
+...
 Lv1 10回: 10/10
 Lv5 10回: 10/10
-PASS=16 FAIL=0
+PASS=19 FAIL=0 SKIP=3
 ```
 
 - **Lv1（緩和策なし）**: オフセットは **260**。`char buf[256]` に対して保存 `lr` が buf+260（`pop {r4, pc}` の pc）。cyclic を食わせて `qemu-arm -g` + `gdb-multiarch` で `pc = 0x63616170` を見て `cyclic_find` で確定した。x64 の 72 / aarch64 の 272 とは別物
@@ -1919,17 +1940,18 @@ PASS=16 FAIL=0
 - **Lv6（入力が `read` だと canary が漏れる）**: 題材は `hello_armhf_read_def`（`read(0, buf, 512)` + `printf("%s\n", buf)`、canary / PIE / NX / full RELRO）。`read` は NUL 終端しないので printf が buf の先まで読む。実測の2段階:
   - **256 バイト送る** → canary の下位バイトが 0x00 なので、出力はちょうど 257 バイト（256 + `\n`）で止まる
   - **257 バイト送る**（下位バイトを `A` で潰す）→ 止まらず3バイト伸びて、**canary の残り3バイトが漏れる**（canary = `0x00 | (漏れた3バイト << 8)`）
-- **Lv12（部分 RELRO の GOT 書き換え）**: 題材は `hello_armhf_fmt_lazy`（部分 RELRO / canary 無し / No PIE）。`printf@got`（`0x30010`）に `system` を `%hn` 2回で書く。書き込み先のアドレスは buf+96 に置き、位置指定は **`%28$`（buf+96）/ `%29$`（buf+100）**（実測）
+- **Lv15（部分 RELRO の GOT 書き換え）**: 題材は `hello_armhf_fmt_lazy`（部分 RELRO / canary 無し / No PIE）。`printf@got`（`0x30010`）に `system` を `%hn` 2回で書く。書き込み先のアドレスは buf+96 に置き、位置指定は **`%28$`（buf+96）/ `%29$`（buf+100）**（実測）
   - **最初の `%hn` は素で書くと 0 が入る**（その時点で出力 0 文字）。0x4089 を書くには先に 0x4089 文字を出す必要があり、`%16521c` のような非位置指定を先に置くと glibc が `invalid %N$ use` で abort する。位置指定の幅 `%29$16521c` で確保する
-  - 書き換えた後、`echo${IFS}PWNED_ARMHF_LV7` を送ると `system` が `echo PWNED_ARMHF_LV7` として実行する（空白を含まないので `scanf("%s")` で切れない）
+  - 書き換えた後、`echo${IFS}PWNED_ARMHF_LV15` を送ると `system` が `echo PWNED_ARMHF_LV15` として実行する（空白を含まないので `scanf("%s")` で切れない）
 - **Lv13（fork サーバの canary 総当たり）**: 題材は `hello_armhf_fork`（「長さ2バイト＋本体」のバイナリ入力、`char buf[64]` に memcpy、canary 有効）。canary は fork で子にコピーされるので子ごとに同じ値 → 「間違うと `child signal 6`／当たると `child exit 0`」で1バイトずつ確定できる。32bit の canary は4バイトで LSB が `0x00` と分かっているので **3バイト × 平均128回**（実測 2.3 秒）
-- **Lv11（静的リンクで syscall 直叩き）**: 題材は `hello_armhf_static`（`-static -no-pie`）。`gadgets_armhf.S` に足した `armhf_pop_syscall`（`pop {r0, r1, r2, r7, pc}`）と `armhf_svc_continue`（`svc #0 ; pop {r0, r7, pc}`）で、`write(1, "PWNED_ARMHF_LV9", 15)` → `exit(7)` を積む。証拠は marker の出力と **exit(7)** の両方
+- **Lv20（静的リンクで syscall 直叩き）**: 題材は `hello_armhf_static`（`-static -no-pie`）。`gadgets_armhf.S` に足した `armhf_pop_syscall`（`pop {r0, r1, r2, r7, pc}`）と `armhf_svc_continue`（`svc #0 ; pop {r0, r7, pc}`）で、`write(1, <台帳の marker>, その長さ)` → `exit(7)` を積む。証拠は marker の出力と **exit(7)** の両方
   - **Lv4 で多段が組めなかった制約を、ここで回避している**。関数へ飛ぶと `lr` が汚れて戻れないが、`svc #0` を使うチェーンは `lr` を必要としない
   - 静的リンクなので `checksec` は canary を `yes` と報告する（libc.a の `__stack_chk_fail` が見えるため）。題材の関数にはカナリアが入っていない —— 台帳にもその旨を書いてある（付録C の「checksec を信じすぎない」と同じ）
 - **Lv19（`%s` で任意の場所を読む）**: 同じ題材で、書式文字列の後ろに GOT のアドレスを置き `%28$s` で読む。漏れた値を「libc のシンボルのオフセット」で引いて libc ベースを出し、**`/proc/<pid>/maps` のベースと一致するか検算**する
   - **未解決の GOT を読むと PLT のスタブが返る**。部分 RELRO（lazy）だと、まだ呼ばれていない関数の GOT には `0x000103ec` のような PLT 側の値が入っている（`puts` で実際に踏んだ）。だから「すでに呼ばれた関数（setvbuf / printf / scanf）」から順に試す
   - 出力の**先頭4バイトが漏れた値**（`%s` の結果）。漏れが 3 バイトで終わる（アドレスに 0x00 がある）場合は次の候補へ進む
-- **Lv15（Full RELRO の陰性対照）**: Lv12 と同じペイロードを、`-Wl,-z,relro,-z,now` で作った `hello_armhf_fmt_full` に撃つ。GOT は起動時に読み取り専用になるので書けず、system は呼ばれない（部分 RELRO 側では同じペイロードが通る）。「RELRO を full にする」だけで GOT 書き換えが封じられることを、同じペイロードで切り分けている
+- **Lv12（書式文字列でアプリのデータを書き換える）**: 題材は `hello_armhf_fmt_write`（Full RELRO / canary 有り）。GOT は起動時に読み取り専用になるので書けず、代わりにアプリのデータ `g_flag` を `%hn` で `"NO"` → `"YES"` にする。書き込み先のアドレスをペイロードに置くので、PIE のベースを先に漏らす。
+  - `hello_armhf_fmt_full`（`-Wl,-z,relro,-z,now`）はビルドしてあるが、**いまはどの段階からも撃っていない**（T22 で対照を足すか、ビルドごと落とすかを決める）
 - **ret2dlresolve は armhf で未移植**（aarch64 / x64 にはある）。理由と、実際に試したことを残す:
   - 偽の `Elf32_Rel` / `Elf32_Sym` / 文字列を置く場所が要る。定石はスタックだが、**qemu-user ではゲストのスタックが `/proc/<pid>/maps` に出ない**（見えるのはホストの `[stack]` だけ）ので、スタックのアドレスが分からない
   - 書ける領域は `.got` のページ（`0x30000-0x31000`）だけ。そこへ書くには先に `read` を ROP で呼ぶ必要がある（`armhf_pop_syscall` / `armhf_svc_continue` で組める）
@@ -1958,7 +1980,7 @@ PASS=16 FAIL=0
 
 **信用しない**
 
-- **スタックの実行可否。** qemu は `PT_GNU_STACK` の exec ビットを見ず、ゲストの `[stack]` を `rw-p` でマップする。`-z execstack` の Lv1 は実演できない（実行すると SIGSEGV）。代わりに `mprotect` で外す Lv1b を置いた
+- **スタックの実行可否。** qemu は `PT_GNU_STACK` の exec ビットを見ず、ゲストの `[stack]` を `rw-p` でマップする。`-z execstack` の Lv1 は実演できない（実行すると SIGSEGV）。代わりに `mprotect` で外す `Lv17` を置いた
 - **ASLR のエントロピー。** qemu の配置規則であってカーネルの ASLR ではない。有効時は上位ビットだけ動き、下位 16 ビットは 3 例とも同じだった。ここから「総当たりの難しさ」を論じてはいけない
 - **逆向き（aarch64 を x86_64 ホストで）は 21/22（SKIP 1）。** CI の実測（ubuntu-26.04）では 21 段階が PASS、確率系は各 10/10。落ちるのは Lv14（SROP）だけで、qemu 側の `rt_sigreturn` がホストカーネルと違う扱いをするらしく 3/3 失敗（機構は未特定）。`SKIP_LEVELS="14"` で理由つきの SKIP にしてある。Lv2（PIE の対照）は一時期 SKIP にしていたが、原因はゲスト PIE の固定ではなく **qemu が遅くて pwntools のタイムアウト殺し（`-9`）になること**だった。`recvall(timeout=10)` と「`-9` は判定しない・最大3回」に直したら 3/3 通ったので SKIP を外した — SKIP の根拠は `--assert-skips` で毎回取り直している。
 - **ゲストの PIE のベースは固定。** `qemu-x86_64` は PIE のゲストを `0x555555556000` に置き、ASLR を有効にしても動かない（実測 5/5 で同一、`/proc/<pid>/maps` とも一致）。ホストの libc・ld.so・スタックは動くので、**ゲストの実行ファイルだけが固定**という状態になる。影響は2つ。(1) Lv15 はリークを書いてあるが値が毎回同じになる（スクリプトは固定値を使わずリークから引く形にしてある）。(2) Lv18（戻り先の下位 2 バイトを書き換える段階）は、qemu ではベースが固定なので **候補 1 つで当たる**。ネイティブではベースが動くので 16 通り必要で、そこでは fork サーバが効く（実測: ネイティブ 20 回で 11 通りのベース）
