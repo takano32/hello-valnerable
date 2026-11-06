@@ -103,6 +103,11 @@ if [ "$quick" -eq 0 ]; then
     # 引数なしの10回（速い段階）。Lv8 だけは1回 2〜3 秒かかるので 3 回にとどめる。
     for lv in 1 5 7 10; do
         marker=$("$PY" -c "from levels_armhf import LEVELS; print(LEVELS['Lv$lv']['marker'] or '')" 2>/dev/null)
+        if [ -z "$marker" ]; then
+            printf 'FAIL Lv%s (台帳から marker を取れない)\n' "$lv"
+            fail=$((fail + 1))
+            continue
+        fi
         ok=0
         for _ in $(seq 1 10); do
             out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1); rc=$?
@@ -118,6 +123,11 @@ if [ "$quick" -eq 0 ]; then
         fi
     done
     marker=$("$PY" -c "from levels_armhf import LEVELS; print(LEVELS['Lv8']['marker'] or '')" 2>/dev/null)
+    if [ -z "$marker" ]; then
+        printf 'FAIL Lv8 (台帳から marker を取れない)\n'
+        fail=$((fail + 1))
+        marker="__unreachable__"
+    fi
     ok=0
     for _ in $(seq 1 3); do
         out=$(timeout 180 "$PY" exploit_armhf.py --level="Lv8" 2>&1); rc=$?

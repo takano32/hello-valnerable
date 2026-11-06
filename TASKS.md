@@ -407,6 +407,52 @@ T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー
 - verify 3本は `PY=/usr/bin/python3` を明示しているので CI では露見しない。README の「`./exploit_aarch64.py` を叩く」手順だけが壊れる
 - やったこと: shebang を `/usr/bin/python3` に（`exploit_x64.py` / `exploit_armhf.py` と同じ）。Lv10・Lv15 の PASS を実測
 
+### T35 `verify_all.sh` が FAIL 行を見逃して緑になり得た（済み）
+
+- 根拠: `tools/verify_all.sh:45-51` の grep が `FAIL=[1-9]|FAILED|Traceback` のみ。`FAIL Lv5 (...)` や `FAIL あり` は拾わない
+- サブエージェントの実演: スタブ `verify.sh` が `FAIL あり` を出して exit 0 を返すと `verify_all` は `OK / exit=0`
+- やったこと: パターンに `FAIL Lv` と `FAIL あり` を追加。ログの置き場が相対なので `cd "$(dirname "$0")/.."` を先頭に入れた
+- 実測: `FAIL あり` / `FAIL Lv5 (rc=1)` / `FAIL あり (PASS=19 FAIL=1)` を検出、`PASS=20 FAIL=0 SKIP=1` は検出しない
+
+### T36 10回集計に marker 空のガードが無かった（済み）
+
+- 根拠: `verify.sh:107-130` と `verify_armhf.sh:96-131`。主ループには「marker が空なら FAIL」を入れてあったが、10回集計は入れ忘れていた
+- 空 marker だと `grep -qF -- ""` が常に真になり、rc だけで 10/10 になる（`verify_x64.sh` の `run10` には最初から入っていた）
+- やったこと: 3スクリプトすべてに同じガードを入れ、`tests/test_verify_coverage.py` に
+  (a) 10回集計の段階リストが台帳に存在すること、(b) 3スクリプトに空 marker ガードがあること、の2テストを追加
+- 実測: `pytest tests/test_verify_coverage.py` 9 passed、`shellcheck` 警告 0
+
+### T37 `verify_x64.sh` がビルドしないので古いバイナリで緑になり得た（済み）
+
+- 根拠: `verify_x64.sh:1-16` は「先に `make x64` をしておくこと」と書くだけで、ビルドも鮮度チェックもしない。aarch64 の `verify.sh` と armhf は自前でビルドする
+- `x64` は phony なので `make -q x64` では判定できない（実測 rc=1 が常）
+- やったこと: `x64/hello_vuln` が無い、または `*.c` / `*.S` / `Makefile` がそれより新しければ `make x64` を実行し、失敗したら `FAIL` で止める
+- 実測: ソースを触った直後の実行で `== ビルド ==` が走り、`PASS=20 FAIL=0 SKIP=1`。2回目はビルドを省略
+
+### T38 端末層と判定の穴（一部だけ実施）
+
+第二波のレビューで出たもののうち、まだ直していない分。
+
+- `levels_x64/lv05_fmt_leak.py:46-48` / `lv06_read_leak.py:57-59` / `lv07_ret2win.py:42-44` — 親が slave fd を閉じないので master に EOF/EIO が来ず、子の死を検知できない（実測: 子の死後も write が通る）。fd の後始末が全 return に散っているので、直すなら `try/finally` にまとめてから
+- `README.md:1995` — 「ゲストのスタックが maps に出ない」は不正確。qemu-arm の maps には 8MB の匿名 rw-p 領域があり、ゲストスタックはその中にある（実測）。Lv21 の根拠の書き方を直す必要がある
+- `levels_armhf/lv21_dlresolve_blocked.py:41` — SKIP の距離判定が `> 0x10000` だけで、実測 `0x1fcd4`（130260 B）に対して緩い
+
+### T39 fork サーバの時間切れを「外れ」と混ぜていた（済み）
+
+- 根拠: `levels_x64/lv13_fork_canary.py:41-43` / `levels_armhf/lv13_fork_canary.py:29-33`。`recvline(timeout=5)` が空を返すと「その推測は外れ」と同じ扱い
+- 危険: 1回の遅延で当たり値を飛ばすだけでなく、遅れて届いた `child exit 0` を**次の推測への応答**として読むと偽の当たりを確定する。死んだサーバでは `EOFError` が `run()` を貫通する（実測）
+- やったこと: 時間切れ・`EOFError` を `None` で返し、`None` は「判定不能」として総当たりを打ち切って失敗にする（偽の当たりより、落ちて気づくほうがよい）。待ちは 5s/3s → 15s
+- 実測: x64 `RESULT: Lv13 PASS`、armhf `RESULT: Lv13 PASS`
+
+### T40 libc ベースの取得とリーク検算（済み）
+
+- `levels_x64/lv05_fmt_leak.py:60` の `libc_ret >> 40 == 0x7FFF` は、0x7fff... でも `0x7f` になるので**常に偽**（実測）。「libc は非スタック」検査が死んでいた
+- `lv05:63` / `lv06:72` は `libc_base()` の `None` を検査せず `libc.address` に入れて `TypeError` で落ちる（実測）
+- やったこと: `None` は失敗として返す。リークした戻り先が maps から取った libc ベースの内側（`0 <= ret - base < 0x400000`）にあることを確かめる検算に置き換えた
+- 実測: x64 `Lv5 PASS` / `Lv6 PASS`（検算を通っている）
+- ついで: `exploit_armhf.py` が実行ビット無し（644）で `./exploit_armhf.py` が `Permission denied`。`chmod +x`（README に `./exploit_armhf.py` の記載は無く、`make armhflv` 経由が主）
+
+
 ## 済み（このレビューで直したもの）
 
 - aarch64 の `verify.sh` が終了コードだけで判定していた → 台帳の marker も条件に追加（`e8167c4`）

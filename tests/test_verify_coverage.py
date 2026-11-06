@@ -54,3 +54,45 @@ def test_verify_runs_every_stage_in_the_registry(names, registry, name):
     extra = sorted(ran - set(registry), key=lambda k: int(k[2:]))
     assert not missing, f"{name} が実行していない段階: {missing}（台帳にはある）"
     assert not extra, f"{name} が台帳に無い段階を実行しようとしている: {extra}"
+
+
+# --- 10 回集計（確率段階）のリストも台帳と突き合わせる -------------------------
+# ここが台帳とずれると、新しい flaky 段階が 10 回検査から漏れても気づけない
+# （`test_verify_runs_every_stage_in_the_registry` は主ループしか見ていない）。
+
+
+def _aarch64_repeat():
+    m = re.search(r"for lv in ([\d ]+); do\s*\n\s*case \" \$SKIP_LEVELS \"", _read("verify.sh"))
+    assert m, "verify.sh の10回集計ループが見つからない"
+    return {f"Lv{x}" for x in m.group(1).split()}
+
+
+def _x64_repeat():
+    return set(re.findall(r'run10 "(Lv\d+)"', _read("verify_x64.sh")))
+
+
+def _armhf_repeat():
+    m = re.search(r"^    for lv in ([\d ]+); do", _read("verify_armhf.sh"), re.M)
+    assert m, "verify_armhf.sh の10回集計ループが見つからない"
+    names = {f"Lv{x}" for x in m.group(1).split()}
+    names |= {"Lv8"}          # Lv8 は 3 回だけ別ループ
+    return names
+
+
+@pytest.mark.parametrize(
+    "names,registry,name",
+    [(_aarch64_repeat, AARCH64, "verify.sh"), (_x64_repeat, X64, "verify_x64.sh"),
+     (_armhf_repeat, ARMHF, "verify_armhf.sh")],
+    ids=["aarch64", "x64", "armhf"],
+)
+def test_repeat_loop_stages_exist_in_the_registry(names, registry, name):
+    repeat = names()
+    unknown = sorted(repeat - set(registry), key=lambda k: int(k[2:]))
+    assert not unknown, f"{name} の10回集計が台帳に無い段階を回している: {unknown}"
+
+
+@pytest.mark.parametrize("name", ["verify.sh", "verify_x64.sh", "verify_armhf.sh"])
+def test_repeat_loop_refuses_empty_marker(name):
+    """marker が空だと `grep -qF -- ""` が常に真になり、rc だけで 10/10 になる。"""
+    src = _read(name)
+    assert "台帳から marker を取れない" in src, f"{name} に marker 空のガードが無い"

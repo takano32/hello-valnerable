@@ -11,6 +11,9 @@
 #   tools/verify_all.sh --repeat 2       # 全段階を2回ずつ（1発勝負の段階の取りこぼし検出）
 set -u
 
+# ログの置き場を相対で持つので、どこから呼ばれてもリポジトリ直下で動くようにする。
+cd "$(dirname "$0")/.." || exit 1
+
 # 段階は「落ちること」が期待の場面が多い（SIGSEGV を意図的に起こす）。core を残すと
 # 1本あたり 11MB が積み上がる（実測: 782 本 ＝ 7.3GB）ので、このスクリプト配下では切る。
 ulimit -c 0
@@ -43,7 +46,7 @@ for arch in $ARCHES; do
 done
 
 for arch in $ARCHES; do
-    if grep -qE 'FAIL=[1-9]|FAILED|Traceback' "$LOGDIR/$arch.log"; then
+    if grep -qE 'FAIL=[1-9]|FAIL Lv|FAIL あり|FAILED|Traceback' "$LOGDIR/$arch.log"; then
         echo "--- $arch のログ末尾（$LOGDIR/$arch.log）"
         tail -n 15 "$LOGDIR/$arch.log"
         fail=1

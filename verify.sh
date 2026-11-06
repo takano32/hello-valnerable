@@ -113,6 +113,12 @@ for lv in 5 6 10 12 13 14 15 17 19; do
     *" $lv "*) continue ;;
     esac
     marker=$("$PY" -c "from levels_aarch64 import LEVELS; print(LEVELS['Lv$lv']['marker'] or '')" 2>/dev/null)
+    # 本判定と同じく、marker が空なら判定不能。grep -qF -- "" は常に真になる。
+    if [ -z "$marker" ]; then
+        printf 'FAIL Lv%s (台帳から marker を取れない)\n' "$lv"
+        fail=1
+        continue
+    fi
     ok=0
     i=0
     while [ "$i" -lt 10 ]; do
