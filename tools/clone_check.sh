@@ -17,7 +17,8 @@ echo "== clone: $REPO → $DIR"
 if ! HOME=/home/takano32 git clone -q "$REPO" "$DIR"; then
     echo "clone に失敗した（SSH_AUTH_SOCK を確認: ls -t ~/.ssh/agent/*.agent.*）" >&2
     # 失敗時も一時ディレクトリを残さない（前は 146MB の clone が /tmp に残った）
-    cd / && rm -rf "$DIR"
+    # 変数が空のまま rm -rf に渡ると事故になるので、消す前に中身を確かめる。
+    if [ -n "$DIR" ] && [ -d "$DIR" ]; then cd / && rm -rf -- "$DIR"; fi
     exit 1
 fi
 cd "$DIR" || exit 1
@@ -48,6 +49,6 @@ run "make list"               make list
 if [ "$KEEP" = "--keep" ]; then
     echo "== 残した: $DIR"
 else
-    cd / && rm -rf "$DIR"
+    if [ -n "$DIR" ] && [ -d "$DIR" ]; then cd / && rm -rf -- "$DIR"; fi
 fi
 exit "$fail"

@@ -65,7 +65,7 @@ x86_64 は `make x64 && ./verify_x64.sh --quick`、armhf（32bit ARM）は `make
 ## いまの状態（aarch64 / x64 / armhf）
 
 - **AArch64（ネイティブ）**: Lv1〜Lv22 の22段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で 10/10
-`./verify_x64.sh` で Lv2〜Lv7・Lv14（SROP、終了コード 42）・Lv17（mprotect 版）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）・Lv16（`leave; ret` のピボット）・Lv21（ret2dlresolve）・Lv13（fork の canary 総当たり）・Lv18（PIE の下位2バイト書き換え）・Lv22（FORTIFY が止めるもの）が PASS。
+- **x86_64（qemu-x86_64 越し）**: `./verify_x64.sh` で Lv2〜Lv7・Lv14（SROP、終了コード 42）・Lv17（mprotect 版）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）・Lv16（`leave; ret` のピボット）・Lv21（ret2dlresolve）・Lv13（fork の canary 総当たり）・Lv18（PIE の下位2バイト書き換え）・Lv22（FORTIFY が止めるもの）が PASS。
 - **armhf（32bit ARM・qemu-arm 越し）**: **Lv1〜Lv22 の22段階（PASS=19 / SKIP=3）**。`./verify_armhf.sh`（確率系は Lv1/Lv5/Lv12/Lv19 が各10回、Lv13 が3回。実測はすべて 10/10・3/3）。ネイティブ実行は不可（CPU が AArch32 非対応で rc=127）なので、全部 `qemu-arm -L /usr/arm-linux-gnueabihf` 経由
 - **まとめて回す**: `make verify-all`（3アーキを**並列**で。実測 69 秒 vs 直列 128 秒、`--quick` 時）。夜間と同じ重い条件は `make stress`（`--repeat 2` ＋確率系10回、実測 14 分・全緑）
 - qemu 越しの検証をどこまで信用するかは [付録D.5](#d5-qemu-越しの検証をどこまで信用するか) に実測つきでまとめた
@@ -993,7 +993,7 @@ ARM のサーバ・Apple Silicon・スマホは AArch64 なので、同じ題材
 
 ```console
 $ make aarch64                      # hello_aarch64 をビルド（x86_64 ホストでは不可）
-$ /usr/bin/python3 exploit_aarch64.py
+$ /usr/bin/python3 exploit_aarch64.py --level Lv1
 uid=1001(takano32) ...
 aarch64
 PWNED_AARCH64

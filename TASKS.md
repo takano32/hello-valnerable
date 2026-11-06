@@ -499,6 +499,22 @@ T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー
 - やったこと: group に `github.event_name` を足し、`cancel-in-progress` は push のときだけ true に
 - ついで: artifact が `if: failure()` だけだと cancelled / timeout でログが残らず、成功時の `timings.tsv` も捨てられるので `if: always()` に（T27 の「所要時間を残す」が半分死んでいた）
 
+### T45 第4波で見つかった手順・安全性の穴（一部だけ実施）
+
+- `README.md:992` の `exploit_aarch64.py` が引数なし。`--level` / `--all` / `--list` のどれかが必須なので、そのまま叩くと usage で止まる（実測）。`--level Lv1` に直した
+- `README.md:68` の x64 の verify 説明が **AArch64 の bullet に連結**していた（bullet が1つ欠けていた）。x86_64 の bullet として分けた
+- `tools/clone_check.sh:20,51` の `cd / && rm -rf "$DIR"` に、変数が空でないこと・ディレクトリであることの確認を入れた（`mktemp -d` が失敗した場合の保険）
+- `levels_x64/common.py:94` の `base_of()` が `/proc/<pid>/maps` の初回 `OSError` で即 `None` を返していた（直後の `sleep` が死んでいた）。armhf 側と同じくリトライする。`entropy.py:49` の写経も同様
+
+### T46 第4波の残件（起票・未着手）
+
+- `README.md:1` — LICENSE が無い。教材として配るなら条件を明示する必要がある（**ライセンスの選択は持ち主の判断**なので勝手に決めない）
+- `README.md:359,1800,1852` — 環境構築が `sudo apt` 前提。sudo 無しの環境向けの逃げ道（apt 無しで pwntools を入れる手順、`--system-site-packages` の venv）を添えるか
+- `README.md:426-436` — Lv1 のオフセット手順が x86_64 前提。aarch64 ホストで `make hello_vuln` すると 600 バイトでは落ちない（実測）。x64 章への誘導を強める
+- `README.md:1591,1594,1824` — 過去の CI 実績値が現行の台帳（x64 21段階・20 PASS+1 SKIP）と合わない。日付付きの「当時の値」と明記するか消すか
+- `levels_x64/lv02_aslr.py:78,102` — `_do_leak()` / `leak_libc()` は CLI から呼ばれない死んだ経路（T43 の README 修正で「Lv3 を使う」と書いた）。消すか、`--leak` として CLI に戻すか
+- `aarch64qemu.py` — x64/armhf の qemu ヘルパにある `spawn` / `argv` / `libc_base` を持たず、aarch64 だけ `process()` 直呼びで API が非対称
+
 ## 済み（このレビューで直したもの）
 
 - aarch64 の `verify.sh` が終了コードだけで判定していた → 台帳の marker も条件に追加（`e8167c4`）

@@ -92,7 +92,10 @@ def base_of(pid, name, tries=50):
                     if len(parts) >= 6 and os.path.basename(parts[-1]) == want:
                         return int(parts[0].split("-")[0], 16)
         except OSError:
-            return None
+            # 起動直後は /proc/<pid>/maps がまだ無いことがある。即 None にすると
+            # 一時的な失敗が「取れない」として固定される（armhf 側はリトライしていた）。
+            time.sleep(0.02)
+            continue
         time.sleep(0.02)
     return None
 

@@ -47,7 +47,10 @@ def _mapping_base(pid, name):
                     if len(parts) >= 6 and os.path.basename(parts[-1]) == name:
                         return int(parts[0].split("-")[0], 16)
         except OSError:
-            return None
+            # 起動直後の一時的な失敗で諦めない（levels_x64/common.py と同じ扱い）。
+            import time
+            time.sleep(0.02)
+            continue
         import time
         time.sleep(0.02)
     return None
