@@ -496,7 +496,10 @@ T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー
 ### T44 CI の concurrency が夜間フルを殺していた（済み）
 
 - 根拠: `.github/workflows/verify.yaml:26-28` の `group: verify-${{ github.ref }}`。schedule も push も同じ `refs/heads/master` になるので、`cancel-in-progress: true` で**夜間フル（QUICK=0）が push 1 回で cancel される**。cancelled は failure にならないので誰も気づかない
-- やったこと: group に `github.event_name` を足し、`cancel-in-progress` は push のときだけ true に
+- やったこと: group に `github.event_name` を足した（schedule と push を別グループに）
+- さらに実測（run `42193952684`）: 後続 push が無いのに x86_64 ジョブが `Complete job` の段で cancelled になった。
+  同じグループに複数の run が入ると、古いほうへの cancel が新しいほうに当たる競合が起きる
+- ので `cancel-in-progress: false` にした。打ち消しはしない（push が続くと順番待ちになるが、静かに消えるよりよい）
 - ついで: artifact が `if: failure()` だけだと cancelled / timeout でログが残らず、成功時の `timings.tsv` も捨てられるので `if: always()` に（T27 の「所要時間を残す」が半分死んでいた）
 
 ### T45 第4波で見つかった手順・安全性の穴（一部だけ実施）
