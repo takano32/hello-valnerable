@@ -6,7 +6,7 @@
 """
 import importlib
 
-from .registry import LEVELS
+from .registry import LEVELS, ORDER  # noqa: F401  （ORDER は再輸出）
 
 
 def normalize(level) -> str:
@@ -46,4 +46,4 @@ def run_level(level) -> bool:
     return load(level).run()
 
 
-__all__ = ["LEVELS", "normalize", "load", "marker", "run_level"]
+__all__ = ["LEVELS", "ORDER", "normalize", "load", "marker", "run_level"]

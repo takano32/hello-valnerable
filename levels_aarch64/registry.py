@@ -121,3 +121,7 @@ LEVELS = {
         "desc": "FORTIFY_SOURCE: 素の %p 連打は通るが、位置指定 %N$ と %hn の書き込みは abort",
     },
 }
+
+# 段階の並び。x64 / armhf と同じく `ORDER` として公開する（`tools/list_stages.py` が
+# 3アーキを同じ形で引けるようにするため。以前は aarch64 だけ LEVELS の挿入順だった）。
+ORDER = sorted(LEVELS, key=lambda k: int(k[2:]))

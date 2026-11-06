@@ -4,7 +4,7 @@ from .common import *  # noqa: F401,F403
 
 from . import marker as stage_marker
 
-def run_level19() -> bool:
+def main() -> bool:
     """%s で任意の場所を読む。
 
     printf の可変長引数は 9 個目からスタックから取られる。この題材では buf+64 が
@@ -62,4 +62,4 @@ def run_level19() -> bool:
 
 
 def run() -> bool:
-    return run_level19()
+    return bool(main())

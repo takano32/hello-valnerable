@@ -554,7 +554,7 @@ $ checksec --file=./hello_vuln_nx     # NX enabled / No canary / No PIE
 ```
 
 `puts(puts@got)` の出力から `libc_base = leak − libc.sym.puts` を計算できます。
-リークからベースを出して ret2libc まで通すのは Lv3（`--level Lv3`）の経路です。Lv2 は「固定アドレスのガジェットだけで、ASLR 有効のまま通る」ことを示す段階で、リークは使いません（`leak_libc()` は CLI からは呼んでいません）。
+リークからベースを出して ret2libc まで通すのは Lv3（`--level Lv3`）の経路です。Lv2 は「固定アドレスのガジェットだけで、ASLR 有効のまま通る」ことを示す段階で、リークは使いません（`levels_x64/lv02_aslr.py` にリーク用の補助関数は置いていません）。
 
 ```console
 $ ./exploit_x64.py --level Lv2

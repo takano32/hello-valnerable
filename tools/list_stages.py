@@ -21,14 +21,12 @@ from levels_x64 import registry as XR  # noqa: E402
 from levels_armhf import registry as HR  # noqa: E402
 
 REG = {"aarch64": AR, "x64": XR, "armhf": HR}
-ORDER_ATTR = {"aarch64": None, "x64": "ORDER", "armhf": "ORDER"}
 
 
 def _order(arch):
-    reg = REG[arch]
-    attr = ORDER_ATTR[arch]
-    # aarch64 の registry は LEVELS の挿入順がそのまま段階順（x64 / armhf は ORDER を持つ）
-    return list(getattr(reg, attr)) if attr else list(reg.LEVELS)
+    # 3アーキとも registry に ORDER を持つ（aarch64 だけ LEVELS の挿入順に頼る形は
+    # 台帳を並べ替えると一覧だけ黙って変わるので、揃えた）。
+    return list(REG[arch].ORDER)
 
 
 def aligned() -> int:

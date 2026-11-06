@@ -520,14 +520,24 @@ T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー
 - `tools/clone_check.sh:20,51` の `cd / && rm -rf "$DIR"` に、変数が空でないこと・ディレクトリであることの確認を入れた（`mktemp -d` が失敗した場合の保険）
 - `levels_x64/common.py:94` の `base_of()` が `/proc/<pid>/maps` の初回 `OSError` で即 `None` を返していた（直後の `sleep` が死んでいた）。armhf 側と同じくリトライする。`entropy.py:49` の写経も同様
 
-### T46 第4波の残件（起票・未着手）
+### T46 第4波の残件（一部だけ実施）
 
-- `README.md:1` — LICENSE が無い。教材として配るなら条件を明示する必要がある（**ライセンスの選択は持ち主の判断**なので勝手に決めない）
-- `README.md:359,1800,1852` — 環境構築が `sudo apt` 前提。sudo 無しの環境向けの逃げ道（apt 無しで pwntools を入れる手順、`--system-site-packages` の venv）を添えるか
+第4波の残件。**コード側の3件は片付けた**（下の「済み」）。残りは文書と API の非対称。
+
+**まだ残っているもの**
+
+- `README.md:1` — LICENSE が無い。教材として配るなら条件を明示する必要がある。**ライセンスの選択は持ち主（はかせ）の判断**なので、決めてもらうまで着手しない
+- `README.md:359,1800,1852` — 環境構築が `sudo apt` 前提。sudo 無しの逃げ道（`--system-site-packages` の venv で pwntools）を添えるか
 - `README.md:426-436` — Lv1 のオフセット手順が x86_64 前提。aarch64 ホストで `make hello_vuln` すると 600 バイトでは落ちない（実測）。x64 章への誘導を強める
 - `README.md:1591,1594,1824` — 過去の CI 実績値が現行の台帳（x64 21段階・20 PASS+1 SKIP）と合わない。日付付きの「当時の値」と明記するか消すか
-- `levels_x64/lv02_aslr.py:78,102` — `_do_leak()` / `leak_libc()` は CLI から呼ばれない死んだ経路（T43 の README 修正で「Lv3 を使う」と書いた）。消すか、`--leak` として CLI に戻すか
-- `aarch64qemu.py` — x64/armhf の qemu ヘルパにある `spawn` / `argv` / `libc_base` を持たず、aarch64 だけ `process()` 直呼びで API が非対称
+- `aarch64qemu.py` — x64 / armhf の qemu ヘルパにある `spawn` / `argv` / `libc_base` を持たず、aarch64 だけ `process()` 直呼びで API が非対称（段階側を書き換えるので、単独のコミットにする）
+
+**済み（コード衛生）**
+
+- `levels_x64/lv02_aslr.py` の `_do_leak()` / `leak_libc()`（46行）を削除した。CLI からは呼ばれず、`--level Lv2` の経路も固定ガジェットだけ。README の該当文も「補助関数は置いていない」に直した
+- `levels_aarch64/registry.py` に `ORDER` を足し、`levels_aarch64/__init__.py` から再輸出。`tools/list_stages.py` の `ORDER_ATTR`（aarch64 だけ `None` にする特殊分岐）を消して、3アーキを同じ形で引くようにした
+- `levels_aarch64/lv19_fmt_read.py` の `run_level19()` を `main()` に改名（x64 / armhf と同じ名前）。`run()` は `bool(main())`
+- 実測: `make list` の未実装 0 件、`Lv2 PASS` / `Lv19 PASS`、`make test` 291 passed、3アーキ緑
 
 ## 済み（このレビューで直したもの）
 
