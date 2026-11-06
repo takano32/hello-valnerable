@@ -25,9 +25,13 @@ on:
 # 同じブランチの連続 push だけを束ねる。schedule / workflow_dispatch は別グループにする。
 # group を ref だけにすると、夜間フル（QUICK=0）が master への push 1 回で cancel される。
 # cancelled は failure にならないので、重い通しが消えたことに誰も気づかない。
+# 打ち消し（cancel-in-progress）は使わない。実測（run 42193952684）で、後続 push が無いのに
+# x86_64 ジョブが "Complete job" の段で cancelled になった。同じグループに複数の run が
+# 入ると、古いほうの cancel が新しいほうに当たる競合が起きるため。グループは event ごとに
+# 分けてあるので、夜間フルが push に巻き込まれることはない。
 concurrency:
   group: verify-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  cancel-in-progress: false
 
 jobs:
   verify:
