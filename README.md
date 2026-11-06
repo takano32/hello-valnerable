@@ -1951,7 +1951,7 @@ PASS=19 FAIL=0 SKIP=3
   - **未解決の GOT を読むと PLT のスタブが返る**。部分 RELRO（lazy）だと、まだ呼ばれていない関数の GOT には `0x000103ec` のような PLT 側の値が入っている（`puts` で実際に踏んだ）。だから「すでに呼ばれた関数（setvbuf / printf / scanf）」から順に試す
   - 出力の**先頭4バイトが漏れた値**（`%s` の結果）。漏れが 3 バイトで終わる（アドレスに 0x00 がある）場合は次の候補へ進む
 - **Lv12（書式文字列でアプリのデータを書き換える）**: 題材は `hello_armhf_fmt_write`（Full RELRO / canary 有り）。GOT は起動時に読み取り専用になるので書けず、代わりにアプリのデータ `g_flag` を `%hn` で `"NO"` → `"YES"` にする。書き込み先のアドレスをペイロードに置くので、PIE のベースを先に漏らす。
-  - `hello_armhf_fmt_full`（`-Wl,-z,relro,-z,now`）はビルドしてあるが、**いまはどの段階からも撃っていない**（T22 で対照を足すか、ビルドごと落とすかを決める）
+  - **対照は静的性質で示す**: `hello_armhf_fmt_full`（`-Wl,-z,relro,-z,now`）は PIE なので、同じペイロードを撃つにはベースを漏らし直す必要がある。代わりに「Full RELRO 版では `.got` が `PT_GNU_RELRO` の範囲に入る（＝起動時に読み取り専用）」ことを readelf で確かめる（`tests/test_relro_control.py`。部分 RELRO 版では `.got` が範囲外＝書けることも同時に見る）
 - **ret2dlresolve は armhf で未移植**（aarch64 / x64 にはある）。理由と、実際に試したことを残す:
   - 偽の `Elf32_Rel` / `Elf32_Sym` / 文字列を置く場所が要る。定石はスタックだが、**qemu-user ではゲストのスタックが `/proc/<pid>/maps` に出ない**（見えるのはホストの `[stack]` だけ）ので、スタックのアドレスが分からない
   - 書ける領域は `.got` のページ（`0x30000-0x31000`）だけ。そこへ書くには先に `read` を ROP で呼ぶ必要がある（`armhf_pop_syscall` / `armhf_svc_continue` で組める）

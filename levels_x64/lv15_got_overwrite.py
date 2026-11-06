@@ -70,7 +70,7 @@ def control_full_relro(ret_off):
     「Partial RELRO だから通った」を、1フラグ違いのビルドとの比較で示すための実行。
     成功条件は「書けないこと」= uid= が出ないこと。
     """
-    elf = ELF(__import__("x64qemu").binary("hello_fmt"), checksec=False)
+    elf = ELF(binary("hello_fmt"), checksec=False)
     libc = ELF(LIBC_PATH, checksec=False)
 
     for attempt in range(1, 11):
@@ -119,7 +119,7 @@ def control_full_relro(ret_off):
 
 
 def main():
-    elf = ELF(__import__("x64qemu").binary(BIN), checksec=False)
+    elf = ELF(binary(BIN), checksec=False)
     libc = ELF(LIBC_PATH, checksec=False)
     ret_off = libc_ret_offset(RET_IDX)
     if ret_off is None:

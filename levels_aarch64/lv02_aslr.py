@@ -38,7 +38,9 @@ def run_level2_contrast() -> bool:
     # 固定アドレスは PIE ベースと無関係なので SIGSEGV で死ぬ。qemu 越しの遅さで
     # -9（タイムアウト）になることがあるため、最大3回まで試す。
     st, out = shoot("./hello_aarch64_pie", tries=3)
-    ok_pie = st == -11
+    # SIGSEGV だけだと「別の理由で落ちた」も通る。殴った先が勝っていないこと（marker が
+    # 出ていないこと）も条件にする。
+    ok_pie = st == -11 and stage_marker(2) not in out
     log.info(f"pie: exit={st} 乗っ取り={'成功' if stage_marker(2) in out else '失敗'}")
     results = {"no-pie": ok_no_pie, "pie": ok_pie}
 

@@ -47,7 +47,9 @@ def run_level3_contrast() -> bool:
         out = io.recvall(timeout=4)
         st = io.poll()
         io.close()
-        ok = (b"PWNED_STACK_AARCH64" in out) if name == "execstack" else (st == -11)
+        marker_in = b"PWNED_STACK_AARCH64" in out
+        # NX 側は SIGSEGV かつ「勝っていない」ことまで見る（別理由の SIGSEGV を弾く）。
+        ok = marker_in if name == "execstack" else (st == -11 and not marker_in)
         log.info(f"{name}: exit={st} マーカー={'あり' if b'PWNED_STACK_AARCH64' in out else 'なし'}")
         results[name] = ok
 

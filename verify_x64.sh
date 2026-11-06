@@ -87,6 +87,12 @@ echo "== x86_64 の段階（ネイティブ、または qemu-user 越し）=="
 if timeout 120 "$PY" "$CLI" --level=Lv1 > /tmp/x64_Lv1.log 2>&1 && grep -q "$(marker_of Lv1)" /tmp/x64_Lv1.log; then
     echo "PASS Lv1"
     pass=$((pass + 1))
+elif [ "$(uname -m)" = "x86_64" ] || [ "$(uname -m)" = "amd64" ]; then
+    # ネイティブ x86_64 では -z execstack が効くので、通らないのは本物の失敗。
+    # 以前は何でも SKIP に落としていたので、Lv1 が壊れても緑のままだった。
+    echo "FAIL Lv1  (ネイティブ x86_64 なのに通らない)  ログ: /tmp/x64_Lv1.log"
+    tail -15 /tmp/x64_Lv1.log 2>/dev/null | sed 's/^/    /'
+    fail=$((fail + 1))
 else
     echo "SKIP Lv1: qemu-user はゲストのスタックを rw- でマップするため、-z execstack の段階は実演できない"
     skip=$((skip + 1))

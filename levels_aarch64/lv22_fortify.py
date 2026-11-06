@@ -41,7 +41,9 @@ def run() -> bool:
     rc, out = attempt(b"%p." * (CANARY_ARG - 1) + b"%p")
     toks = out.strip().split(b".")
     canary = toks[CANARY_ARG - 1] if len(toks) >= CANARY_ARG else b""
-    ok = rc in (0, None) and canary.startswith(b"0x") and canary.endswith(b"00")
+    # rc が None は「recvall のタイムアウトでプロセスが終わっていない」＝ 判定できない。
+    # 以前は (0, None) を通していたので、ハングしても「通る」と書いていた。
+    ok = rc == 0 and canary.startswith(b"0x") and canary.endswith(b"00")
     log.info(f"1) 素の %p 連打: rc={rc} canary={canary!r} → {'通る' if ok else '落ちた'}")
     if ok:
         print("FORTIFY_LEAK_PLAIN_OK")

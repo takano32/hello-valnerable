@@ -46,13 +46,14 @@ def run() -> bool:
 
     # 2) 位置指定は abort
     out, rc = _run(b"%69$p")
-    hit = ABORT_NDOLLAR in out
+    # abort は SIGABRT（rc=-6）。メッセージだけだと echo や別経路でも一致し得る。
+    hit = ABORT_NDOLLAR in out and rc == -6
     log.info(f"位置指定 %69$p: rc={rc}、abort のメッセージ={hit}")
     ok &= hit
 
     # 3) 書き込み（%n）は abort
     out, rc = _run(b"%65c%n")
-    hit = ABORT_N in out
+    hit = ABORT_N in out and rc == -6
     log.info(f"%65c%n: rc={rc}、abort のメッセージ={hit}")
     ok &= hit
 
