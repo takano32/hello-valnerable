@@ -369,6 +369,44 @@ T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー
 - やったこと: `__import__("x64qemu")` の2箇所を `binary()` に置き換え（Lv15 は PASS を実測）
 - **見送り**: F401 / RUF100 の一括修正。`from .common import *` で再輸出している名前（`argparse` など）を「未使用」と判定して消す恐れがある。やるなら先に `__all__` を入れて再輸出を明示し、そのうえで自動修正する
 
+### T29 x64 の ASLR 前提が spawn の既定で無効になっていた（済み）
+
+- 根拠: `x64qemu.py:50` の `def spawn(name, no_aslr=True)`。既定は `setarch -R`／`aslr=False` で **ASLR を切る**
+- 実測: 引数なしで `spawn()` していたのは Lv2 / Lv8 / Lv9 / Lv11 / Lv12 / Lv22 の6段階。台帳はどれも `aslr: True`
+- Lv2 のコメントは「★ aslr=False を付けない = ASLR 有効のまま」と**逆**で、ASLR の段階が ASLR を切って走っていた
+- やったこと: 6段階すべて `no_aslr=False` を明示。Lv2 のコメントも実態に合わせた
+- 実測: `./exploit_x64.py --level` で Lv2 / Lv8 / Lv9 / Lv11 / Lv12 / Lv22 すべて `RESULT: ... PASS`
+
+### T30 armhf の SKIP 3本の docstring が旧番号（済み）
+
+- 実測: `lv14_srop_blocked.py:1` が「Lv18」、`lv18_pie_partial_blocked.py:1` が「Lv19」、`lv21_dlresolve_blocked.py:1` が「Lv20」
+- やったこと: それぞれ Lv14 / Lv18 / Lv21 に修正（ファイル名と台帳に合わせた）
+
+### T31 aarch64 の `gadget_set_x0` の説明が実装と違う（済み）
+
+- 実測（`objdump -d hello_aarch64`）: `gadget_set_x0` は `ldp x0, x30, [sp], #16`。`[sp, #8]!` なのは `gadget_set_x0_aligned`
+- `gadgets_aarch64.S` の冒頭コメントと README 5.12 が「`gadget_set_x0` は `[sp, #8]!` で8足して境界を合わせる」と書いていた
+- Lv10 の実装（`lv10_ret2libc.py:55-57`）は「sp は buf+280 で16バイト境界に乗っているので素の `ldp` でよい」と正しく、ドキュメントだけが古い
+- やったこと: 2箇所を実装どおりに修正。`gadget_set_x0_aligned` の存在と用途も明記
+
+### T32 aarch64 Lv20 の canary 説明（済み）
+
+- 実測: 台帳 `levels_aarch64/registry.py:108` は `canary: yes`、docstring は「canary は -fno-stack-protector で切ってある」
+- 実際は libc.a の `__stack_chk_fail` を checksec が拾っているだけで、main / vuln のフレームに canary は無い
+- やったこと: docstring をその旨に書き換え（教材としては「checksec の表示と実際のフレームは別」という学びになる）
+
+### T33 aarch64 Lv15 の `LIBC_OFF` の二重管理（済み）
+
+- 実測: `levels_aarch64/lv15_got_overwrite.py` の2関数に `LIBC_OFF = 0x22f1c` が重複し、`common.LIBC_RET_OFF` と同値
+- やったこと: ローカル定義をやめて `LIBC_OFF = LIBC_RET_OFF` に（コメントで「同じ戻り先を指す」と明示）。Lv15 PASS を実測
+
+### T34 `exploit_aarch64.py` の shebang が PATH 依存（済み）
+
+- 実測: `#!/usr/bin/env python3` のため、PATH の python3 に pwntools が無い環境で
+  `ModuleNotFoundError: No module named 'pwn'`。`./exploit_aarch64.py --level Lv10` が動かず、`/usr/bin/python3 exploit_aarch64.py` なら動く
+- verify 3本は `PY=/usr/bin/python3` を明示しているので CI では露見しない。README の「`./exploit_aarch64.py` を叩く」手順だけが壊れる
+- やったこと: shebang を `/usr/bin/python3` に（`exploit_x64.py` / `exploit_armhf.py` と同じ）。Lv10・Lv15 の PASS を実測
+
 ## 済み（このレビューで直したもの）
 
 - aarch64 の `verify.sh` が終了コードだけで判定していた → 台帳の marker も条件に追加（`e8167c4`）

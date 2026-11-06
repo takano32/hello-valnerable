@@ -22,7 +22,7 @@ def run() -> bool:
     ok = True
 
     for size in (300, 4096):
-        io = spawn("hello_safe")
+        io = spawn("hello_safe", no_aslr=False)
         io.sendline(b"A" * size)
         io.shutdown("send")
         out = io.recvall(timeout=8)
@@ -34,7 +34,7 @@ def run() -> bool:
         ok &= rc == 0 and longest <= 255 and sum(len(x) for x in ls) == size
 
     # 対照: 幅指定が無ければ同じ入力でカナリアが落ちる
-    io = spawn("hello")
+    io = spawn("hello", no_aslr=False)
     io.sendline(b"A" * 300)
     io.shutdown("send")
     out = io.recvall(timeout=8)

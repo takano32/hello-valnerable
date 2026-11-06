@@ -1,4 +1,4 @@
-"""SROP は qemu-arm では実演できない（Lv18・理由つき SKIP）。
+"""SROP は qemu-arm では実演できない（Lv14・理由つき SKIP）。
 
 aarch64 Lv14 / x64 の SROP と対になる講義。armhf では `r7 = 173 (rt_sigreturn)` で
 `svc #0` を撃つところまでは組めるが、**qemu-user が `rt_sigreturn` を自分で処理**して

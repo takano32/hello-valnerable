@@ -1,4 +1,4 @@
-"""ret2dlresolve は題材のリンカ配置では届かない（Lv20・理由つき SKIP）。
+"""ret2dlresolve は題材のリンカ配置では届かない（Lv21・理由つき SKIP）。
 
 aarch64 Lv21 / x64 Lv21 と対になる講義。armhf では偽の `Elf32_Rel` を置ける書き込み可能
 領域（`.bss`）が `.rel.plt` から **約 130KB 離れている**ため、32bit の `reloc_arg`

@@ -12,7 +12,9 @@ def run_level20() -> bool:
     libc.a のコードがバイナリ内にあるので、svc #0（syscall）のガジェットは 130 個ある。
     ここでは __getpid の中にある svc #0 ; ret を借りて execve を直に叩く。
 
-    No PIE なのでリークも要らない。canary は -fno-stack-protector で切ってある。
+    No PIE なのでリークも要らない。main / vuln のフレームには canary を置いていない
+    （checksec は libc.a 由来の `__stack_chk_fail` を拾って canary=yes と表示するが、
+    この溢れには効かない）。
     """
     elf = ELF("./hello_aarch64_static", checksec=False)
     g = lambda n: elf.symbols[n]

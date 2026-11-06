@@ -19,7 +19,7 @@ def run() -> bool:
     ok = True
 
     for size in (300, 4096):
-        io = spawn("hello_global")
+        io = spawn("hello_global", no_aslr=False)
         io.sendline(b"A" * size)
         io.shutdown("send")
         out = io.recvall(timeout=8)
@@ -31,7 +31,7 @@ def run() -> bool:
         # 大事なのは「256 をはるかに超えて書き、それでも落ちない」こと。
         ok &= rc == 0 and echoed >= size - 2
 
-    io = spawn("hello")
+    io = spawn("hello", no_aslr=False)
     io.sendline(b"A" * 300)
     io.shutdown("send")
     out = io.recvall(timeout=8)

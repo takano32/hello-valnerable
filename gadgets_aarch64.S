@@ -8,11 +8,13 @@
  *   gadget_jmp_sp: mov x16, sp ; br x16
  *       スタック上に置いたコードへ飛ぶ。NX の有無だけを切り分けるための対照実験に使う。
  *
- *   gadget_set_x0: ldp x0, x30, [sp, #8]! ; ret
- *       [sp+8] -> x0（第1引数）、[sp+16] -> x30（ret の飛び先）。
- *       前置きの +8 はスタックの 16 バイト境界を合わせるため。vuln の epilogue 直後の
- *       sp は buf+280 で 16 バイト境界から 8 ずれているので、そのまま ret すると
- *       呼び先の関数が alignment 違反の状態で走ってしまう。
+ *   gadget_set_x0: ldp x0, x30, [sp], #16 ; ret
+ *       [sp] -> x0（第1引数）、[sp+8] -> x30（ret の飛び先）。
+ *       vuln の epilogue 直後の sp は buf+280 で 16 バイト境界に乗っているので、
+ *       この形でそのまま system を境界どおりに呼べる（Lv10 が使う）。
+ *
+ *   gadget_set_x0_aligned: ldp x0, x30, [sp, #8]! ; ret
+ *       sp が 16 バイト境界から 8 ずれている場面向け。前置きの +8 で境界を合わせる。
  *
  *   binsh / cmd: 文字列。PIE 無効なのでアドレスは固定。
  *

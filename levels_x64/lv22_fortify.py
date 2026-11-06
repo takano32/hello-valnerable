@@ -28,7 +28,7 @@ ABORT_N = b"*** %n in writable segments detected ***"
 
 def attempt(spec):
     """1行送って、（終了コード, 出力）を返す。EOF を送って題材のループを抜ける。"""
-    io = spawn(BIN)
+    io = spawn(BIN, no_aslr=False)
     io.sendline(spec)
     io.shutdown("send")
     out = io.recvall(timeout=5)
