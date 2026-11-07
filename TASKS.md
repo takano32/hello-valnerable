@@ -899,3 +899,64 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
 - **T272** `tools/check_readme.py:41-52` — `arch_counts()` が import 失敗を空 dict で握りつぶすため、pwntools が無い環境では段階数の drift を検出できない
 - **T273** `x64qemu.py:12` / `aarch64qemu.py:26` — `platform.machine() in ("x86_64","amd64")` / `("aarch64","arm64")`。新しいアーキ/別表記では cross 経路を誤判定する
 
+
+## 48人レビュー — 第8波（exploit 可読性 / エラーハンドリング・タイムアウト / 実行時間 / CWE 対応）
+
+第1〜7波の T48〜T273 に続く分。**まだ着手していない**。
+
+### exploit コードの可読性
+
+- **T274** `levels_aarch64/lv11_rop_chain.py` の `run_level11()` / `levels_x64/lv05_fmt_leak.py` の `main()` / `levels_armhf/lv05_fmt_leak.py` の `run()` — 段階の入口関数名が `run_levelN` / `main` / `run` の3流儀。アーキ横断で読み比べるとき追跡コストが高い。入口名を統一する（`main()` に揃えるのが自然）
+- **T275** `levels_armhf/lv15_got_overwrite.py:88`（`print(MARKER.decode())`） vs `levels_aarch64/lv15_got_overwrite.py:97`（`print(out[-200:])` のみ） — 成功判定マーカーの出し方が段階ごとに違い、aarch64 Lv15 は `uid=` のコマンド出力に暗黙依存する。verify と教材の対応が読み取れない
+- **T276** `levels_x64/lv13_fork_canary.py:72,80,85` — `print(...)` で進行/失敗を出力。他は `log.info`/`log.failure` を使うのに、x64 Lv13/Lv04 は `print` 多用。ログレベルが意味を持たず、機械判定と可読性が下がる
+- **T277** `levels_x64/lv05_fmt_leak.py:58,62,64,68,73,77,93` — pty 後片付け（`p.kill(); os.close(m); return ...`）が手書きで何度も現れる。1か所の漏れがハング/偽陽性に直結する。try/finally または補助関数にまとめる
+- **T278** `levels_aarch64/lv21_dlresolve.py:51` / `levels_armhf/lv15_got_overwrite.py:61,67` / `levels_x64/lv17_mprotect.py:80` — 失敗時に `log.failure` を出さず `return False/None` する経路がある。silent fail になり、学習者が「なぜ落ちたか」を追えない
+- **T279** `levels_aarch64/lv05_fmt_leak.py:28`（`out[-300:]`）/ `lv12_fmt_write.py:47`（`out[-150:]`）/ `levels_armhf/lv20_static_syscall.py:56`（`out[-100:]`） — 出力末尾の切り出し幅が 100–300 で揺れている
+- **T280** `levels_aarch64/common.py` の `clean()` vs `levels_armhf/common.py` の `clean_addr()` vs `levels_x64/lv05_fmt_leak.py:49` の `BAD` + `any(...)` — 空白バイト検査が同概念なのに API 名・引数型・戻り値契約が揃っていない
+- **T281** `levels_x64/lv05_fmt_leak.py:53` の `m, s` と `levels_x64/lv06_read_leak.py` の `mfd` — pty の master/slave を `m`/`s` と `mfd` で呼び分けている。`master_fd`/`slave_fd` の意味名に
+- **T282** `levels_x64/lv05_fmt_leak.py:113`（`range(20)`）/ `levels_aarch64/lv21_dlresolve.py:70`（`221`, `222`） — 試行回数や syscall 番号が名前なしのリテラル。`MAX_ATTEMPTS` / `__NR_execve` 等の定数名がない
+- **T283** `levels_x64/lv15_got_overwrite.py`（main が 189 行）/ `levels_aarch64/lv21_dlresolve.py`（単一関数 80 行超） — leak / payload 構築 / 送信 / 判定が1関数に詰まっており、段階の分割点が見えない
+- **T284** `levels_x64/lv05_fmt_leak.py:49`（`BAD`）/ `levels_x64/lv12_fmt_write.py`（`WS`） — 空白集合の名前が `BAD` / `WS` / `PTY_BAD` で揺れている
+- **T285** `levels_x64/lv04_default_prot.py:41` 以降の `print(...)` 連打 — 説明用出力と判定用出力が混在し、どの行が証拠か読み取れない
+- **T286** `levels_aarch64/lv01_no_mitigation.py:9-10` / `lv04_default_prot.py:9-10` — 実質 `return run_simple(N)` のみの薄いラッパが多く、教材として「何をやっているか」が関数本体から読み取れない
+- **T287** `levels_aarch64/lv03_nx.py`（3 コメント / 62 行） vs `lv14_srop.py`（0 コメント / 81 行） — 複雑な段階でもコメント密度が低く、マジックオフセットや sigframe レイアウトの根拠がコード内に残っていない
+
+### エラーハンドリングとタイムアウト
+
+- **T288** `levels_aarch64/common.py:50-66` — `recv_leak()` の既定 `timeout=3.0, idle=0.4`。qemu 越しで出力が遅れると空/途中データを返し、タイムアウト由来か区別できない
+- **T289** `levels_aarch64/lv18_pie_partial.py:23-28` — `io.recv(timeout=2)` のループ。子プロセス出力が 2 秒内に届かないと `chunk` が空になり `break`、marker を見逃して偽 FAIL
+- **T290** `levels_x64/lv19_fmt_read.py:35-44` / `levels_aarch64/lv19_fmt_read.py:24-28` — `recvuntil(..., timeout=3)` と `recvline(timeout=1)` がタイムアウト時に空バイトを返すだけで例外にならない。空結果が「読めなかった」と同じ扱いになり、失敗理由が消える
+- **T291** `levels_armhf/lv14_srop_blocked.py:30` — `subprocess.run(..., timeout=30)` を try で囲んでいない。qemu が 30 秒を超えると `TimeoutExpired` の traceback になり、FAIL メッセージが出ない
+- **T292** `levels_x64/lv01_shellcode.py:75` / `levels_x64/lv02_aslr.py:65` — `recvall(timeout=3)`。qemu 越しの遅延で出力を取りこぼし、偽 FAIL になりやすい
+- **T293** `entropy.py:74-81` — `recvline(timeout=3)` が空/非数値のとき `except ValueError: pass` で黙って捨てる。canary サンプル数が不足してもエラーにならず、エントロピー推定が過小評価される（※ entropy.py の実在は要確認）
+- **T294** `levels_aarch64/common.py:89-95` — `leak_fmt()` が `ValueError` で `(None, None)` を返すだけでログ無し。失敗回が黙ってリトライされ、タイムアウトとの区別もできない
+- **T295** `x64qemu.py:112-127` — `libc_ret_offset()` の `recvline(timeout=5)` が空の場合 `int("")` で `ValueError` に落ち、較正失敗の理由（タイムアウト vs 形式不正）が区別されない
+- **T296** `levels_aarch64/lv15_got_overwrite.py:40,94` — echo 捨ての `recvline(timeout=3)` が空でも続行し、後続 `recvall(timeout=4)` の結果判定が不安定
+- **T297** `levels_armhf/common.py:159` — `runs_code()` の `recvall(timeout=8)` が空でもそのまま `io.poll()` に進み、タイムアウトが `rc != 7` の一般失敗に埋もれる
+
+### 実行時間
+
+- **T298** `verify.sh:52-56` — 毎回 `hello_aarch64*` を全削除して `make aarch64`。x64 は鮮度判定があるのに aarch64 だけ無条件再ビルド。実測ビルド約 10s/回、incremental 化で 10s 節約
+- **T299** `levels_x64/lv17_mprotect.py:59-63` — `libc_base()` を 100 回 × `time.sleep(0.05)` で待ち、最悪 5s。通常は 1–2 回で取れるので、最大 20 回 × 0.01s に落とせる
+- **T300** `levels_x64/lv06_read_leak.py:99-109` — `time.sleep(0.1)` ×4 + 0.3 + 0.4 固定。成功経路でも約 1.1s。`read_for` の idle を短縮すれば 0.5s 程度に
+- **T301** `levels_x64/lv05_fmt_leak.py:55,96,98,103` — 0.15+0.15+0.3+0.4 = 1.0s 固定
+- **T302** `levels_aarch64/common.py:50-61` — `recv_leak(..., idle=0.4)`。Lv6/Lv10/Lv14/Lv17 で計 11 回呼ばれ、固定 4.4s。idle を 0.1s にすると 3.3s 節約
+- **T303** `Makefile:342-351` — `warncheck` が 3 アーキを `make -B` で再ビルド。CI では verify のビルドと二重。成果物再利用で 30–60s 節約
+- **T304** `.github/workflows/verify.yaml:123-128` — armhf 検証ステップに条件が無く、両 runner で二重実行。armhf は常に qemu なので 1 runner で十分、約 1–2 min 節約
+- **T305** `levels_x64/lv02_aslr.py:113,131,135` — 0.15+0.3+0.5 = 0.95s 固定
+- **T306** `levels_x64/lv07_ret2win.py:49-56` — 0.1+0.1+0.3+0.4 = 0.9s 固定
+- **T307** `levels_x64/lv21_dlresolve.py:63` — 0.3s 固定
+- **T308** `levels_armhf/lv15_got_overwrite.py:70,75` — 0.4+0.5s + `recvrepeat(1.0)` = 1.9s 固定
+- **T309** `levels_x64/common.py:87-99` — `base_of()` が 50×0.02s リトライ。並列負荷時に 1s 待ち得る
+- **T310** `verify_x64.sh` / `verify_armhf.sh` — 段階ごとに Python プロセスを起動し pwntools import を 20 回繰り返す。`--all` 一発実行なら 6–10s 節約（ただし per-level ログ分割が必要）
+- **T311** `verify.sh` / `verify_x64.sh` / `verify_armhf.sh` — aarch64 だけ `timings.tsv` を出力。x64/armhf にも per-stage 時間計測を追加すると、最適化対象が実測で特定できる
+
+### CWE / 教育上の正確さ
+
+- **T312** `README.md:189` / `hello.c:8` — `scanf("%s", buf)` の溢れを **CWE-787 だけ**に紐づけている。主バグはスタック上の線形溢れなので **CWE-121（Stack-based Buffer Overflow）** と **CWE-120（Buffer Copy without Checking Size）** を併記すべき。必要なら `scanf`/`gets` 系の危険 API として **CWE-676** も補足。`README.md:2074-2075` の参考リンクも CWE-121 を欠いている
+- **T313** `README.md:670,792,959` / `hello_fmt.c:24` / `hello_fmt_write.c:24` — 書式文字列段階（Lv5/Lv12/Lv19 相当）に **CWE-134（Use of Externally-Controlled Format String）** の明示がない。`%s` による任意読み出しは **CWE-125（Out-of-bounds Read）**、`%n/%hn` による任意書き込みは **CWE-123（Write-what-where）** として整理すべき
+- **T314** `README.md:206` — 「正しい直し方」は `scanf("%255s")` / `fgets` の有界コピーのみ。書式文字列段階に対する正解（固定書式文字列、`-Wformat-security`、`_FORTIFY_SOURCE`）が同列で示されていないため、CWE-134 の防御側が教材内で閉じていない
+- **T315** `README.md:246-352,2072` — Morris Worm / Code Red / SQL Slammer / Blaster / Sasser などの歴史事例に **CVE ID** が付いていない（例: Code Red CVE-2001-0500、SQL Slammer CVE-2002-0649、Blaster CVE-2003-0352、Sasser CVE-2004-0206。Morris Worm は CVE 以前である旨も明記）。検証可能性の観点で弱い
+- **T316** `README.md:2074-2075` — 参考リンクの CWE が CWE-787/CWE-120 の2件に限られており、教材で実際に扱う類型（CWE-121, CWE-134, CWE-125, 必要なら CWE-123）への導線が不足
+- **T317** `README.md:1045` / `hello_aarch64_fmt.c:7` — 空白バイト回避の説明はあるが、「この攻撃が現実にどう悪用されるか」（サービス拒否・情報漏えい・権限昇格への接続）の対応 CVE/事例がなく、教育上の文脈づけが弱い
+
