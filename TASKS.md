@@ -1067,3 +1067,53 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
 - **T390** `README.md:25` vs `:360-364` — 依存パッケージ一覧が2つで内容が違う（`:25` は `qemu-user` を含み `gdb`/`ropgadget` を欠く、`:360` は逆）
 - **T391** `README.md:128-155` — 用語集が序盤3節だけで、RELRO/SROP/ret2dlresolve/pivot/FORTIFY/ret2libc を引けない
 
+
+## 48人レビュー — 第11波（テストの盲点 / 段階追加の手数 / 緩和策と成果物 / 時間劣化）
+
+第1〜10波の T48〜T391 に続く分。**まだ着手していない**。
+
+### リントは緑だが実際は壊れている
+
+- **T392** `tools/check_readme.py:34-41` — `slug()` の正解が GitHub と一致することを誰も見ていない（`tests/test_readme_ladder.py:46-48` は同じ関数を同じ README に通すだけで、判定器＝被判定器）。GitHub の実レンダリング85 id と突き合わせると**見出し3本で不一致**: `README.md:438,468,498` の `①②③`（Python の `\w` は通すが GitHub は落とす）。T346 は `・` の個別例で、これは別の穴
+- **T393** `tools/check_readme.py` の `main()` に**メタテストが無い**（`grep -rn check_readme tests/` は import 2箇所のみ）。TOC アンカーを1本壊すと lint は `EXIT=1` になるが readme 系テストは 16 passed。verify は T2、verify_all.sh は T35 でメタテスト済みなのに、**最初に走るゲートの lint だけ抜けている**
+- **T394** `tools/check_readme.py:161-164,176` — 目次から章を落としても `目次に無い章 1 件（警告）` を print するだけで **EXIT=0**（`missing` が戻り値に入っていない）。章が目次から消える退行は CI で検出不能
+
+### 結合テストの欠如
+
+- **T395** `.github/workflows/verify.yaml` を読むテストが 0 件（`grep -rn yaml tests/` = 0）。CI が呼ぶ入口は全部「文字列の約束」: `make lint`/`make test`/`make verify-native`、`./verify_x64.sh`、`SKIP_LEVELS: "14"`、artifact の `/tmp/hello-verify-*`。YAML をパースして Makefile のターゲット実在・verify スクリプト実在・`SKIP_LEVELS` と registry の一致・artifact path と LOGDIR 命名の一致を固定する
+- **T396** `Makefile:355-359` — shellcheck が無ければ「スキップ」して成功扱い（fail-open）。CI は shellcheck を apt に入れておらず（`verify.yaml:82-87` に無い）ランナー同梱の 0.9.0 に依存、手元は 0.11.0。**同じ「lint 緑」が別のルール集合**を意味する
+- **T397** `make test` がビルド非依存 — クリーン clone で **283 passed / 12 skipped**、手元は 295 passed / 0 skip。同じコマンドで守備範囲が12件違う。CI で skip が出ないのは `warncheck` が先にある偶然で、順序を固定するテストが無い
+
+### テストの判定が緩い
+
+- **T398** `tests/test_readme_chapter5.py:26-37` — 全見出しを連結して `\bLvN\b` を探すだけ。1つの節見出しに「Lv22 と対比」と書けば Lv22 の節を消しても緑。節と段階の1:1、5.27 対応表との一致は未検査
+- **T399** `tests/test_readme_files.py:35-38` — ファイル名の部分文字列一致のみ（`n not in readme`）。フェンス内・文中の1回の言及で通る（`entropy.py` は `README.md:1477` の1言及のみ）
+- **T400** `tests/test_levels_x64_wiring.py:14-15` — `sorted(ORDER) == sorted(LEVELS)` だけなので**任意の順列で緑**。ORDER は `--all` と `make list` の実行順そのもの。aarch64/armhf は明示リストで固定しており非対称
+- **T401** `entropy.py` / `entropy_aarch64.py` にテストが 0 件（README:1477-1501 が実測値を載せているのに import も実行もされない。`--arch` 分岐が壊れても数値が反証不能）
+
+### 段階を1つ追加する手数（引き継ぎ）
+
+- **T402** 段階追加の最小構成は **5ファイル**（新 module / `registry.py` / `lessons.py:19-38` / `tests/test_levels_wiring.py:16` の `range(1,23)` / `verify.sh:62` の `seq 1 22`）。module と registry だけ足すと**5テストが落ちる**（実測）。実行・ドキュメントまで通すと **9〜11ファイル / 15〜20箇所**（Makefile の変数・規則・`AARCH64_BINS`、`.gitignore`、C 題材、README の新節・5.27表・6章表・段階数5箇所・付録B）
+- **T403** `tests/test_lessons.py:48` の `assert len(gaps()) == 0` により、**単一アーキの段階追加が原理的にできない**（`{"aarch64":"Lv23","x64":None,"armhf":None}` を足すと `['x64','armhf']` で落ちる。実測）。「1段階足す」は3アーキ分（SKIP スタブ込み）かテスト修正の二択
+- **T404** `README.md:1709` — 「段階を足すときは実装モジュールと `registry.py` の2か所（取りこぼしは `test_levels_wiring.py` が捕まえる）」は**実測と違う**（同じ変更で5テストが落ち、`verify.sh`/`Makefile`/`.gitignore`/README は誰も見ていない）。引き継ぎで最初に読む行が一番安く釣っている
+- **T405** 5.27 対応表（`README.md:1441-1473`）を読むコードが 0 件（`grep -rn 'バイナリ | 実測結果' tests/ tools/` = 0）。段階を足し忘れても `make test` も `make lint` も緑
+- **T406** `README.md:1469` の「レベル1〜6 → Lv1〜Lv6 …」の全対応段落が無検査。x64 に1段階足すと必ず古くなる
+- **T407** registry ↔ Makefile の突き合わせが未検査。`registry` の `binary` が `AARCH64_BINS` に無いと `make aarch64` は成功し、`make verify` の preflight で初めて FAIL する
+- **T408** `levels_aarch64/__init__.py:3`（「Lv1 … Lv21」）/ `exploit_aarch64.py:5-25`（`--level 21` で終わり Lv22 が無い）— 段階一覧を持つ docstring が既に腐っており、新段階を足す人がここを雛形にする
+- **T409** 推奨: `tools/add_stage.py`（registry から module/verify/Makefile/.gitignore/README の雛形と検査を出す）を作り、`README.md:1709` の「2か所」をそこへの参照に差し替える
+
+### 緩和策と成果物の突き合わせ（実測）
+
+- 記録: registry の `expect` と実バイナリは **65段階 × 5キーで不一致 0**（checksec と readelf の両方、HEAD からの再ビルドでも 0）。Lv15 の3本は `printf@got` が RELRO 外（aarch64 `0x20030` vs 終端 `0x20000` など）で実際に書けることも確認。FORTIFY は Lv22 の3本だけ `__printf_chk` を import
+- **T410** `levels_armhf/registry.py:95` / `Makefile:159` vs `README.md:1547` — armhf Lv9 だけ canary が付いている（`-fstack-protector-all`、実測で `__stack_chk_fail`）。README は「グローバル配列にはカナリアが付かない」を3アーキ共通の行として掲げ、aarch64/x64 は expect も実測も `canary:no`。armhf 列だけ主張と成果物が食い違う
+- **T411** 静的リンク3本で FORTIFY の見え方がツール依存（readelf は libc.a の `__memcpy_chk` を拾って yes、checksec は no）。`levels_armhf/common.py:91` の `elf_facts` は `__printf_chk` 限定なので今は無害だが、判定条件を `__printf_chk` に固定すべき
+
+### 時間と共に劣化する
+
+- **T412** `verify.sh:111,124-134` ほか — 確率系を **10/10 完全成功**で要求。1run の失敗率 0.1% でも夜間緑は 80%（約5夜に1回赤）、0.5% で 33%、1% で 11%。22グループあるので、**0 許容のしきい値は数ヶ月で必ず破れる**（T49 の 9/10 はこの機構の実例）
+- **T413** `.github/workflows/verify.yaml:16-17` — 公開リポジトリは**60日間リポジトリ活動が無いと scheduled workflow が自動無効化**される（GitHub Docs）。再有効化は cron 文字列の変更コミットか手動のみで、通常の push では戻らない。夜間だけが `QUICK=0` なので、停止＝10回集計と `--repeat 2` の証拠が消える。cache も7日未使用で evict され、再開初回は「apt だけで14分」に戻る
+- **T414** `verify.sh:84,127,143` / `verify_x64.sh:72,101,162` / `verify_armhf.sh:64,113`（120s）、`:133`（180s） — 段階ごとの固定 wall-clock 上限。この箱の実測の写経で、**余裕度の定義が無い**（armhf Lv8 は実測2〜3秒に対し180秒＝60〜90倍）。ランナーの負荷が変わると偽 FAIL
+- **T415** `verify.yaml:91-97` / `:6,50-53` — `ubuntu-26.04` ラベルはツールチェーン版を固定しない。版は echo するだけで照合せず、期待値表は現行 gcc/glibc のスナップショット。**ドリフト検知ゲートが無い**（`dependabot.yml` も無い）
+- **T416** `verify.sh:82,93` / `verify.yaml:156,165` — `timings.tsv` を書くが**読むコードがゼロ**。整数秒なので 0〜1秒に潰れ、120s 上限への接近を検知できない
+- **T417** `README.md:1603-1604,1612` — 「281秒/99秒/304→23秒」「2026-10-22〜10-29 の8日連続 success」は絶対値と日付の主張で、`readme_facts`（バイナリ由来）も `check_readme`（段階数・リンク）も見ない。日付は翌日から陳腐化する
+

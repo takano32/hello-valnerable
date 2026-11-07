@@ -35,7 +35,9 @@ def slug(text: str) -> str:
     """GitHub の見出しアンカーに寄せた slug。"""
     s = text.strip().lower()
     # 記号を落とす（バッククォート・括弧・コロン・スラッシュ・ピリオドなど）
-    # U+30FB（・）は GitHub の slugger が落とすので、こちらも落とす（30FB だけ除外し、30FC〜30FF は残す）
+    # GitHub の slugger が落とす文字: U+30FB（・）と U+2460〜U+24FF（①②③ などの囲み英数字、
+    # Unicode の category No）。Python の \w はこれらを通すので、明示的に除外する。
+    s = re.sub(r"[\u2460-\u24ff]", "", s)
     s = re.sub(r"[^\w\u3040-\u30fa\u30fc-\u30ff\u4e00-\u9fff \-]", "", s)
     s = s.replace(" ", "-")
     return s
