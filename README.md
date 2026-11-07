@@ -364,9 +364,13 @@ sudo apt install -y \
   python3-ropgadget
 ```
 
-**root を使えない場合。** コンパイラと gdb さえあれば段階の大部分は動きます。`pwntools` /
-`ROPgadget` / `checksec` は venv に入れられるので、sudo 無しでも攻略スクリプトは書けます
-（`checksec` と `ROPgadget` は pwntools の wheel に同梱されます）。
+**root を使えない場合。** コンパイラと gdb さえあれば段階の大部分は動きます。`pwntools` は
+venv に入れられるので、sudo 無しでも攻略スクリプトは書けます。
+
+ただし **`checksec` / `ROPgadget` の単体コマンドは pwntools に同梱されません**（実測: pwntools
+4.15.0 の console script は `pwn` の1本だけ、`ROPgadget` は別ディストリビューション）。venv でも
+`pwn checksec ./hello` はそのまま使えます（実測）。`checksec` コマンドが欲しいときは apt の
+`checksec` パッケージが要ります（この箱では `/usr/bin/checksec` は Debian パッケージ由来）。
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install pwntools   # sudo 不要

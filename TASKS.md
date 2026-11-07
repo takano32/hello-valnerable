@@ -629,3 +629,55 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
 - **T88** `Makefile` — `X64BINS`（`:186-188`）が `VARIANTS`（`:127`）の写経で現在は一致だが、片方だけ足すと `x64/` にコピーされず鮮度判定（`x64/hello_vuln` のみ）をすり抜ける。`lv`/`x64lv`/`armhflv`（`:328-335`）にバイナリの前提が無い。`clean`（`:258-264`）が `.x64build` / `.ruff_cache` を消さない
 - **T89** リポジトリ衛生 — `.ruff_cache` が `.gitignore` に無い（ruff 自身の `.gitignore` に頼っている）、`/x64/` を丸ごと ignore（`:44`）、core 系 4 行が重複、shebang 付き 0644 が 15 本 / 0755 が 9 本。`.git` 履歴に core ダンプ 8 本（約 84.6MB）が残り `git gc` 未実施
 - **T90** CI の細部 — `verify.yaml:45` のコメントが「45 分」のまま（実際 60）、`:128-131` の反対アーキの説明が古い（19 PASS + SKIP 2 → 実際 20 PASS + SKIP 1）、`permissions:` が無い、`actions/cache@v4` の Node20 警告、`timings.tsv` が aarch64 だけ、`verify_x64.sh`/`verify_armhf.sh` がログを掃除しない、`make clone-check` を CI が回していない
+
+
+## 48人レビュー — 第3波（学習者視点 / 安全性 / 3アーキ横断 / 付録・失敗集）
+
+第1〜2波の T48〜T90 に続く分。**実測で再現したもの**には「実測」と書いた。まだ着手していない。
+
+### 初回で必ず踏む（README の手順が動かない）
+
+- **T91** `README.md:424,509` — 第4章 Lv1 の手順が `make hello_vuln` → `./exploit_x64.py --level Lv1`。exploit は `x64/hello_vuln` を開く（`x64qemu.py:52`）ので **`FileNotFoundError`**（実測 rc=1）。第4章に `make x64` が無い（付録A にしかない）
+- **T92** `README.md:421-430` — 第4章の `make hello_vuln` は**ホスト cc で aarch64 バイナリ**を作る（実測 `file` = ARM aarch64）。章は x86_64 を攻略すると書いたまま、その aarch64 バイナリに checksec と gdb を当てさせる
+- **T93** `README.md:439-447` — その gdb 手順が動かない（実測 `[Inferior 1 exited normally]` + `Value can't be converted to integer.`、`$rsp` が無い）。aarch64 の注意（`:452-461`）がコマンドの**後**にある
+- **T94** `README.md:439,446,941` — スニペットが裸の `python3`。この箱の PATH 先頭 python3 は pwn を持たず `ModuleNotFoundError`（実測）。入口は `#!/usr/bin/python3` 固定なのに README だけ不統一（第5章は `/usr/bin/python3`）
+- **T95** `README.md:509-517` — Lv1 の成功例が書いてあるが、実測は **`RESULT: Lv1 FAIL`**（qemu が execstack を見ない）。台帳には `skip` 理由があるのに CLI も `--list` も出さない
+- **T96** `README.md:998-1000,1645` — `./hello_safe` / `./hello_global` が存在しない（実測 `No such file or directory`）。`make variants` / `make x64` が前提と書かれていない
+- **T97** `README.md:1647-1648` — `./x64/hello_global` を素で叩くと `Could not open '/lib64/ld-linux-x86-64.so.2'`（実測 rc=255）。同じ付録の D.1 が「`-L` を忘れると動かない」と書いている規則に反する
+- **T98** `README.md:1832` — D.1 の `make CC=x86_64-linux-gnu-gcc variants` が**リポジトリ直下の aarch64 バイナリを x86-64 で上書き**する（実測）。`make x64` が現行の正で、この1行だけ旧手順の残骸。従うと `make verify-native` が cross バイナリを検証する
+- **T99** `README.md:2051`（D.6）— `qemu-x86_64 ./x64/hello_srop` に `-L` が無く、**主眼の assertion に到達しない**（実測 rc=255）。`-L /usr/x86_64-linux-gnu` を足すと `Aborted(134)` で `assertion failed: (cpu == current_cpu)` が再現する
+- **T100** `README.md:1797`（付録C）— `--level=SROP` / `--level=srop` の回避策が**両方とも動かない**（実測 `expected one argument`）。`normalize()` に `srop` の別名が無い。動くのは `--level 14` / `--level=Lv14`
+- **T101** `README.md:1634` — 「`--level Lv2` で libc リークだけ確認」とあるが、`levels_x64/lv02_aslr.py` にリーク経路が無い（T46 で `leak_libc` を削除済み）。T42 は第4章の同文言だけ直して付録A に残った
+- **T102** `README.md:955-984` — レベル15/16 に実行コマンドが無い（図と実測値だけ）。読者は対応表から `--level` を逆引きする必要がある
+- **T103** `README.md:1016` — 5章冒頭の「x86_64 ホストでは不可」は誤り（D.2 の `AARCH64_CC` で cross できる）。D.2 へのリンクが無く、x86_64 読者を本文から追い出している
+- **T104** `README.md:1018,1070` — サンプル出力が現行マーカーと不一致（`PWNED_AARCH64` と書くが実出力は `PWNED_AARCH64_LV1 OK`）。grep で照合すると「失敗した」と誤認する
+- **T105** `README.md:610,710,740` — `$ ` 付きの出力行が混ざっており、コピペすると失敗する
+- **T106** `--level 9` が章の「レベル9（静的リンク＝Lv20）」ではなく Lv9（global）を走らせる（実測 `RESULT: Lv9 PASS`）。数字を受ける以上、解決した段階名を目立たせるか警告する
+
+### 安全性
+
+- **T107** `verify.sh:15-17,84` / `verify_x64.sh:28-29,62,101` / `verify_armhf.sh:17-18,66` — `/tmp/hello-verify-*` を `mkdir -p` で固定名に作り、`>` で書く。**予測可能な symlink を置かれると任意ファイルを truncate**（CWE-59）。ログは 0644 で `id` の結果（グループ所属）が世界読み取り可能（実測）。T54（並行混線）と同一起点で、`mktemp -d` + `chmod 700` + ログ 0600 で両方塞がる
+- **T108** `verify.sh:17` — `LOGDIR` を環境変数で受けて `rm -f "$LOGDIR"/*.log` する。`LOGDIR=$HOME/work make verify` で**黙ってファイルを消す**（x64/armhf は消さない非対称）
+- **T109** `verify.sh:52-54` — clean build が `hello_aarch64*` を glob で削除。読者が置いた `hello_aarch64_notes.md` なども消える（既知の `rm -f hello_armhf*` 事故と同型）。`AARCH64_BINS` の明示リストに
+- **T110** `README.md:1829,1835,1894` — `qemu-user-binfmt` を sudo で入れさせ、binfmt 登録（マシン全体・再起動後も持続）を前提に実演している。README 自身が「`-L` で明示するほうが確実」と書いており必須ではない。教材を超えたホスト設定変更なので注記が要る
+- **T111** `.github/workflows/verify.yaml:15,62` — `pull_request` で PR コードを実行し、checkout に `persist-credentials: false` が無い（トークンが `.git/config` に残る）。`secrets.` 参照は0件で漏れは無いが、`permissions: contents: read` + `persist-credentials: false` で閉じる
+- **T112** `levels_aarch64/common.py:28-33` — `preflight()` が `"--file=" + binary`（bare 名）なので **cwd 依存**。repo 外から叩くと checksec が失敗し `return True` で**緩和策の照合が黙ってスキップ**（T65 の一例、引き金が cwd で x64 と非対称）
+- **T113** `tools/clone_check.sh:30` の `/tmp/clone-check.out` 固定名（T107 と同クラス）、`:17` の `HOME=/home/takano32` と `Makefile:393` の `SSH_AUTH_SOCK=$(ls -t /home/takano32/.ssh/agent/*)` — 読者の環境では `ls` 失敗で **空文字が export され、その人の agent を上書き**する
+- **T114** `x64qemu.py:45-47` / `aarch64qemu.py:65-67` / `armhfqemu.py:29-30` — `binary()` が絶対パスと `..` を素通し。現状は定数呼び出しのみで脆弱ではないが、`--binary` を受けた瞬間に任意 ELF 起動になる
+
+### 3アーキの横断一貫性
+
+- **T115** `levels_aarch64/registry.py:84` と `levels_x64/registry.py:15` — marker が両方 `'uid='`。アーキ跨ぎで同名
+- **T116** `levels_x64/registry.py:33` — Lv4 の marker が日本語文 `'シェルには到達できない'`。他アーキの `NO_PWN_*` 規則と不一致
+- **T117** `levels_armhf/registry.py:90,96` — Lv8/Lv9 が成功系 `PWNED_ARMHF_LV8/LV9` だが、aarch64/x64 は `SAFE_INPUT_*` / `GLOBAL_NO_CANARY_*` で意味が逆
+- **T118** `exploit_aarch64.py:54-75` — `--verbose` が無く `--list` の列も x64/armhf と違う。`:64,73` は `ORDER` を使わず `sorted(LEVELS)`（registry に `ORDER` があるのに未使用）
+- **T119** registry の `expect` が同じ講義でずれている: `levels_aarch64/registry.py:63` Lv11 が `nx: no`（x64/armhf は `yes`）、`levels_armhf/registry.py:10` Lv2 が `pie: yes`（他は `no`）、`levels_armhf/registry.py:96` Lv9 が `canary: yes`（他は `no`）
+- **T120** `levels_x64/registry.py` — キー定義順が `ORDER` と不一致（可読性・保守性）
+
+### 付録・失敗集
+
+- **T121** `README.md:1807` — `rm -f hello_armhf*` が消すソースは現在 **8 本**（実測）。「4 本消した」は当時の観測
+- **T122** `README.md:1958`（D.3）— `mov r2,#15` が `0x20`・`pop {r2}` が `ldr` という説明は **`.arm` モードでのみ成立**（実測: ARM e3a0200f / e49d2004、Thumb なら 0xbc04）。`gadgets_armhf.S` は `.arm` なので記述自体は正しいが、モードの明記が無い
+- **T123** `README.md:1647-1648` — binfmt 登録の有無で見え方が変わる（登録済み: qemu に横取りされ rc=255、未登録: `Exec format error` rc=126）ことが書かれていない
+- **T124** `tools/clone_check.sh:33-41` が README のコマンド列を検証していない（make/verify/lint/test/list のみ）。T91〜T97 はここを素通りした。初回体験の再発防止に一番効く追加点
+- **T125** `README.md` §3 の venv 説明が誤り（**今回の自分の誤り**）— 「`checksec` と `ROPgadget` は pwntools の wheel に同梱」は誤り。実測: pwntools 4.15.0 の console script は `pwn` の1本だけ、`ROPgadget` は別ディストリビューション、`/usr/bin/checksec` は Debian パッケージ由来。**修正済み**（`pwn checksec` が使えることを書いた）
