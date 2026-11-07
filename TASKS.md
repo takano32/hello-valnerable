@@ -960,3 +960,46 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
 - **T316** `README.md:2074-2075` — 参考リンクの CWE が CWE-787/CWE-120 の2件に限られており、教材で実際に扱う類型（CWE-121, CWE-134, CWE-125, 必要なら CWE-123）への導線が不足
 - **T317** `README.md:1045` / `hello_aarch64_fmt.c:7` — 空白バイト回避の説明はあるが、「この攻撃が現実にどう悪用されるか」（サービス拒否・情報漏えい・権限昇格への接続）の対応 CVE/事例がなく、教育上の文脈づけが弱い
 
+
+## 48人レビュー — 第9波（README 実行再現 / common.py 横断 / コードブロック全件 / 外部リンク）
+
+第1〜8波の T48〜T317 に続く分。第9波は4人が実際に手を動かして確かめた。**まだ着手していない**（T318 は修正済み）。
+
+### 実際に実行して分かったこと（再現実験・109コマンド）
+
+- **T318** `README.md:1830,1882` — `#` コメントの行末に `\` を置いていたため、行継続せず次の `gcc-x86-64-linux-gnu …` が単独コマンドとして実行され `command not found`（実測）。**修正済み**（コメントを独立行にした）。T46 で僕が入れた注記が原因
+- **T319** `README.md:1636-1647`（付録A）— `make x64` が x64 のコマンドより**後**（1650 行）にしかない。`x64/` は追跡 0 ファイルなので、clone 直後に 1636〜1647 の `./exploit_x64.py --level Lv1〜Lv7` は全部 `FileNotFoundError`。T91 は第4章の 424/509 のみ
+- **T320** `README.md:691` — 引き算が合っていない。`0x7c94cba8eb40 − 0x2a601 = 0x7c94cba6453f` で、書いてある `0x7c94cb400000` にならない。さらに 585-587 の leak と base の差は `0x68eb40` で、`0x2a601` は「libc の戻り先オフセット」（1629 行）なので puts リークから引く値ではない。3つの数値が同時に成立しない
+- **T321** `README.md:861,834` — 出力例の `syscall=` が実測と 0xF ずれ（861 は `0x4011c4` だが `nm x64/hello_srop` は `0x4011c2`、834 は `0x401825`）。同じ行の `stage`/`main`/`binsh` は一致。古い `gadgets.S` のビルドに対する値
+- **T322** `README.md:1159,1222,1241,1276,1341` — aarch64 のサンプルが旧マーカーのまま（T104 の列挙漏れ5箇所）。実際は `PWNED_LIBC_AARCH64_LV10` / `PWNED_ROP_AARCH64_LV11` / `PWNED_AARCH64_LV12` / `PWNED_ROP_AARCH64_LV14` / `PWNED_ROP_AARCH64_LV16`。Lv11 と Lv14 の出力例が字面同一になる
+- **T323** `README.md:584-588` — `--level Lv2` のリーク出力は再現しない。`lv02_aslr.run()` は `pop_shell()` だけを呼び、リーク経路は未接続。583 行で「Lv2 はリークを使いません」と書いた4行下でリークを表示している
+- **T324** `README.md:1874-1878` — Lv14（SROP）の出力例が Lv17 のマーカー `PWNED_MPROTECT_X64`。Lv14 の正は `SROP_EXIT_42`
+- **T325** `README.md:945` — 素の `python3 exploit_x64.py --level=Lv22`。PATH 先頭の python3 は pwn 無しで `ModuleNotFoundError`（実測）。T94 は 439/446/941 のみ
+- **T326** `README.md:488-494` — 言語指定なしのフェンス（`jmp rsp` の3段説明図）。T228/T232 の列挙漏れ
+- **T327** `README.md:662-663` — `console` 指定なのにコマンドが無い（純出力）。`text` が適切
+- **T328** `README.md:233-236,431-433` — checksec の出力例が実物と違う。checksec 2.6.0 は 12 列（`RPATH RUNPATH Symbols FORTIFY Fortified Fortifiable FILE`）を出すが README は 4 列
+- **T329** `README.md:2055` — `< payload` の `payload` がどこでも作られていない。`-L` を足しても `No such file or directory`（T99 は `-L` 欠落のみ）
+- **T330** `README.md:502-510` — `python` ブロックが貼ると NameError（`process`/`flat`/`asm`/`shellcraft` の import 無し、`find_jmp_rsp` は `lv01_shellcode.py:36` の内部ヘルパ）
+- **T331** `README.md:24` — `make verify-all` の「実測 86 秒」は `QUICK=1` の値。QUICK 無しは **4分25秒**（実測 rc=0）。限定句が無い
+
+### common.py / expect.py 横断（構造）
+
+- **T332** `preflight(expect=None)` の契約が3アーキで違う — `levels_x64/common.py:109-110` は `if not expect: return True`（docstring にも明記）、`levels_aarch64/common.py:40` / `levels_armhf/common.py:136` は同じ引数で `for k in expect` に到達し **TypeError / AttributeError**。`tests/` に `preflight` 呼び出しが 0 件なので誰も気づかない
+- **T333** `exploit_aarch64.py:89` / `exploit_x64.py:59` / `exploit_armhf.py:47` — `run_level()` を裸で呼ぶ。`levels_aarch64/expect.py:31` の `ELF(...)` が投げると traceback で `--all` のループごと落ち、以降の `RESULT:` が出ない
+- **T334** 共通層が「3つの別実装」— `common.py` の共通名は 28 関数中 `preflight` の1個だけ。リーク読み（`read_for` / `recv_leak` / なし）、tty 設定（`set_tty` / なし / なし）、空白判定（直書き / `clean_addr` / `clean`）、1回実行（手書き / `make_payload`+`runs_code` / `expect.py`）。`preflight` は x64:103-127 と aarch64:30-47 がパス解決とメッセージだけ違う25行のコピー。`resource.setrlimit` ブロックが3ファイル末尾に3重複
+- **T335** x64 の7ファイルが `__all__` 無し star import の暗黙再輸出に依存（`lv02/lv04/lv05/lv06/lv07/lv17/lv21` が pty/os/time/sys/subprocess を未 import で使用）。`__all__` を入れると即死する。armhf は逆に `__all__` が `context`/`subprocess` を落としているため4ファイルが個別再 import。輸出面が「未定義（x64/aarch64）」「不完全（armhf）」の二重状態
+- **T336** `levels_aarch64/expect.py:1` と `README.md:1711` は適用範囲を「1/4/7/8/9」と書くが、`lv02_aslr.py:8` と `lv03_nx.py:6` も `run_simple` を通る（実装は 1,2,3,4,7,8,9）。Lv8 の判定は `expect.py:44`（`len=255` と rc のみ）/ `levels_x64/lv08_safe.py:34`（最長≤255・総和・rc・対照）/ `levels_armhf/lv08_safe.py:25`（文字列のみ）で3段階の厳しさ
+- **T337** 同じ6行の IO 定型（`spawn → sendline → shutdown → recvall(timeout) → poll → close`）が47箇所に手書き。`recvall` の timeout が 6 種（8×18 / 5×14 / 6×8 / 4×4 / 3×2 / 10×1）。遅いホストで LvX だけ落ちる種
+- **T338** 例外処理の置き場所が3流儀（x64 11/21 がレベル内 try、aarch64 3/22、armhf 6/22）。`find_gadget` の `RuntimeError` はレベルで捕まえず CLI まで抜ける
+- **T339** `levels_x64/` の13ファイルで module docstring が死んでいる（1行目が `"""exploit_fmt.py の段階。"""`、本来の説明は `# -*- coding` の後ろに式文として置かれ `help()` から見えない）。lv02, lv04, lv06, lv07, lv13, lv15, lv16, lv17, lv18, lv19, lv20, lv21
+- **T340** tty 設定が3流儀 — `set_tty`（呼び出し0）、`set_tty_canonical`（4ファイル）、`lv04_default_prot.py:50-54` だけ `openpty`+`termios` 直書き
+- **T341** import の作法 — `levels_armhf/common.py:14` だけ「文 → import」の順、`context` 初期化が3流儀（`context.clear(arch,os,log_level)` / 属性2回代入 / `context.clear(arch,os)`）、`levels_aarch64/common.py:6,8` の `fmtpayload`/`PIPE`/`p16` はどこからも参照なし
+
+### 外部リンク・出典
+
+- **T342** `README.md:2080`（＋282）— PaX の Wikipedia リンクが `Executable-space protection#PaX` へ merge 済み（200 だが転送）。転送先には「NX エミュレーション」しかなく、282 の「ASLR の先駆け」を裏づける記述が無い。切れていないのでリンクチェッカでは拾えない種類のズレ
+- **T343** `README.md:308` — CFG の初出が 1 年ずれ。一次情報は Windows 8.1 Update 3（KB3000850, 2014-11）で、8.1 RTM では無効。行の年代（2012-13）と矛盾
+- **T344** `README.md:2079` — `http://phrack.org/...` が http のまま（https でも 200 を確認）。他の15本は https。269 の byline「Aleph One」は Phrack 索引表記「Aleph1」
+- **T345** `README.md:1897` — 「gcc と libc6-dev-arm64-cross が同リリース」が曖昧。gcc は `4:15.2.0-5ubuntu1`、libc は `2.43-2ubuntu2cross1`。「同じ resolute にある」に直すのが安全
+- 記録: 外部 URL 16本は**全部 200**。CWE-787/120 の表記、docs.pwntools.com、ROPgadget、ropper、pwndbg、Morris worm、CFI、Windows NT、XNU、glibc の `dl-trampoline.S` の reloc_arg 計算は原典と一致
+

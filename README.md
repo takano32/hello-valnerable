@@ -1827,7 +1827,8 @@ AArch64 版（5 章）:
 ### D.1 この箱（aarch64）で x86_64 を動かす
 
 ```console
-$ sudo apt install -y qemu-user qemu-user-binfmt   # root が無い環境は §3 の代案を見てください \
+$ # root が無い環境は §3 の代案を見てください
+$ sudo apt install -y qemu-user qemu-user-binfmt \
       gcc-x86-64-linux-gnu libc6-dev-amd64-cross binutils-x86-64-linux-gnu gdb-multiarch
 
 $ make CC=x86_64-linux-gnu-gcc variants          # hello などが x86-64 になる
@@ -1879,7 +1880,8 @@ PWNED_MPROTECT_X64
 逆向きも同じ形で通る。CI の `ubuntu-26.04`（x86_64）ジョブが毎回この経路を回していて、実測は **21 段階 PASS + SKIP 1**（SKIP は Lv14 の SROP。理由は 付録D.5）。
 
 ```console
-$ sudo apt install -y qemu-user gcc-aarch64-linux-gnu libc6-dev-arm64-cross   # root が無いとこれは入らない \
+$ # root が無いとこれは入らない（§3 の代案を見てください）
+$ sudo apt install -y qemu-user gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
       binutils-aarch64-linux-gnu
 
 $ AARCH64_CC=aarch64-linux-gnu-gcc make aarch64      # README のビルドはこの変数を使う
