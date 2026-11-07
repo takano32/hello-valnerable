@@ -341,7 +341,8 @@ T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー
 ### T25 aarch64 の台帳に `ORDER` と `skip` が無い（済み・一部見送り）
 
 - やったこと: `exploit_aarch64.py` の `skip` 分岐を「表示だけして実行する」から「本当に飛ばす」に修正
-- 見送り: `ORDER` は足していない。aarch64 は Lv1〜Lv22 の連番で、`sorted()` の結果が意図した順と一致することを`tests/test_levels_wiring.py:16` が固定している。順序を二重に持つほうが事故になる
+- 見送り: 当時 `ORDER` は足していない。aarch64 は Lv1〜Lv22 の連番で、`sorted()` の結果が意図した順と一致することを `tests/test_levels_wiring.py:16` が固定している。順序を二重に持つほうが事故になる、という判断だった
+- **その後 T46 で `ORDER` を追加した**（`levels_aarch64/registry.py`、`__init__.py` から再輸出）。3アーキの CLI を同じ形で引くため。この節の「見送り」は当時の記録として残す
 
 ### T26 verify の段階リストと台帳の突き合わせ（済み）
 
@@ -853,4 +854,48 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
 - **T244** タグ 0 件 — 198 コミットでマイルストーン未記録。リリース点の識別が困難
 - **T245** dangling blob 4 件（`07d064e`, `efa3369`, `00c5bb7`, `6aaf1c1`、各 ≤200KB）— `git gc` で消える
 - **T246** ブランチ名 `master`（`main` 未使用）— 任意
+
+
+## 48人レビュー — 第7波（C/asm題材 / CLI横断 / ドキュメント整合 / 3年後の保守）
+
+第1〜6波の T48〜T246 に続く分。**まだ着手していない**。
+
+### C / asm 題材
+
+- **T247** `gadgets_aarch64.S:101-111` — コメントは `0x674` バイト詰め / `0x67c` ずらし / 非PIE 0xe08 / PIE 0x1084 と書くが、実際のディレクティブは `.space 0x64c` で、実測は 0xe14 / 0x1290（`nm` で確認）。T43 で数値を直した後もコメント側が古いまま。**修正済み**（実測値に更新し、`readme_facts.py` が突き合わせる旨を書いた）
+- **T248** Makefile の aarch64「既定防御」系レシピ（`AARCH64_FMT`, `AARCH64_PROT`, `AARCH64_FMT_LAZY`, `AARCH64_FMT_FORTIFY` 付近）— `-fstack-protector-all` / `-fPIE -pie` を明示せずコンパイラ既定に依存。armhf/x64 の対応レシピは明示しており、緩和策の効果検証の前提が環境依存になる
+- **T249** Makefile `AARCH64_WIN` レシピ — `-Wall` が抜けており、他の aarch64 レシピと警告検査の前提が不揃い（`warncheck` の比較対象として一貫しない）
+- **T250** `hello_armhf_fmt_write.c:16` — `#pragma GCC diagnostic ignored "-Wformat-security"` を push/pop で囲まずファイル全体に適用。`hello_armhf_fmt.c:30-33` はスコープを限定しており規約が揃っていない
+- **T251** `gadgets_aarch64.S:136-140` — 既定の `gadget_exec_cmd` が旧共通マーカー `PWNED_AARCH64` を出力する。段階固有マーカーへ移行した他ガジェットと不整合で、フォールバック経路（`expect.py`）に古い共有マーカーが残る
+
+### CLI 横断
+
+- **T252** `exploit_aarch64.py:86-88` — preflight 失敗時に `RESULT:` 行を出さず `ok_all=False` だけで `continue`。x64（`exploit_x64.py:58-61`）/ armhf（`exploit_armhf.py:45-48`）は `RESULT: … FAIL` を出すため、aarch64 だけ失敗段階がログから消える
+- **T253** `exploit_aarch64.py:82-84` vs `exploit_x64.py:58-69` / `exploit_armhf.py:45-55` — skip 段階の扱いが不統一。aarch64 は実行を完全に飛ばして常に成功扱い、x64/armhf は preflight+run() を実行して run() の成否で SKIP/FAIL を決める
+- **T254** `levels_x64/registry.py:15` & `levels_aarch64/registry.py:84`（`uid=`）、`levels_x64/registry.py:126` & `levels_aarch64/registry.py:120`（`FORTIFY_WRITE_BLOCKED`）— アーキ横断で marker が重複。`tests/test_markers_unique.py` はアーキ内しか見ていない
+- **T255** `exploit_aarch64.py:57,72` — help が `--level` を数値前提（`12 / "Lv12"`）、no-arg メッセージも `--level N`。x64 / armhf は `Lv15 / 15` と `--level NAME` で表記・受理形の案内が不一致
+- **T256** `exploit_x64.py:45-52` / `exploit_aarch64.py:71-75` / `exploit_armhf.py:36-40` — `--all`/`--level`/`--list` の相互排他が未検査。組み合わせ時に黙って一方が勝つ
+
+### ドキュメント整合（TASKS.md 自身を含む）
+
+- **T257** スキル `github-hello-exploit/SKILL.md:39` — `master f2632df` / `T1〜T125` / `make test 295 passed` と書いており、現行（`0dc90ea` 以降 / T1〜T246）とずれる。棚卸しのたびに更新するか、状態行を TASKS.md 参照に置き換える
+- **T258** `TASKS.md:35` vs `:366` — T28 は表で `済み`、見出しでは `（一部だけ実施）`。ruff 設定は未整備のまま（T136）
+- **T259** `TASKS.md:341,344` — T25 の「`ORDER` は見送り」が stale（T46 で追加済み）。**更新済み**（当時の判断として残し、T46 で追加した旨を追記）
+- **T260** `TASKS.md:523,533` — T47 の見出しが T46 より前に置かれ、番号順が逆転。T46 の「LICENSE だけ持ち主待ち」も `済み` と `持ち主待ち` が同居
+- **T261** `TASKS.md:11,83` — T4 が `済み（aarch64）` のまま。x64/armhf 側は T7 で閉じたが、表の依存/状態表記が未更新
+- **T262** `TASKS.md:233` — `## T13〜T28` は範囲見出しで、機械集計だと T13 を二重計上する
+- **T263** `TASKS.md:24` 等 — `済み` / `一部だけ実施` / `修正済み` / `見送り` が混在。語彙を3値程度に揃えると不一致検出が容易
+
+### 3年後の保守（依存の寿命）
+
+- **T264** `aarch64qemu.py:23,28-39` / `armhfqemu.py:18-19` / `x64qemu.py:19,27-38` — qemu のパスと sysroot を直書き。Ubuntu 28.04 で配置や qemu-user のパッケージ構成が変わると全クロス経路が起動不能
+- **T265** `levels_aarch64/common.py:8` / `levels_armhf/common.py:12` / `aarch64qemu.py:20` / `armhfqemu.py:16` / `x64qemu.py:16` — pwntools 5.x への版ガードが無い（T156 は x64 のみ指摘）。`ELF`/`ROP`/`Ret2dlresolvePayload`/`SigreturnFrame`/`context` に全面依存
+- **T266** `Makefile:6,27` — `.DEFAULT_GOAL := hello` と `$(if $(filter 1,$(QUICK)),...)` は GNU make 拡張。BSD make 等では parse 不能
+- **T267** `.github/workflows/verify.yaml:50-52` — runner image `ubuntu-26.04` / `ubuntu-26.04-arm` 固定。GitHub が古い image を retir するとジョブ自体が起動できない
+- **T268** `tools/check_readme.py:127` — http(s) を skip するので外部リンク切れを検出しない。`README.md:3`（badge/actions）、`:1897`（packages.ubuntu.com）、`:2079`（phrack.org）が切れていても CI は緑
+- **T269** `x64qemu.py:1` / `entropy.py:1` / `entropy_aarch64.py:1` — shebang が `/usr/bin/env python3` と `/usr/bin/python3` で混在。PATH 先頭の python に pwntools が無い環境で helper が起動しない（T94 系）
+- **T270** `README.md:368-374` — venv の `pip install pwntools` に版固定なし。3年後には pwntools 5.x 等で API が変わり、手順どおりでは動かない（T224 は CI 側、こちらはローカル再現性）
+- **T271** `.github/workflows/verify.yaml:62,68,160` — `checkout@v7` / `cache@v4` / `upload-artifact@v7` の major 固定。将来の node/runtime deprecation で action が動かなくなる
+- **T272** `tools/check_readme.py:41-52` — `arch_counts()` が import 失敗を空 dict で握りつぶすため、pwntools が無い環境では段階数の drift を検出できない
+- **T273** `x64qemu.py:12` / `aarch64qemu.py:26` — `platform.machine() in ("x86_64","amd64")` / `("aarch64","arm64")`。新しいアーキ/別表記では cross 経路を誤判定する
 
