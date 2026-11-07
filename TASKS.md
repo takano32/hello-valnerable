@@ -956,7 +956,7 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
 - **T312** `README.md:189` / `hello.c:8` — `scanf("%s", buf)` の溢れを **CWE-787 だけ**に紐づけている。主バグはスタック上の線形溢れなので **CWE-121（Stack-based Buffer Overflow）** と **CWE-120（Buffer Copy without Checking Size）** を併記すべき。必要なら `scanf`/`gets` 系の危険 API として **CWE-676** も補足。`README.md:2074-2075` の参考リンクも CWE-121 を欠いている
 - **T313** `README.md:670,792,959` / `hello_fmt.c:24` / `hello_fmt_write.c:24` — 書式文字列段階（Lv5/Lv12/Lv19 相当）に **CWE-134（Use of Externally-Controlled Format String）** の明示がない。`%s` による任意読み出しは **CWE-125（Out-of-bounds Read）**、`%n/%hn` による任意書き込みは **CWE-123（Write-what-where）** として整理すべき
 - **T314** `README.md:206` — 「正しい直し方」は `scanf("%255s")` / `fgets` の有界コピーのみ。書式文字列段階に対する正解（固定書式文字列、`-Wformat-security`、`_FORTIFY_SOURCE`）が同列で示されていないため、CWE-134 の防御側が教材内で閉じていない
-- **T315** `README.md:246-352,2072` — Morris Worm / Code Red / SQL Slammer / Blaster / Sasser などの歴史事例に **CVE ID** が付いていない（例: Code Red CVE-2001-0500、SQL Slammer CVE-2002-0649、Blaster CVE-2003-0352、Sasser CVE-2004-0206。Morris Worm は CVE 以前である旨も明記）。検証可能性の観点で弱い
+- **T315** `README.md:246-352,2072` — Morris Worm / Code Red / SQL Slammer / Blaster / Sasser などの歴史事例に **CVE ID** が付いていない（例: Code Red CVE-2001-0500、SQL Slammer CVE-2002-0649、Blaster CVE-2003-0352、**Sasser CVE-2003-0533**、Morris Worm は CVE 以前である旨も明記）。検証可能性の観点で弱い（※当初 `CVE-2004-0206` と書いていたが、それは NetDDE の unchecked buffer で Sasser ではない。NVD が Sasser の事例として明記しているのは CVE-2003-0533）
 - **T316** `README.md:2074-2075` — 参考リンクの CWE が CWE-787/CWE-120 の2件に限られており、教材で実際に扱う類型（CWE-121, CWE-134, CWE-125, 必要なら CWE-123）への導線が不足
 - **T317** `README.md:1045` / `hello_aarch64_fmt.c:7` — 空白バイト回避の説明はあるが、「この攻撃が現実にどう悪用されるか」（サービス拒否・情報漏えい・権限昇格への接続）の対応 CVE/事例がなく、教育上の文脈づけが弱い
 
@@ -1002,4 +1002,68 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
 - **T344** `README.md:2079` — `http://phrack.org/...` が http のまま（https でも 200 を確認）。他の15本は https。269 の byline「Aleph One」は Phrack 索引表記「Aleph1」
 - **T345** `README.md:1897` — 「gcc と libc6-dev-arm64-cross が同リリース」が曖昧。gcc は `4:15.2.0-5ubuntu1`、libc は `2.43-2ubuntu2cross1`。「同じ resolute にある」に直すのが安全
 - 記録: 外部 URL 16本は**全部 200**。CWE-787/120 の表記、docs.pwntools.com、ROPgadget、ropper、pwndbg、Morris worm、CFI、Windows NT、XNU、glibc の `dl-trampoline.S` の reloc_arg 計算は原典と一致
+
+
+## 48人レビュー — 第10波（陰性対照 / CVE 対応 / 日本語 / 検索性）
+
+第1〜9波の T48〜T345 に続く分。**まだ着手していない**（T346 は修正済み）。
+
+### 陰性対照（negative control）
+
+- **T347** `levels_armhf/common.py:151-165` / `lv02_pie_contrast.py:28-31` / `lv03_nx_contrast.py:25-28` — `runs_code` が `rc != 7` を全部「止まった」と扱う。実測で `hello_armhf_safe` は rc=0（正常終了）でも False、`hello_armhf_nx` は -11 で False。つまり「scanf が入力を切って普通に終わった」「タイムアウト」「SIGABRT」も PIE/NX が効いた証拠になる。aarch64（`lv03_nx.py:52` の `st == -11 and not marker_in`）と同じ形にすべき
+- **T348** `levels_aarch64/lv15_got_overwrite.py:47-48,109-113` — Full RELRO の対照が fail-open。対照は「シェルが取れなかった」だけで合格するので、リーク解釈の失敗・ペイロード長 >256・空白混入で**一度も書き込みを試さずに**合格し得る。3値（未試行／書いて SIGSEGV／突破）を返し `st == -11` を要求
+- **T349** `README.md:1540-1541` vs `levels_x64/lv02_aslr.py:51-75` / `lv03_nx.py:13-14` — x64 には PIE/NX の陰性対照が無いのに、README の対応表が「対照あり」と書く。`registry.py:28` の desc も「NX の対照＋その答え」だが実装は答えのみ
+- **T350** `levels_aarch64/lv02_aslr.py:10-48` — PIE の対照であって ASLR の対照ではない（固定 0x400e4c を PIE 版に撃って SIGSEGV を見るだけ）。実測ではベースは 4/4 変化するが、それは段階の外の観測。armhf は「PIE の効果であって ASLR ではない」と明記済みで非対称
+- **T351** `levels_aarch64/expect.py:88-94` / `levels_armhf/lv04_default_defenses.py:38-49` / `levels_x64/lv04_default_prot.py:36-71` — 文言は「Canary/PIE/NX/RELRO で届かない」だが観測は canary abort のみ。canary を外した1フラグ差ビルドで「次に何が止めるか」を見せるか、主張を限定する
+- **T352** `levels_aarch64/lv22_fortify.py:52-66` / `levels_x64/lv22_fortify.py:53-67` / `levels_armhf/lv22_fortify.py:47-58` — Lv22 に非 FORTIFY の A/B が無い。同じ入力が `hello_*_fmt` でそのメッセージを出さないことを1ショット足せば因果を言い切れる（armhf は追加ビルド不要）
+- **T353** `levels_aarch64/expect.py:33-48,50-59` / `levels_armhf/lv08_safe.py:16-32` / `lv09_global.py:18-33` — Lv8/Lv9 に対照ビルドが無い（x64 は canary 付き `hello` に同じ 300B を流して abort を見ている）。aarch64 Lv9 は `rc == 0` だけで「溢れた」ことすら判定していない
+- **T354** `levels_x64/lv15_got_overwrite.py:112-118` — 対照が `"uid=" not in out` のみで rc を検査していない。`README.md:788` は「対照は rc=-11 で 10/10」と書くがコードは見ていない
+- **T355** `levels_armhf/lv04_default_defenses.py:38-49` — abort をメッセージだけで判定（`rc == -6` を見ていない）
+- **T356** `levels_x64/lv04_default_prot.py:84` — 台帳 marker「シェルには到達できない」を `if ok:` の外で出している。marker 単体では制御になっていない
+- **T357** `levels_aarch64/lv17_mprotect.py:28-68` / `levels_x64/lv17_mprotect.py` — mprotect を呼ばない対照が無い。armhf（`lv17_mprotect.py:57-67` が `rc == -11` を要求）が模範
+- **T358** `README.md:1325` — 「armhf の Lv11 と同じ切り分け」が誤り。armhf Lv11 は ROP チェーン、Full RELRO は静的テスト（`tests/test_relro_control.py:59-61`）
+- **T359** `levels_armhf/lv21_dlresolve_blocked.py:67-70` — SKIP の根拠が `MIN_GAP = 0x1fcd4`（130KB）だけでは足りない（2^31 より十分小さい）。`built is None` と SIGSEGV のどちらを根拠にするか書き分け、機序を再導出
+
+### CVE 対応
+
+- **T360** README 全体 — **CVE の引用が 0 件**（全 2084 行、リポジトリ全体でも 0）。CWE は 3 箇所（787×2、120×1）のみ。段階 ↔ 実例の対応表を `README.md:1574` の後（3アーキ対応表の後）に追加する。**CVE が立つのは書式文字列と古典スタック溢れの2クラスだけ**で、残りは「代表 CVE なし＋手法論文」と書く列が必要（無理に貼ると誤りになる）
+- **T361** `TASKS.md` の T315 — **Sasser の CVE が誤り**。T315 は `CVE-2004-0206` と書いたが、これは NetDDE の unchecked buffer。Sasser は **CVE-2003-0533**（NVD が "as exploited by the Sasser worm" と明記）。他の3件（Code Red=CVE-2001-0500、Slammer=CVE-2002-0649、Blaster=CVE-2003-0352）は一致。**T315 をそのまま実装すると README に誤情報が入る**
+- **T362** `README.md:871-891,1415-1440,2071-2083` — ret2dlresolve に原典（Nergal, Phrack 58 §5, 2001-12-28）への帰属が無い。CVE ではなく論文を引く段階
+- **T363** `README.md:1265-1310,2036-2069` — SROP に原論文（Bosman & Bos, IEEE S&P 2014, DOI 10.1109/SP.2014.23）が無い
+- **T364** `README.md:2079` — Morris Worm の出典を Wikipedia から RFC 1135 へ（主張自体は正確なので格上げ）
+- 記録: CVE-2015-7547（glibc `getaddrinfo`）はクラスの実例として引用可だが、**「実悪用あり」とは書けない**（glibc 告知が「この脆弱性を使った既知の攻撃は無い」と明記）
+
+### 日本語
+
+- **T365** `README.md:456` — 「aarch64 では同じ手順が**そのままは**通りません」→「そのまま**では**」。全 2084 行で唯一の同型
+- **T366** `README.md:264` — 「W^X（**書込**と実行の排他）」→「書き込み」。`書き込` 80 回に対し `書込` はこの1回だけ
+- **T367** `README.md:31,84,227,1529` vs `:57,1399,2040` — `しだい`/`次第` が 4:4。31 と 57 は同型構文が 26 行差で割れている。見出し `1529` と目次 `84` は同時に直す
+- **T368** 敬体／常体が章単位で反転（第0〜4章・第6章は敬体、**第5章と付録B/D は常体**。第5章は敬体2/常体19）。段落内混在が `:910` / `:545` / `:987` の3箇所
+- **T369** 戻り先の呼称が3系統（`戻り先` 48 / `リターンアドレス` 24 / `戻りアドレス` 1）。定義は `:94-96` で「リターンアドレス」なのに以降は `戻り先` が主。レベル1節は同一節内で 7:3 に割れている
+- **T370** `canary`/`カナリア` の混在（見出し `:893,1249` も）。`levels_x64/lv06_read_leak.py:64` は「**カナリア leak**: …を**漏らす**」で1行に和英と和語が三重
+- **T371** `levels_x64/lv04_default_prot.py:85` — 「(real な leak 口 = …」は英形容詞＋「な」＋英語名詞。ユーザー向けログなので目立つ
+- **T372** 数字＋助数詞の空白が不統一（`8 バイト` 28 / `8バイト` 1、`1 回目` 6 / `1回目` 18、`2 段目` 14 / `2段目` 21）
+- **T373** `levels_x64/lv01_shellcode.py:27,66` — `保存RBP` だけ空白無し（他は `保存 RIP` 28 / `保存 rbp` 17）
+- **T374** 段階番号の表記が3系統（`レベル N` 72 / `LvN` 519 / `L1:`〜`L6` 10）。`L1` は CLI が受け付けない存在しない識別子（`:1633-1641,1689-1693`）
+- **T375** 全角／半角括弧の混在（同一ファイル内で割れている例: `lv05_fmt_leak.py:121` vs `:36,47,50`、`lv02_aslr.py:44,49,85` vs `:61`、`Makefile:33,46,58` vs `:67,70,73`）
+- **T376** `。）` が5箇所だけ（`:218,333,418,466,736`）。他253箇所は `）。`
+- **T377** 「載る」「爆発する」の比喩が不自然（`gadgets_armhf.S:51`、`hello_aarch64_pivot.c:36`、`README.md:448`）
+- **T378** `エクスプロイト` が1回だけ（`levels_x64/lv01_shellcode.py:7`）。他は 154 回 `exploit`／「攻撃コード」
+- **T379** `README.md:1312` — リンクの表示文が `hello_aarch64_fmt_lazy` なのに href が `./Makefile`。`make lint` はファイル存在しか見ないので通る
+
+### 検索性
+
+- **T346** `README.md:82` — 第4章の目次リンクが GitHub 上で死んでいる。実アンカーは `#4-x86_64-を攻略するlv1lv22lv10-...`（`・` が落ちる）だが href は `・` を残していた。原因は `tools/check_readme.py:36-41` の `slug()` が U+30FB を保持するのに GitHub は削除するため。**修正済み**（slug から 30FB だけ除外、README の href も修正。`make lint` 緑、`test_readme_counts.py` 11 passed）
+- **T380** `tools/check_readme.py:119` — フェンス内の `#` 行を見出しとして数えている（`README:238,389,1632,1638,1643` のシェルコメント5行が slug 集合に入り、実見出し85+幻5=90）。死んだリンクがシェルコメントの slug に当たって偽 PASS し得る
+- **T381** `README.md:1011-1510` — 第5章 29 節に入口が1本も無い（`](#5` が 0）。`:1015` の散文「Lv11〜Lv21 は 5.16〜5.26」でしか辿れず、`:1441` の 5.27 対応表は左列（x64）にしかリンクが無い
+- **T382** `README.md:847,893,1265,1381` — 節番号と段階番号の衝突（5.19 = Lv14、Lv19 = 5.24）。第4章の「レベル 10」（= Lv16）と `Lv10`（欠番）も同型
+- **T383** `README.md:423-990,1458-1467` — アンカーが日本語見出し文言に完全依存（36 本中 30 本、最長 61 文字）。見出しを1字直すと最大3箇所の修正が要る（`49e77fa` で22節分が一斉に移動した実績）
+- **T384** `README.md:398` — 第4章見出し「Lv1〜Lv22」だが節は16（Lv1–6, 11–13, 15, 16, 18–22）。Lv14 は D.6 だけ、Lv17 は D.1 の箇条書きだけ
+- **T385** `README.md:2036` — SROP の本文が「実行環境をまたぐ」付録Dの中。grep の初着地は `:60,68` の状態箇条書きで定義でも手順でもない
+- **T386** `README.md:1762-1822` — 付録C は 50 項目・小見出し0・「正体」14/50。症状から引く索引になっていない（SROP だけで5項目が離れて散る）
+- **T387** `README.md:36-54,403-412,1441-1467,1531-1560` — 対応表が4つ、列の意味がそれぞれ違う。Lv17 の説明を探すのに4表＋付録B を巡回する
+- **T388** `README.md:1575-1589` — 「入口は3つある」の表が9行（verify-native / verify-all / --quick / --repeat / stress / clone-check / list / list-by-arch / tools）
+- **T389** `README.md:75-76` vs `:14,29` — 目次の順序が本文と逆（目次は「学べること→5分で試す」、本文は逆）。目次自体も `:73`（2節の後）にある
+- **T390** `README.md:25` vs `:360-364` — 依存パッケージ一覧が2つで内容が違う（`:25` は `qemu-user` を含み `gdb`/`ropgadget` を欠く、`:360` は逆）
+- **T391** `README.md:128-155` — 用語集が序盤3節だけで、RELRO/SROP/ret2dlresolve/pivot/FORTIFY/ret2libc を引けない
 
