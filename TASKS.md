@@ -728,3 +728,68 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
 - **T153** `README.md:1900` — armhf は付録 D.3 のみで、Lv1〜Lv22 の本編ナラティブがなく、単独では学習できない
 - **T154** `README.md:819,847,977,1213,1265,1330,1384` — 防御側の対策が明示されていない段階（Lv9 静的リンク、Lv10 ピボット、Lv16 ROP、aarch64 Lv11/14/16/19）。`README.md:34` の難易度のはしご表に前提/到達目標/推奨順の列が無い
 
+
+## 48人レビュー — 第5波（依存・並行性・観測性・テスト保守性）
+
+第1〜4波の T48〜T154 に続く分。**まだ着手していない**。
+
+### 依存・ツールチェーン固定
+
+- **T155** `levels_aarch64/common.py:89` — `%41$p.%43$p` の位置指定インデックスが glibc 2.43 / gcc 15.2 のスタックフレーム配置に固定。別 glibc では canary/libc ret の位置がずれ、検算が黙って失敗する
+- **T156** `levels_x64/common.py:21-22` — `from pwn import *` と pwntools 4.15.0 API に全面依存。更新で全段階がまとめて壊れる。版ガード/代替 import がない
+- **T157** `levels_aarch64/lv14_srop.py:27-28` — `fpsimd_context.magic=0x46508001` / size=528 などカーネル sigframe レイアウトと qemu 10.2.1 の synthetic frame を焼き込み
+- **T158** `levels_x64/lv14_srop.py:13-17` — MCONTEXT=48 / RAX/RDI/RIP/SEL オフセットと `cs=0x33`/`ss=0x2b` が x86_64 Linux/qemu 10.2.1 の sigframe に固定
+- **T159** `entropy.py:28,34` — `canary_idx=41/39` が glibc/gcc のスタックレイアウトに固定（※ entropy.py の実在は要確認）
+- **T160** `levels_armhf/common.py:179-184` — `find_gadget` が glibc の固定バイト列 `pop {r0,r4,pc}` を libc バイナリから検索。glibc ビルドが変わると `RuntimeError` で全 armhf ret2libc が失敗
+- **T161** `levels_aarch64/lv21_dlresolve.py:55` — `stage+0x300` / `0x402000`/`0x2000` の mmap 用決め打ちがリンカレイアウト依存（T146 の隣接）
+- **T162** `levels_armhf/common.py:187-189` — `clean_addr` が 4 バイト little-endian 前提
+- **T163** `levels_aarch64/lv17_mprotect.py:49` / `levels_x64/lv17_mprotect.py:70-71` — ページサイズ `0x1000` と `0x3000` 長の決め打ち。4KB ページ前提
+- **T164** `levels_aarch64/lv14_srop_blocked.py:29-30` — `qemu-arm -strace` の出力文字列 `rt_sigreturn((nil)) = -1 errno=513` に依存。qemu 10.2.1 の strace 表記が変わると SKIP 判定の根拠が崩れる
+- **T165** `tools/readme_facts.py` / `levels_armhf/common.py:69-77` — host/cross の `nm`/`readelf`/`objdump` の出力形式に依存
+
+### 並行性・レース
+
+- **T166** `Makefile:190-197` — `x64` ターゲットが `rm -rf .x64build` を非アトミックに実行。並列 `make x64` 2 回で破壊。`.NOTPARALLEL` 未指定
+- **T167** `Makefile:190-197` — `mkdir -p x64` と `for f ... cp` が逐次 recipe。並列で `x64/` 内のバイナリが混線
+- **T168** `Makefile:258-264` — `clean` が `rm -rf x64` と `find … -exec rm -rf {} +`。並列 `make clean x64` で競合
+- **T169** `Makefile:433` — `verify-all` の依存 `aarch64 x64 armhf` が `-j` で並列ビルド。x64 が `.x64build` を rm -rf するため同時 make x64 と競合
+- **T170** `Makefile:342-351` — `warncheck` の `$(MAKE) -B $$arch` が `MAKEFLAGS` の `-j` を継承。x64 サブビルドが `.x64build` を rm -rf しながら別 make x64 が走る
+- **T171** `tools/verify_all.sh:34` — 3アーキをバックグラウンド並列実行。`.verify-all/<arch>.log` を `>` で上書き、並列 2 回で混線
+- **T172** `verify.sh:52-55` — `for f in hello_aarch64*` の glob + `rm -f`。並列 verify で clean build の成果物を競合破壊（T109 の並列版）
+- **T173** `levels_x64/lv13_fork_canary.py:33` — fork サーバ起動、`MAX_FORKS=4000`。並列で 2 つの Lv13 が走ると 8000 fork → プロセス上限到達の可能性
+- **T174** `levels_x64/common.py:84-98` `base_of` — `/proc/<pid>/maps` を `tries=50` でリトライ。並列負荷で遅延すると 50 回（≈1秒）で諦める
+- **T175** `.github/workflows/verify.yaml:68-74` — 並列 matrix ジョブが同じ cache key を使うと保存競合（T48 の root 所有問題と連動）
+- **T176** `Makefile:405-412` — `tools` ターゲットが `mkdir -p $(TOOLDIR)` を各 prerequisite で実行。並列 `make tools` で mkdir 競合
+
+### ログ・観測性
+
+- **T177** `verify_armhf.sh:112-137` — 10回集計が `out=$(...)` だけで per-run ログを残さない。失敗時に artifact に証跡が残らず、tail も出ない
+- **T178** `levels_x64/lv01_shellcode.py:42,63` / `lv02_aslr.py:59` — `log.error()` を使用。pwntools の `log.error` は例外を投げるので、README 付録C の注意と矛盾し、クリーンな FAIL ではなく traceback になる
+- **T179** `verify.sh:122-135` — aarch64 の 10回集計が `<10/10` で fail にするだけで、失敗した試行番号・その log tail を出さない
+- **T180** `.github/workflows/verify.yaml:163-167` — artifact path の `/tmp/*.log` が過剰に広く、`if-no-files-found: ignore` でログ欠落が隠れる。ビルド/lint/test のコンソール出力も artifact に含まれない
+- **T181** `verify.sh:84` / `verify_x64.sh:62` / `verify_armhf.sh:66` — ログ名が `lvN.log` vs `LvN.log`、10回集計も `rN_i.log`(0始まり) vs `LvN_i.log`(1始まり) で不統一。artifact 横断トリアージがしづらい
+- **T182** `verify.sh:83-92` / `verify_x64.sh:71-79` / `verify_armhf.sh:63-75` — `timeout 120` 失敗が通常失敗と区別されない（ログに timeout 由来の痕跡が残らない）
+- **T183** `Makefile` clean — `.verify-all` は消すが `/tmp/hello-verify-*` は消さない。古い verify ログが混線の原因（T54 の再発余地）
+- **T184** `levels_x64/common.py:84-100` `base_of` — `/proc/<pid>/maps` が見つからなくても黙って `None` を返し、失敗理由をログに出さない
+
+### テストの可読性・保守性
+
+- **T185** `tests/test_pty_slave_close.py:60-62` — `levels_x64.common` の import をテスト関数内で遅延実行。モジュール import が pwntools の global context を変えるため、テスト順序・収集順に依存する構造
+- **T186** `tests/test_verify_metatests.py:108,118,136,145,153,170,181,191,211` — スタブ期待値（`Lv12 FAIL`, `Lv5 FAIL`, `ALL PASS`）が具体値にハードコード。verify 側のループ/段階変更で静かに乖離し得る
+- **T187** `tests/test_armhf_table.py:25-27` — README の見出し sentinel `"> ⚠️ Lv16 の長さ"` に end 位置を依存。README 文言変更でパーサが壊れる/黙って範囲が変わる
+- **T188** `tests/test_readme_facts.py:48-50,62-63` — 照合対象文字列が無い場合に `pytest.skip`。README 側の記述削除を検出できず偽緑
+- **T189** `tests/test_relro_control.py:15` — `READELF = "arm-linux-gnueabihf-readelf"` を固定。別ディストロ/配置では全件 skip になり、テストの意味が消える
+- **T190** `tests/test_pty_slave_close.py:32` — `/bin/true` 固定。移植性が低い（他テストは `sys.executable`）
+- **T191** `tests/test_verify_metatests.py:45` / `tests/test_no_binaries.py:15` — `git ls-files` 前提。tarball/非git checkout では空になり検査が無効化
+- **T192** `tests/test_fmtpayload.py:17-71` — `test_halves` 等の名前が挙動を表し切れていない。`0xDEADBEEF`, `0xE642_62A5_C560`, `96`, `64` などのマジックナンバーが未命名
+- **T193** `tests/test_levels_armhf_wiring.py:71` / `test_levels_*_wiring.py:16` — 空白バイト集合 `(9,10,11,12,13,32)` や段階数 `22`/`range(1, 23)` がリテラル。台帳/定数から導出すべき
+- **T194** `tests/test_sent_marker.py:59` — parametrize の `ids=lambda v: str(v)` がタプル表現になり、失敗時の識別性が低い
+- **T195** `tests/test_elf_facts.py:34-42` / `tests/test_levels_armhf_wiring.py:83-96` — skip をデコレータと関数内 `pytest.skip` で混在。判定条件・理由の書き方が不統一
+- **T196** `tests/test_readme_arch_matrix.py:21,36` — `open(...)` が context manager でない（SIM115）。例外時にファイルハンドルが残る
+- **T197** `tests/test_lessons.py:14-16` — `sys.path.insert` が import 後に出現し、import block の並びが不統一（I001）
+- **T198** shebang 付きだが実行ビットが無い 6 ファイル（`tests/test_*.py` の先頭）、`# -*- coding` 宣言も UP009 で不要
+- **T199** `tests/test_elf_facts.py:27,31` / `tests/test_verify_metatests.py:59` — `subprocess.run` の `check` 未指定（PLW1510）、`list(...)[0]` のスライス（RUF015）
+- **T200** `tests/test_pty_slave_close.py:41,55` — 未使用変数 `p`/`s`（RUF059）
+- **T201** 多数の helper/test 関数に docstring が無い（モジュール docstring は充実しているが関数単位の意図が欠ける）
+- **T202** `conftest.py` が無く、`ROOT`/`sys.path.insert` のボイラープレートが 15+ ファイルに重複。共通 fixture 化で保守性が上がる
+
