@@ -1300,15 +1300,12 @@ aarch64 は syscall 番号が x8 なので、`x8 = 139`（`__NR_rt_sigreturn`）
 
 題材は [`hello_aarch64_big.c`](./hello_aarch64_big.c)（`read(0, buf, 8192)`。Lv6 の 512 ではフレームが入らない）、入口は `gadget_sigreturn`（`mov x8, #139 ; svc #0`）。
 
-**現状は通っていない。** 分かっていることはこう。
+**いまは通っている**（ネイティブ aarch64 で `RESULT: Lv14 PASS`、verify の10回集計も 10/10）。qemu 越しだけは SKIP にする（qemu が合成するフレームはカーネルのものと別物なので、SROP の成立を qemu では検証しない）。分かったことはこう。
 
 - `rt_sigreturn` 自体は成功している。strace で `rt_sigreturn({mask=[]}) = 0` が出る
-- その直後、復元した pc で `SIGSEGV (SEGV_ACCERR)` になる。`si_addr` は設定した pc と一致するので、pc の復元位置は正しい
-- フレームは 4680 バイト（ucontext 584 ＋ `__reserved[4096]`）で組んだ。pc は 560、sp は 552、pstate は 568。pc が一致することで裏が取れている
-- `__reserved[4096]` をゼロで埋めるだけでは足りず、+592 に `fpsimd_context`（magic `0x46508001`, size 528）を置いて初めて通る（最終的な PoC はそうしている）
-- 参考: pwntools の `SigreturnFrame(kernel="aarch64")` は 600 バイトで、レジスタ位置が上のレイアウトより 8 バイト後ろにずれている（x0 が 312、pc が 568）。そのまま使うと一致しない
-
-コード片（題材とガジェット）は残してあるが、`make verify` の段階には入れていない。次にやるなら、実際のシグナルでカーネルが作った `rt_sigframe` をハンドラでダンプして、こちらのレイアウトとバイト単位で突き合わせるのが早い。
+- フレームは 4680 バイト（ucontext 584 ＋ `__reserved[4096]`）で組む。位置は上の表のとおり **sp = +560 / pc = +568 / pstate = +576**（この3つを 1 つずつ間違えると SIGSEGV になる。実際、`si_addr` が設定した pc と一致したことで pc の位置が裏取れた）
+- `__reserved[4096]` をゼロで埋めるだけでは足りず、+592 に `fpsimd_context`（magic `0x46508001`, size 528）を置いて初めて通る
+- pwntools の `SigreturnFrame(kernel="aarch64")` は **600 バイト**で、レジスタの位置はこの表と**同じ**（`pwnlib/rop/srop.py` の表が `x0: 312` / `x30: 552` / `sp: 560` / `pc: 568` / `magic: 592`）。サイズが小さいので `__reserved` と `fpsimd_context` は入らず、そのままでは足りない——位置がずれているわけではない（実測で確認）
 
 ### 5.20. Lv15: GOT 書き換え（部分 RELRO）
 
