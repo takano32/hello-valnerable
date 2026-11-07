@@ -568,3 +568,64 @@ T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー
   aarch64 は Lv10 が既に `uid=` で判定していて安全、Lv21 が危なかったので
   `echo${IFS}PWNED_DLRESOLVE_AARCH64${IFS}OK` を送って `... OK` で判定する形に直した。
   他アーキで攻撃側がマーカーを送る段階は無し（gadgets.S/rodata 側の文字列は入力に乗らない）
+
+
+## 48人レビュー（4人×12波）で出た候補 — 第1波・第2波
+
+master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い出したもの。**まだ着手していない**。
+番号は T48 から。第3波以降は足していく。重複は統合済み。
+
+### 最優先: CI・検証が「緑のまま壊れる」経路
+
+- **T48** `.github/workflows/verify.yaml:68-72,79-82` — apt の `.deb` キャッシュが**一度も保存されていない**。実測: `gh api repos/takano32/hello-exploit/actions/caches` が `total_count: 0`、成功 run `42315419851` のログも `Download is performed unsandboxed as root ... Permission denied` → `Failed to save`。`~/aptcache` が root 所有で tar できないのが原因。`sudo chown -R "$(id -u):$(id -g)" ~/aptcache` を入れる。実害: インストール工程だけで 14 分（ジョブ 15 分 48 秒の 89%）
+- **T49** 夜間 run `42308096825`（schedule, `dd390ad`）が **failure**。x86_64 脚の Lv15 が 9/10 で、失敗ログは `levels_x64/lv15_got_overwrite.py:157` の `io.sendline(b"id")` が `EOFError`（対象が先に落ちている）。push ゲートは `QUICK=1` で1回しか回さないので、緑に見えていた。原因の特定と、`run10` が**失敗した回**のログを出す修正（現状は常に `_1.log` を tail する）
+- **T50** `verify_x64.sh:101` — Lv1 だけ `grep -qF -- "$(marker_of Lv1)"` 直書きで marker 空ガードが無い。marker が空だと `grep -F ""` は非空ログに必ず一致し、**Lv1 が無条件 PASS**（スタブで実演済み）。T17 の修正がこの呼び出し口に漏れている
+- **T51** `verify_x64.sh:104-113` — 非 x86_64 ホストで**失敗理由を問わず SKIP**。Lv1 が Traceback で落ちても `SKIP Lv1` / `ALL PASS` / exit 0（実演済み）。SKIP の条件に「qemu のマップ根拠があり Traceback が無い」を足す
+- **T52** `tests/test_no_binaries.py:41-43` — `re.findall(r"-o\s+(hello[A-Za-z0-9_]*)", makefile)` が **0 件**（実測 `grep -c -- "-o hello" Makefile` = 0、Makefile は `-o $@`）。`missing` が常に空で**このテストは原理的に落ちない**。T12 の再発防止が効いていない
+- **T53** `tests/test_verify_coverage.py` — 検査が片方向。`:88-91` は `repeat - registry` しか見ず missing を見ない（`run10 "Lv12"` を消しても緑）、`:34` の `names.add("Lv1")` が Lv1 ブロック削除を隠す、`:78` の `Lv8` も手で足している。**PASS 数の期待値を誰も見ていない**
+- **T54** `verify.sh:15-17` / `verify_x64.sh:28-29` / `verify_armhf.sh:17-18` — ログ先が `/tmp/hello-verify-<arch>` 固定で、`verify.sh` は毎回 `rm -f`。`tests/test_verify_metatests.py:58-66` は `LOGDIR` を渡さず env を継承するので、**pytest と verify の並行実行で他人のログを読んで偽 PASS/偽 FAIL**（sentinel が消えるのを実演済み）。`LOGDIR=${LOGDIR:-$(mktemp -d …)}` にし、メタテストは `tmp_path` を明示
+- **T55** 「確率要素のある段階」の一覧が台帳に無く**四重管理**。`verify.sh:111`（5 6 10 12 13 14 15 17 19）/ `verify_x64.sh:175-184`（5 6 15 19 18 13 12 22）/ `verify_armhf.sh:104`（1 5 7 10）＋`:132`（Lv8×3）/ `README.md:69,1592,1659`。README は「Lv13 が3回」と書くが実装は **Lv8** が3回で二重に誤り。registry に `flaky: N` を持たせて照合する
+- **T56** `verify_armhf.sh:33-37` — clean せず、`Makefile:131,136-181` が `hello_armhf` の前提に Makefile 自身を入れていない（`make -p -n hello_armhf` で実測）。`-z execstack` や `-O1` を変えても古いバイナリで検証が回る。aarch64 は glob 削除、x64 は `-newer` で回避済み（T15/T37 の armhf 残り）
+- **T57** marker の**部分文字列衝突が11組**（`PWNED_ARMHF_LV1` ⊂ Lv10/11/12/13/15/16/17/19、`PWNED_ARMHF_LV2` ⊂ Lv20/22、`PWNED_AARCH64_LV1` ⊂ `PWNED_AARCH64_LV12`）。verify は `grep -qF`（部分一致）で、`tests/test_markers_unique.py:22-24` は完全一致しか見ない。単独行の marker は `grep -qxF` にし、prefix 非包含をテスト
+- **T58** `verify.sh:160-165` — SKIP 込みでも `ALL PASS (skip=N)` で exit 0。CI のステップ名は「SKIP なし」を要求しているのに強制されていない（`SKIP_LEVELS` が漏れると 21/22 段階で緑）。`skip=0` のときだけ ALL PASS に
+- **T59** `.github/workflows/verify.yaml:110-139` — 早い段階で落ちると後続（クロス / armhf / 反対アーキ）が **skipped**。夜間の x86_64 脚は verify-native で落ち、逆向き aarch64 はその run で一度も走っていない
+- **T60** `verify.yaml:158-167` — `if: always()` は **timeout で強制終了されたジョブには効かない**。実測: run `42215982267` の aarch64 脚は artifact 0 件。ステップ単位の `timeout-minutes` を置いて always() に到達させる
+
+### 検証・テストの穴（緑だが守っていない）
+
+- **T61** `tests/test_verify_metatests.py` の9本が全部 `--quick`。10回集計 / `--repeat` / `--assert-skips` / `SKIP_LEVELS` の経路が**一度も実行されない**（T16/T36 の退行を検出できない）。`--quick` なしの metatest を3本
+- **T62** `verify.sh:140-149` の `--assert-skips` が rc しか見ない。CI の `SKIP_LEVELS=14` で `hello_aarch64_big` 欠落でも「期待どおり失敗」で緑
+- **T63** `verify_armhf.sh` に `--assert-skips` 相当が無い。Lv14/18/21 の「qemu では成立しない」を毎回 `RESULT: SKIP` で出すだけで、通るようになっても気づけない
+- **T64** `tools/verify_all.sh --assert-skips` が x64/armhf に届かない（`verify_x64.sh` / `verify_armhf.sh` に `*)` の default が無く未知引数を黙って捨てる）。`verify.sh:25-38` も同様で、`--assert-skip` の typo で検査が無効になる
+- **T65** `preflight()` が3アーキとも fail-open（`levels_*/common.py`）。checksec 不在・キー不一致・timeout のいずれでも `return True` なので、**registry の expect 21×3 個が checksec 不能時に全滅無検査**になる。実バイナリで1回呼ぶテストと、不能時 False の仕様化
+- **T66** `tests/test_levels_wiring.py:63-66` / `test_levels_x64_wiring.py:67-71` が `hasattr(cli,"main")` だけ。`--list` / `--level` 不正時の exit 2 / `--all` の順序を誰も見ていない
+- **T67** x64 registry の `aslr` が実行に結びつく保証が無い（`spawn` の既定は `no_aslr=True`）。AST で「registry が `aslr:True` なのに `spawn` に `no_aslr` が無い」を検出する（T29 の再発防止）
+- **T68** C の題材が出す証拠文字列とモジュールの判定が結合していない（`lv12_fmt_write.py:66` / `lv07_ret2win.py:62` / `lv18_pie_partial.py:27` / `levels_aarch64/expect.py:79` / `lv04_default_defenses.py:21`）。題材のメッセージを変えると**静かに判定不能**になる。`*.c` を grep する1本で固定
+- **T69** 台帳に無い判定文字列が残っている（`lv18_pie_partial.py:27` の `PWNED_PIE_X64`、`expect.py:79` の `PWNED_AARCH64`）。`tests/test_marker_source.py` は完全一致しか flag しない
+- **T70** `tests/test_sent_marker.py` の走査範囲が狭い — `glob("lv*.py")` で `common.py`/`expect.py` を見ず、`CMD*` という名前の代入しか拾わず、`out.find(marker)` / `re.search(marker, out)` の判定を見ない
+
+### 段階・コードの不整合
+
+- **T71** `levels_aarch64/registry.py:97` と `lv18_pie_partial.py:18` — registry は `aslr: False` なのに実装は既定（ASLR 有効）。x64/armhf の Lv18 は `aslr: True` で**メタデータと実態が逆**
+- **T72** `levels_aarch64/lv13_fork_canary.py:21,23-25,39` — T39 の recvline 堅牢化（15 秒＋`None` 扱い）が aarch64 だけ未反映。timeout で `b""` を返し、遅れて届いた `child exit 0` を偽の当たりとして読む余地
+- **T73** `levels_aarch64/lv14_srop.py:38` — リークした x29 を**ホストの** `[stack]` と比較。qemu 越しのゲストスタックは無名領域（T38）なので 20 回とも skip し、ネイティブ以外で成立しない
+- **T74** `levels_aarch64/registry.py:52` / `expect.py:50-59` — Lv9 が ASLR 有効で 300B しか送らず、4096B で SIGSEGV になる経路を検証していない（x64 は両方確認）
+- **T75** `x64qemu.py:76-90` — `libc_base()` にリトライが無く、起動直後の maps 不在で即 `None`（T45 で `base_of` に入れた修正の片側漏れ）。`realpath` 厳密比較も表記差で取りこぼす
+- **T76** `levels_x64/lv06_read_leak.py:70-78` — リークした libc ポインタを使わず `/proc` maps のベースを採用。docstring の「leak - 0x2a601」と不一致で検算も無い
+- **T77** `levels_x64/lv02_aslr.py:109-137` — `pop_shell_nx()` が `Popen` 後も pty slave を親で保持（T38 の規約外）。子の死の検知がタイムアウト待ちになる
+- **T78** `levels_x64/lv17_mprotect.py:52` — `ELF(f"x64/{BIN}")` が cwd 依存（他は `binary()` の絶対パス）
+- **T79** 死んだコード・未使用 import の掃除（T28 の続き）: `lv10_ret2libc.py:5,30,49`（stage_marker / buf / libc_base）、`lv12_fmt_write.py:27-28`（HIGH 未使用、LOW/HIGH の命名が値と逆）、`lv15:43`（CANARY_IDX）、`lv19:30`（BUF_IDX）、`lv01:46`/`lv05:113`/`lv06:119`（未使用 ELF）、`levels_x64/common.py:32-40`（set_tty）、`levels_aarch64/common.py:4`（sys）、`lv07_ret2win.py:10`/`lv18_pie_partial_blocked.py:10`/`armhfqemu.py:16`（context）、`gadgets_armhf.S:94-96`（`armhf_msg_lv9` は未参照）
+- **T80** docstring と実装のずれ: `lv05_fmt_leak.py:19` / `lv06:25` / `lv15:20` が「固定 0x2a601」と書くが実装は実行時較正、`levels_armhf/lv19_fmt_read.py:4-6,18` は「putchar@got」と書くが実コードに putchar が無く IDX=28 の根拠も「Lv7 と同じ」は誤り（実際は Lv15）
+- **T81** C 側コメントの Lv 番号が台帳とずれ（`hello_armhf_global.c:5` / `pivot.c:6` / `safe.c:5` / `win.c:6` / `fork.c:9` / `read.c:5`）、`gadgets_armhf.S:20` は「Lv9（静的リンク）」だが実際は Lv20
+
+### 文書・ツール
+
+- **T82** `README.md:1987` の `plt0（0x10354）` が実測と違う（要対象バイナリの特定: `hello_armhf_pivot` の `.plt` は `readelf` で 0x103c4）。**armhf が `readme_facts` の対象外だから残った実例**
+- **T83** `tools/readme_facts.py` が armhf を一切見ていない（`README.md:1923` の `win`、`:1954` の `bx sp 0x10488`、`printf@got` など nm/readelf で照合できる値を含む）。`verify_x64.sh` / `verify_armhf.sh` から facts を呼んでいないので x64 側の値（`:857` `stage=0x4040b0` など）も未検査
+- **T84** `Makefile:362` の `lint` が `readme_facts` を呼ぶが lint にビルド依存が無く、CI は `lint` → `warncheck` の順なので **facts が常に全項目スキップで exit 0**（実測ログ「未ビルドなので…スキップ」）。`readme_facts.py:157-161` は全スキップでも 0 を返し、`guarded()` は部分スキップも成功扱い
+- **T85** `README.md:68` の x86_64 状態行が一部 Lv の列挙で、`verify_x64.sh` の現状（Lv8/9/11/12 も PASS）とズレ。`:24` と `:70`/`:1581` で `verify-all` の実測が **86 秒と 69 秒**の二重記載。`:18` の 34 秒は今回 46 秒
+- **T86** `tools/check_readme.py:117,133-134` が CWD 依存（repo 外から叩くと `FileNotFoundError` の traceback、CWD に同名ファイルがあると偽 PASS）。`:77-87` の段階数検査は散文パターン9本決め打ちで、**うち2本は現在0ヒット**（文言を変えると無言で停止）
+- **T87** `tools/` の重複と死んだコード: アーキ列挙が4箇所（`readme_facts.py:28-34` は未使用の `BINS`、`check_readme.py:49-51,72-74`、`list_stages.py:19-21`、`verify_all.sh:14`）、`readme_facts.py:63-64` の `kib()` 未使用、`list_stages.py:66-67` が未知フラグを黙って無視
+- **T88** `Makefile` — `X64BINS`（`:186-188`）が `VARIANTS`（`:127`）の写経で現在は一致だが、片方だけ足すと `x64/` にコピーされず鮮度判定（`x64/hello_vuln` のみ）をすり抜ける。`lv`/`x64lv`/`armhflv`（`:328-335`）にバイナリの前提が無い。`clean`（`:258-264`）が `.x64build` / `.ruff_cache` を消さない
+- **T89** リポジトリ衛生 — `.ruff_cache` が `.gitignore` に無い（ruff 自身の `.gitignore` に頼っている）、`/x64/` を丸ごと ignore（`:44`）、core 系 4 行が重複、shebang 付き 0644 が 15 本 / 0755 が 9 本。`.git` 履歴に core ダンプ 8 本（約 84.6MB）が残り `git gc` 未実施
+- **T90** CI の細部 — `verify.yaml:45` のコメントが「45 分」のまま（実際 60）、`:128-131` の反対アーキの説明が古い（19 PASS + SKIP 2 → 実際 20 PASS + SKIP 1）、`permissions:` が無い、`actions/cache@v4` の Node20 警告、`timings.tsv` が aarch64 だけ、`verify_x64.sh`/`verify_armhf.sh` がログを掃除しない、`make clone-check` を CI が回していない
