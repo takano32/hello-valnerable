@@ -96,10 +96,10 @@ done
 if [ "$quick" -eq 0 ]; then
     echo "== 10回の再現性 =="
     echo "  Lv1  決定論的（毎回同じ）"
-    echo "  Lv5  canary のバイトに空白が入ると scanf で切れるので、プロセスごとやり直す"
-    echo "  Lv7  canary + 書式文字列で GOT を書く（同じくやり直しが入る）"
-    echo "  Lv8  fork サーバの canary 総当たり（乱数なので回数がばらつく）"
-    echo "  Lv10 GOT を %s で読む（libc のアドレスに空白が入ると撃ち直す）"
+    echo "  Lv5  書式文字列のリーク。canary のバイトに空白が入ると scanf で切れるので、プロセスごとやり直す"
+    echo "  Lv7  番外 ret2win。canary も PIE も無いので決定的なはずだが、念のため集計する"
+    echo "  Lv8  番外 safe。%255s で切り詰められるので溢れない（3 回だけ）"
+    echo "  Lv10 ret2libc。libc のアドレスに空白が入ると撃ち直すので回数がばらつく"
     # 引数なしの10回（速い段階）。Lv8 だけは1回 2〜3 秒かかるので 3 回にとどめる。
     for lv in 1 5 7 10; do
         marker=$("$PY" -c "from levels_armhf import LEVELS; print(LEVELS['Lv$lv']['marker'] or '')" 2>/dev/null)

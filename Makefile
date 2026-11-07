@@ -45,8 +45,9 @@ VULN_NX_CFLAGS = -fno-stack-protector -no-pie -O0 -g
 
 # 書式文字列バグ版。デフォルト防御フル(Canary/NX/PIE/Full RELRO)のままビルドする。
 FMT = hello_fmt
-# Lv15 相当: 部分 RELRO（GOT が書ける）。Ubuntu/Debian の gcc は既定で -z relro を
-# 渡すので、-z lazy を明示して初めて GOT が書き込み可能なまま残る。
+# Lv15 相当: 部分 RELRO（.got.plt が書ける）。Ubuntu/Debian の gcc は既定で -z now を
+# 渡すので、-z lazy を明示して初めて遅延解決スロットが書き込み可能なまま残る
+# （-z relro 単独では .got.plt は元々書ける）。
 FMT_LAZY = hello_fmt_lazy
 # Lv22: FORTIFY_SOURCE。Ubuntu の gcc は -O1 以上で _FORTIFY_SOURCE=2 を自動定義するが、
 # 暗黙に任せず明示する（どの環境でも同じ意味になるように）。printf は __printf_chk になり、
@@ -357,7 +358,7 @@ lint:
 	else \
 	    echo "shellcheck が無いのでシェル検査はスキップ"; \
 	fi
-	/usr/bin/python3 -m compileall -q *.py tests/ tools/
+	/usr/bin/python3 -m compileall -q *.py tests/ tools/ levels_aarch64/ levels_x64/ levels_armhf/
 	/usr/bin/python3 tools/check_readme.py
 	/usr/bin/python3 tools/readme_facts.py
 

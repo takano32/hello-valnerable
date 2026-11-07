@@ -68,7 +68,7 @@ def gadget_address(name: str = "hello_armhf") -> int:
     """ビルド済みバイナリから `armhf_jump_sp` のアドレスを読む（食い違いの検出用）。"""
     out = subprocess.run(
         ["arm-linux-gnueabihf-nm", binary(name)],
-        capture_output=True, text=True, check=True,
+        capture_output=True, text=True, check=True, timeout=20,
     ).stdout
     for line in out.splitlines():
         parts = line.split()
@@ -88,7 +88,7 @@ def elf_facts(name: str) -> dict:
 
     def run(*args) -> str:
         return subprocess.run(["arm-linux-gnueabihf-readelf", *args, path],
-                              capture_output=True, text=True, check=True).stdout
+                              capture_output=True, text=True, check=True, timeout=20).stdout
 
     hdr = run("-hW")
     pie = "yes" if re.search(r"Type:\s+DYN", hdr) else "no"
@@ -116,12 +116,14 @@ def checksec(name: str) -> dict:
     """checksec --output=json を読み、読めない環境では readelf に落ちる。"""
     try:
         cp = subprocess.run(["checksec", "--file=" + binary(name), "--output=json"],
-                            capture_output=True, text=True)
+                            capture_output=True, text=True, timeout=20)
         if cp.returncode == 0 and cp.stdout.strip().startswith("{"):
             return list(json.loads(cp.stdout).values())[0]
         log.warning(f"checksec が {name} を読めない（rc={cp.returncode}）。readelf で代替する")
     except FileNotFoundError:
         log.warning("checksec が無い。readelf で代替する")
+    except subprocess.TimeoutExpired:
+        log.warning("checksec が 20 秒で返らない。readelf で代替する")
     return elf_facts(name)
 
 

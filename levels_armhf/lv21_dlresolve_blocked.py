@@ -22,7 +22,7 @@ def run() -> bool:
     name = "hello_armhf_pivot"           # .bss に 4KB 読める題材
     elf = ELF(binary(name), checksec=False)
     out = subprocess.run(["arm-linux-gnueabihf-readelf", "-SW", binary(name)],
-                         capture_output=True, text=True).stdout
+                         capture_output=True, text=True, timeout=20).stdout
     def addr(sect):
         for line in out.splitlines():
             parts = line.split()

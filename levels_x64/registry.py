@@ -128,7 +128,8 @@ LEVELS = {
     },
 }
 
-# 実行順（verify_x64.sh と同じ並び）
+# 実行順。**講義番号順（Lv1…Lv22）で、verify_x64.sh の教育順とは違う**
+# （verify_x64.sh は Lv17→Lv14 のように前提の順で回す。`--all` は番号順）。
 # 並びは講義番号（lessons.py）の順。x64 は Lv10（ret2libc）と Lv11（ROP チェーン）を
 # 独立段階にせず、Lv3/Lv5（ret2libc）と Lv20（ROP で syscall）で兼ねている。
 # 講義10（ret2libc）は Lv3 が兼ねる（x64 は NX の対照と ret2libc が同じ題材の同じ手順）

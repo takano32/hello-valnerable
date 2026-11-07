@@ -1117,3 +1117,60 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
 - **T416** `verify.sh:82,93` / `verify.yaml:156,165` — `timings.tsv` を書くが**読むコードがゼロ**。整数秒なので 0〜1秒に潰れ、120s 上限への接近を検知できない
 - **T417** `README.md:1603-1604,1612` — 「281秒/99秒/304→23秒」「2026-10-22〜10-29 の8日連続 success」は絶対値と日付の主張で、`readme_facts`（バイナリ由来）も `check_readme`（段階数・リンク）も見ない。日付は翌日から陳腐化する
 
+
+## 48人レビュー — 第12波（教材の正確さ / コードレビュー / 用語 / CI とローカルの差）
+
+48人の最終波。T48〜T417 に続く。**→ 済み** はこの波で同時に直したもの。
+
+### 教材の技術的正確さ
+
+- **T418** `README.md:148-152,666-667,723` — 「リークが無ければ（カナリア・NX・PIE・ASLR を）一枚も剥がせない」は誤り。**(a) NX は情報漏えいでは剥がれない**（迂回するのはコード再利用で、リークは飛び先解決の都合）。aarch64 Lv3 自身が「.text の固定ガジェットなので NX 無関係」で leak なしに通っている。**(b) リーク不要の突破が同じ教材に4つある**: Lv13 fork canary 総当たり、Lv18 部分書き換え、Lv21 ret2dlresolve、Lv7 ret2win。§0 の一般則が本文と矛盾するので「リークは最も一般的な突破口だが必須ではない」に弱める
+- **T419** `README.md:1490` — 総当たりの算数が3〜4桁ずれ。「2^33 ページ、1秒に100万回でも年単位」→ 実際は **2.4時間**（年単位になるのは約270回/秒以下）。併せて `:1481` の「ページ換算レンジ」は200サンプルの min–max 幅でエントロピーではなく、上限がサンプル数で決まる
+- **T420** `README.md:957,1524` — 位置指定引数の「1 ずれる」の機序が**逆向きに誤り**。主張は「glibc の位置指定は書式自身を数に入れる」。実測では `hello_aarch64_fmt` で **41個目の `%p` と `%41$p` が同値**（`0xacf2d4a28ea7b700`）、`hello_fmt` でも 39個目 = `%39$p`。本当の差は**ビルド差**（`-O1` の `hello_fmt_fortify`=38番目、`-O0` の `hello_fmt`=39番目、aarch64 fortify=40、aarch64 -O0=41）。別バイナリの2つの測定を「同じ引数の別表記」として比べていた
+- **T421** `README.md:1200,995` — 「カナリアはスタックの配列専用」は既定ビルドで偽。実測（`-O0`、`fs:0x28`）: `-fstack-protector`=char 配列のみ／**`-strong`（Ubuntu 既定）=アドレスを取ったスカラも対象**／`-all`=全関数。`:284` で自ら「distro は `-strong` を既定化」と書いているのに `:1200` は断定。結論（グローバル配列に付かない）は正しいが**理由が違う**（フレームを守るので隣接グローバルは対象外）
+- **T422** `README.md:134-136,1169` — PIE と ASLR の混同。`:134` は PIE が「配置を毎回ランダム化」と書くがランダム化はカーネル ASLR の仕事、`:135` の ASLR 行は実行ファイルを含めていない。`:1169` の見出し「ASLR が効くのは PIE のときだけ」は一般には偽（PIE でなくてもスタック・libc・heap は動く。Lv2/Lv13 の成立自体がそれ）
+- **T423** `README.md:954-956,1525` — FORTIFY の効果範囲を断定しすぎ。`__printf_chk` の `%n` 検査は**書式文字列が書き込み可能領域にあるとき**だけ。実測（`-O1 -D_FORTIFY_SOURCE=2`）: `.rodata` の書式 `printf("A%n", &x)` は **x=1・abort せず**、スタック上の書式だけ `*** %n in writable segments detected ***`。また FORTIFY は溢れ自体は止めない（Lv22 は canary 併用なので、止めたのがどちらか切り分けられない）
+- **T424** `README.md:337` — 「保存 LR を溢れで上書きできる点は x86 と同じ」が自著の実測と矛盾。`stp x29,x30,[sp,#-272]!` では保存ペアは**バッファより低い**アドレスで、同一関数内の上方向溢れでは届かない（`:456-465` と `:1029` が正しくそう書いている）
+- **T425** `README.md:30,417` — 「1個の同じバグ」「ソースには一切手を加えず」は Lv5 以降で崩れる（`printf(buf)`, `read`, global, `win` と題材が変わる）。緩和策だけを変えた対比ではなく**脆弱性クラスを変えている**ので、「緩和策しだいで結果が変わる」の結論が交絡する
+- **T426** `README.md:1347,1360` — 「NX は実行時に外せる」が mprotect(PROT_EXEC) の拒否環境（PaX MPROTECT、SELinux execmem）を無視。同じ README の `:282,331` でそれらを挙げている
+- **T427** `README.md:768` vs `:1321` — 「`system` は6バイト値なので2バイトずつ」→ 3回のはずが「4回」。実装は `halves_of(value, 4)` で4回（上位2バイトを0で上書き）。aarch64 Lv15 は「3ハーフワード」で不統一
+- **T428** `README.md:1956` — アーキ間のオフセット比較が別段階・別目的の数値を混ぜている（72 は Lv13/Lv18 の fork 用 saved RIP、272 は Lv11 のシェルコード開始位置）。Lv1 の対応値は x64=264 / aarch64=264
+
+### コードレビュー（他人のコードとして）
+
+- **T429【済み】** `levels_armhf/common.py:69,90,118` / `lv21_dlresolve_blocked.py:24` — `subprocess.run` に **timeout が無かった**（aarch64 と x64 は `timeout=20`）。cross ツールが固まると preflight が無期限に待ち、外側の `timeout 120` だけが発火して「段階が落ちた」形になり理由が消える。`elf_facts` は preflight 1回で readelf を5回起動するので待たされる確率も5倍。**timeout=20 を追加し、checksec は `TimeoutExpired` を捕まえて readelf に落とす**ようにした
+- **T430** `levels_armhf/lv14_srop_blocked.py:29-30` — ここだけ `qemu-arm` を自前起動（他21段階は `armhfqemu` 経由）。(a) PATH 解決なので `qemu-arm-static` しか無い環境で `FileNotFoundError`、(b) sysroot 直書きで `armhfqemu.LIB` と二重管理、(c) **この段階の SKIP の根拠そのもの**（`errno=513` の `-strace` 出力）が helper の外の前提に乗る
+- **T431** `levels_x64/lv04,05,06,07,02` — `p.kill()` が18箇所、`p.wait()` が0箇所。実測で **5個中5個が `Z`**（`del` 後も1個残る）。lv05 は1段階で最大20 attempt、`--all`/`--repeat` は同一プロセスなので同時ゾンビが数十になり、Lv13 の fork サーバと重なると pid 上限で `EAGAIN` → 原因と無関係な FAIL
+- **T432** `levels_aarch64/common.py:13` / `levels_x64/common.py:29` — import 時の global `context` 書き換え。実測: `levels_armhf.common` の後に `levels_x64.common` を import すると `asm("svc #0")` が **PwnlibException: no such instruction**、逆順では `asm("jmp rsp")` が unknown mnemonic。防御しているのは `levels_armhf/common.py:57` の `context.local` だけ。現状2アーキを1プロセスで import する経路は無いので**潜在**だが、横断ランナーを足した瞬間に落ちる
+- **T433** `levels_x64/common.py:69-70,80` — `read_for` の期限が `time.time()`（wall clock）。NTP のステップで時計が進むとリーク読みが途中で打ち切られ偽 FAIL、戻ると `t` 以上に粘る。`time.monotonic()` にすべき
+- **T434** `levels_aarch64/lv13_fork_canary.py:29-41` / `levels_armhf/lv13_fork_canary.py:41-58` — fork 上限が無い（x64 だけ `MAX_FORKS = 4000`）。aarch64 は `recvline(timeout=3)` なのでサーバが沈むと最悪 **1,792 × 3秒 ≒ 89分**
+- **T435** `levels_x64/lv18_pie_partial.py:69-77` — T39 型の取り違えが残る。`recvline` が空だと `verdict=None` のまま次へ進み、**前の候補の `child signal/exit` 行を次の候補の応答として読む**（当たった候補番号の表示がずれる）
+- **T436** `levels_aarch64/expect.py:42` — `io.close()` が Lv8 経路にしか無い（Lv9/Lv7/Lv1-4 と per-stage ガジェットは close せず return）。CPython の参照カウント頼みで、トレースバックがフレームを保持すると qemu が残る
+- **T437** `levels_x64/lv04_default_prot.py:50-62` / `lv06_read_leak.py:57-111` / `lv07_ret2win.py:42-58` — pty master の try/finally 不在（T277 は lv05 のみ）。master は int fd なので GC では閉じない
+
+### 用語・概念の対応
+
+- **T438【済み】** `levels_x64/registry.py:131` / `exploit_x64.py:7` — 「実行順（verify_x64.sh と同じ並び）」が**偽**。`ORDER` は番号順 `Lv1…Lv9, Lv11…Lv22`、`verify_x64.sh:115-146` は教育順 `Lv1,2,…,7,17,14,15,19,8,9,11,12,20,16,21,13,18,22`（Python で比較して False）。コメントを「番号順で、verify_x64.sh の教育順とは違う」に修正した
+- **T439** `lessons.py:5-6` / `README.md:1535` — 「armhf の Lv15 は FORTIFY / Full RELRO の陰性対照」が誤り。実体は `lv15_got_overwrite`（FORTIFY は Lv22、Full RELRO の陰性対照は Lv4）。しかも同じ §6 の表 `README.md:1553` は「部分 RELRO の GOT 書き換え | Lv15 | Lv15 | Lv15」と正しく書いており**同一節内で矛盾**
+- **T440【済み】** `verify_armhf.sh:99-102` — 10回集計の説明が旧番号（「Lv7 canary+書式文字列で GOT」「Lv8 fork 総当たり」「Lv10 GOT を %s で読む」）。現行は Lv7=ret2win、Lv8=safe %255s、Lv10=ret2libc。ループは `1 5 7 10` のままなので**4行中3行が実行内容と食い違い**。実際の段階に合わせて書き直した
+- **T441** `exploit_aarch64.py:3,40-43` — docstring が存在しないパッケージ名を指す（`exploit.py` / `exploit_aslr.py --nx` / `levels/`）。実体は `exploit_x64.py` と `levels_aarch64/lvNN_*.py`。新規読者がここを雛形にすると迷う
+- **T442** `skip` キーが3アーキで3つの意味を持つ: x64 Lv1（実行して成功時だけ SKIP 表示・失敗時は FAIL）／armhf Lv14/18/21（`*_blocked` を実行して「不可能」を実証、成功＝SKIP）／aarch64（キー自体が無く、飛ばすのは `SKIP_LEVELS`）。README も `:1539` と `:1562-1566` で2義に使い、`:1595` では全アーキ共通のように書く
+- **T443** 「デフォルト防御フル」の構成が3通り（`:41-43` は RELRO なし／`:713` は Full RELRO で ASLR あり／`:51` は FORTIFY 込みで ASLR なし）。さらに Lv1 は「緩和策を全部外す」だが checksec は `Partial RELRO`（`:433`）で、台帳も `relro: partial`
+- **T444** 「GOT」が `.got` / `.got.plt` / pwntools の `elf.got` を混同。実測（Partial RELRO）: aarch64 の `.got` 0x1ffb0–0x1ffe8 は RELRO 範囲 0x1fdb0–0x20000 の**内側**、書けるのは `.got.plt` 側の 0x20030。x64 も同様（`.got` 0x3fc0–0x3fe8 は内側、`printf@got` 0x4010 が外）。armhf だけ `.got` 全体が RELRO 外
+- **T445【済み】** `Makefile:46-49` vs `README.md:1312` — GOT が書ける理由が逆。Makefile は「Ubuntu の gcc は既定で `-z relro`」、README は「既定で `-z now`」。実測は **`-z now`**（既定=Full RELRO、`-z lazy` で Partial）。`-z relro` 単独では `.got.plt` は元々書ける。Makefile のコメントを `-z now` に直し、`.got.plt` と書き分けた
+- **T446** `lessons.py:27` / `README.md:1549` — 講義名「ROP チェーンで syscall を組む」が x64/armhf では syscall を組んでいない（x64 Lv11 は `puts` を呼んで main へ戻る、armhf も libc の `puts`）。**2/3 は libc 呼び出し**
+- **T447** `levels_x64/registry.py:4` — 「`aslr` は段階の前提（ASLR を**切って**走らせるか）」が実装と逆（`aslr: True` → `no_aslr=False` = ASLR **有効**）
+- **T448** `levels_aarch64/registry.py:7` — 「`marker` が None の段階は『落ちないこと』を見る」だが、全22段階が文字列 marker を持つ。`verify.sh:74-80` は空 marker を FAIL にするので None は契約として成立しない（`expect.py:13-25` の旧設計の残骸）
+- **T449** `README.md:1750` — 「両アーキで同じ規則」表が aarch64 の `ORDER` を落としている（T46 で追加済み）。見出しの「両アーキ」も3アーキ目を同じ規則に含める `:1749` と不整合
+- **T450** `expect` が2概念（registry の「緩和策の期待値」と、`levels_aarch64/expect.py` の「段階ランナー」）。`--list` や台帳を読む人には同じ語で別物
+
+### CI とローカルの差
+
+- **T452【済み】** `Makefile:360` — `compileall` の対象が `*.py tests/ tools/` で **`levels_*/` が抜けていた**。lint 単体の緑は「3アーキの段階実装が構文を通る」を意味しない（露見は `make test` の import まで）。3ディレクトリを追加した
+- **T453** `tools/verify_all.sh:28-54` — CI はこのスクリプトを**一度も呼ばない**（`grep -n verify_all .github/workflows/verify.yaml` = 0）。3並列・`FAIL=[1-9]` 集約・`.verify-all/*.log` というローカル主入口のロジックは CI の守備外で、壊れても CI は緑
+- **T454** `Makefile:411-429` — `make tools`（`sigframe_dump.c` / `_x64.c` / `_armhf.c`）はどの目標からも依存されず、CI は `cet_probe.c` だけ直接ビルド（`verify.yaml:149-150`、しかも `continue-on-error`）。3本のコンパイル退行は lint/test/verify を全部すり抜ける
+- **T455** `Makefile:354-362` — workflow YAML の静的検査が無い（actionlint/yamllint の参照0件）。parse 不能だと run が作られず「赤」にならないので、壊れた検証経路が無言で残る
+- **T456** `Makefile:342-351` — `warncheck` にメタテストが無い（`grep -rn warncheck tests/` = 0）。T14 の再発防止が人力のみ
+- **T457** `verify_armhf.sh:19-31` — `QUICK` 環境変数を見るのは `verify.sh:39` と `verify_x64.sh:54` だけで armhf は引数のみ（`grep -c QUICK` = 0）。CI は引数で渡すので露見せず、ローカルで `QUICK=1` を env で渡すと10回集計まで走る
+- **T458** `levels_x64/lv18_pie_partial.py:1-20` — docstring の前提「ベースはプロセスごとに変わる／20回で11通り」は qemu 越しでは成立しない（実測 `qemu-x86_64` で `&main` が 3/3 `0x555555557149`、bits12-15=0）。armhf は同じ制約を skip 理由に明記するが x64 は無言 → **ローカル緑は native の証拠にならない**（CI の x86_64 脚だけが前提を満たす）
+
