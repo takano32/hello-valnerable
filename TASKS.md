@@ -793,3 +793,64 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
 - **T201** 多数の helper/test 関数に docstring が無い（モジュール docstring は充実しているが関数単位の意図が欠ける）
 - **T202** `conftest.py` が無く、`ROOT`/`sys.path.insert` のボイラープレートが 15+ ファイルに重複。共通 fixture 化で保守性が上がる
 
+
+## 48人レビュー — 第6波（Makefile / CI設計 / README入門者視点 / git履歴）
+
+第1〜5波の T48〜T202 に続く分。**まだ着手していない**。
+
+### Makefile
+
+- **T203** `Makefile:195` — `for f in $(X64BINS); do cp .x64build/$$f x64/$$f; done` は最後の `cp` の終了状態だけを返す。途中の1本が欠けても recipe が成功扱い。`set -e` か一括 `cp`
+- **T204** `Makefile:191` — `x64` が `rm -rf .x64build` と `mkdir -p x64` を同一 recipe で実行。並列 `make x64` / `make clean x64` で破壊的競合（T166/T168 の延長）
+- **T205** `Makefile:201-316` — バイナリ規則が `Makefile` を前提にしていない。T56 は armhf のみ指摘だが、x86/aarch64 規則も `CFLAGS`/`VULN_CFLAGS` の変更を検知できない（T56 の一般化）
+- **T206** `Makefile:258-264` — `clean` の境界が曖昧。`rm -rf $(TOOLDIR)` / `rm -rf x64` が生成物以外も削除し、一方で `.x64build`、`*.pyc`、`core`（`*.core` はあるが `core` なし）は残る
+- **T207** `Makefile:260,414-429` — `tools` 規則の `mkdir -p $(TOOLDIR)` が各 prerequisite で走り、`clean` がディレクトリごと削除。ディレクトリターゲット/order-only prerequisite で mkdir 競合を解消すべき
+- **T208** 暗黙ルール — `.SUFFIXES:` / `MAKEFLAGS += -r` がなく、組み込み `%: %.c` / `%: %.S` が欠落規則を誤って補完し、誤ビルドを隠す余地
+- **T209** `Makefile:328-335` — `lv`/`x64lv`/`armhflv` は LV 未設定時に `--level` が空になり、引用も `--level $(LV)` と `--level="$(LV)"` で不統一
+- **T210** `Makefile:1-2` — `CC = cc` / `CFLAGS = -Wall` が環境変数を上書きする。`?=` のほうがツールチェーン差し替えに安全
+- **T211** `Makefile:293-294` — `AARCH64_PIE_BRUTE` はコメント上 PIE 有効だが recipe に `-fPIE -pie` がなく、コンパイラ既定 PIE に依存
+- **T212** `Makefile:264` — `find ... -exec rm -rf {} +` が走査中にディレクトリを削除し、並列/再実行で警告や取りこぼしの余地
+
+### CI 設計
+
+- **T213** `.github/workflows/verify.yaml:99-155` — lint/test/native/cross/CET が 1 ジョブに直列。`make lint` が落ちると native/cross が skipped になり、アーキ横断の検証が消える。ジョブ分割（lint/unit-test を gate job 化）
+- **T214** `.github/workflows/verify.yaml:75-86` — 両 runner が x86_64/aarch64/armhf の全 cross toolchain を apt install する。native runner に不要な cross gcc/libc/binutils が入り、初回 apt と runner 分を増やす。matrix.arch ごとに package list を分ける
+- **T215** `.github/workflows/verify.yaml:67-73` — apt cache key が workflow hash だけで runner image/package version を含まない。restore-keys で古い .deb を復元すると apt index と不整合になり得る
+- **T216** `.github/workflows/verify.yaml:158-167` — artifact に `retention-days` がなく既定 90 日保持。CI ログは短期で十分なので保持期間を短くしてストレージ cost を抑える
+- **T217** `.github/workflows/verify.yaml:88` — apt に pwntools が無い場合の `pip install --break-system-packages pwntools` がキャッシュされず、冷たい fallback が 149 秒級になり得る。pip cache または uv を導入
+- **T218** `.github/workflows/verify.yaml:32-34` — concurrency group が `workflow_dispatch` 全 run を同一グループに直列化し、PR 更新時も queued run が溜まり得る。event 別に分ける
+- **T219** `.github/workflows/verify.yaml:48-53` — `runs-on` が GitHub-hosted 固定で self-hosted runner の前提が未整理。runner 選択を入力/環境で切り替えられるようにする
+- **T220** `.github/workflows/verify.yaml:12-23` — docs-only 変更でも全 push/PR で heavy CI が走る。paths filter で README facts/lint に必要な範囲だけ走らせる
+- **T221** `.github/workflows/verify.yaml:47` — `fail-fast: false` により一方 arch が落ちても他方を最後まで走らせる。push ゲートでは早期停止で runner 分を節約できる一方、cross-arch 結果を失うトレードオフを明示する
+- **T222** `.github/workflows/verify.yaml:144-155` — CET 計測ステップが `continue-on-error: true` で gate に反映されない。測定専用なら artifact/id を残し、回帰の検出経路を明確化する
+- **T223** `.github/workflows/verify.yaml:160-167` — artifact 名が arch のみで step/test 単位の分離がなく、triage に `/tmp/*.log` 横断 grep が必要。job/step ごとの artifact に分ける
+- **T224** `.github/workflows/verify.yaml:75-89` — Python 依存が apt/pip の固定版に依存し、uv lock がない。再現性と速度の観点で依存固定を検討
+
+### README 入門者視点
+
+- **T225** `README.md:34-55` — 難易度のはしごが「0. 前提知識」より前にあり、Canary/NX/PIE/ASLR/RELRO/GOT/PLT などの用語が定義前に登場する
+- **T226** `README.md:65-71` — 「いまの状態」も同様に Lv/アーキ略称が定義前に出る。最低限の凡例/短い用語集を冒頭に置くか、§0 を前倒し
+- **T227** `README.md:77,80,82,83` — 目次アンカーが見出し実体と不一致/表記揺れ（括弧・スラッシュ・「版」vs「を」・Lv範囲）。特に 83 行目 TOC は「Lv1〜Lv22」を含むが見出し (1011) は含まない
+- **T228** `README.md:191,2054` — コードブロックのフェンスが言語未指定（代表2箇所）。コマンド断片を含むブロックは `console` 等の指定がないとコピー/ハイライトが崩れる
+- **T229** `README.md:60,289,1472,1618` — 1段落 400+ 字が4箇所。表/箇条書きに分割した方が読める
+- **T230** `README.md:92` — 用語表はあるが独立した用語集/略語索引がない。GOT/PLT/ROP/SROP/FORTIFY/qemu/pwntools 等の逆引きが欲しい
+- **T231** `README.md:21,354` — 「qemu」「cross build」が付録Dにしか詳細がなく、§3 で参照のみ。入門者は環境準備の段階で迷う
+- **T232** `README.md:100,117,478,577,594,645,683,701,825,851,916,965,981,1434,2043,2065` — ASCII図フェンス（未指定）は図として有効だが、言語タグ `text` を付けるとレンダラの扱いが安定
+- **T233** `README.md:29,398,1011` — 「学べること/到達目標」が抽象的で、章ごとの前提・到達目標の明示が弱い
+- **T234** README 全体 — `x64`/`x86_64`、`aarch64`/`AArch64`、`armhf`/`ARM32` の表記揺れ。索引/凡例で統一
+- **T235** `README.md:1675` 以降 — 付録C が長大で、失敗集と本編の境界が曖昧。初心者には「読まなくてもよい」目印があるとよい
+
+### git 履歴・ hygiene
+
+- **T236** git 履歴に core ダンプ 8 本が残存（commit `f99ca5fd` で追加、`5a50cbd` で削除済みだが blob は到達可能のまま、約 8×11MB）。`.git/objects` 24MB の主因。`git filter-repo --path-glob 'qemu_*.core' --invert-paths` + gc で除去
+- **T237** loose object の異常蓄積・未 repack — `git count-objects`: loose 1451 / 24MB、pack は 1 本 98 objects / 105KB、commit-graph 無し。`git gc` 未実施
+- **T238** `.gitignore` の事後対応 — `*.core` は `5a50cbd` で追加。生成物混入の再発防止がコミット後の対処になっており、clone_check.sh が後から追加された経緯と整合
+- **T239** `.gitattributes` 未配置 — LF/CRLF は現状 0 件（全 LF）だが規約が未固定。`* text=auto eol=lf` を追加推奨
+- **T240** コミットメッセージ規約の不統一 — 198 件中 `type:` 形式 95 件、前置詞なし 103 件；`armhf:`/`aarch64:`/`x64:` を type として使用；scoped は 3 件のみ；subject 72 文字超が 79 件（最大 208 文字）。自動 changelog/ツール連携が困難
+- **T241** 巨大コミット — `0d59e9f` (50 files), `8c74b6b` (45), `eb21786` (31), `9e01b01` (27), `6caccae` (20) 等。レビュー粒度・bisect トレーサビリティ低下（多くはリネーム/再編成）
+- **T242** README.md 200KB が追跡・版管理 — 履歴に ~200KB 版が複数。履歴肥大の副次要因；分割 or 生成物化の検討
+- **T243** 署名・フック無し — commit 署名 `N`、active hooks 0。信頼性/整合性の弱さ（教育リポジトリとしては許容範囲）
+- **T244** タグ 0 件 — 198 コミットでマイルストーン未記録。リリース点の識別が困難
+- **T245** dangling blob 4 件（`07d064e`, `efa3369`, `00c5bb7`, `6aaf1c1`、各 ≤200KB）— `git gc` で消える
+- **T246** ブランチ名 `master`（`main` 未使用）— 任意
+
