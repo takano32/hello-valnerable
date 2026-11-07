@@ -681,3 +681,50 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
 - **T123** `README.md:1647-1648` — binfmt 登録の有無で見え方が変わる（登録済み: qemu に横取りされ rc=255、未登録: `Exec format error` rc=126）ことが書かれていない
 - **T124** `tools/clone_check.sh:33-41` が README のコマンド列を検証していない（make/verify/lint/test/list のみ）。T91〜T97 はここを素通りした。初回体験の再発防止に一番効く追加点
 - **T125** `README.md` §3 の venv 説明が誤り（**今回の自分の誤り**）— 「`checksec` と `ROPgadget` は pwntools の wheel に同梱」は誤り。実測: pwntools 4.15.0 の console script は `pwn` の1本だけ、`ROPgadget` は別ディストリビューション、`/usr/bin/checksec` は Debian パッケージ由来。**修正済み**（`pwn checksec` が使えることを書いた）
+
+
+## 48人レビュー — 第4波（技術的正確性 / コード品質 / 移植性 / 教材設計）
+
+第1〜3波の T48〜T125 に続く分。第4波は4人。**まだ着手していない**。
+
+### README の技術的説明が実測と食い違う（第5章）
+
+- **T126** `README.md:1149,1244`（5.10/5.12）— `buf = x29 - 280` と書いているが、Lv10 が使うのは `hello_aarch64_read` で、その `vuln` のフレームは `x29 = sp` / `buf = sp+8`（実測 disassemble）。subagent 指摘: **実測未確認**（lv10 が `buf = x29 - 280` の前提で `buf+288` を saved x30 として扱い、PASS しているため、内部的に整合している可能性もある。要確認）
+- **T127** `README.md:1031`（5.1）— 「300/600/5000 バイトで正常終了」と書いているが、subagent は「300 バイトから bus error」を主張。**実測未確認**（T92 の aarch64 バイナリ問題と関連、要再現）
+- **T128** `README.md:1265-1311`（5.19）— 前半は SROP 成功ログ、後半は「現状は通っていない / verify 未収録」と矛盾。実測 `./exploit_aarch64.py --level Lv14` は **PASS**、registry にも Lv14 登録済み。qemu だけ SKIP。ネイティブでは動作するという整理に直す
+- **T129** `README.md:1027`（5.1）— `stp x29, x30, [sp, #-272]!` の説明を `main` に帰属させているが、この prologue は `vuln` のもの（`hello_aarch64.c` の `main` は最小フレーム）
+- **T130** `README.md:1303`（5.19）— 「make verify の段階には入れていない」とあるが、実際には Lv14 は registry/verify 対象（qemu での SKIP のみ）。古い作業メモの残骸
+
+### コード品質（Python/C/asm）
+
+- **T131** `levels_x64/lv17_mprotect.py:50-55` — `g = lambda n: ...` がループ変数 `pie` を閉包で参照（B023）。gadget アドレスが意図せずズレるリスク
+- **T132** `levels_armhf/common.py:132` の preflight だけ `checksec` 失敗で `False`、`levels_aarch64/common.py:36` / `levels_x64/common.py:116` は `True`（スキップ）。契約が不一致
+- **T133** `levels_armhf/common.py` 末尾の `libc_base` は失敗時に `RuntimeError`、他アーキは `None`。戻り値型が揺れる
+- **T134** `entropy.py` — aarch64 で `spec["spawn"] = q.process`、x64 は `q.spawn`、armhf 未対応。`_mapping_base` が `base_of`/`libc_base` と重複（※ `entropy.py` の実在は要確認）
+- **T135** `levels_x64/lv05_fmt_leak.py:61` / `levels_aarch64/lv06_read_leak.py:47` — 広い `except Exception` でリーク解析失敗を握りつぶし、戻り値形も `(None, reason)` と `None, None` で不揃い
+- **T136** ruff 設定ファイルが存在しない（`pyproject.toml`/`ruff.toml` なし）。default 実行で 276 件。`noqa` の多くは未有効ルール向けの死に指定（`RUF100` 85〜97 件）。`BLE001` 7 / `B023` 4 / `E731` 5 / `F841` 5 / `RUF059` 5 / `C901` 5 / `PLR0911/0915` 6 / `TRY003/EM101/EM102` 多数 / `B904` 1 / `ERA001` 2 が ALL で出る
+- **T137** qemu ラッパの `base_of`/`libc_base`/`_mapping_base` が `/proc/<pid>/maps` 走査を 3 箇所以上で重複。空白バイト集合も `WS`/`WHITESPACE`/`PTY_BAD`/`clean_addr` のタプルで二重定義。`OFFSET = 264` が aarch64 common + x64 6 ファイルに重複
+- **T138** `preflight` シグネチャが `preflight(binary, expect)` / `preflight(binary_name, expect)` / `preflight(name, expect)` で揺れる。`clean`（aarch64） vs `clean_addr`（armhf）の名前・引数型の不揃い
+- **T139** 巨大/複雑: `tools/check_readme.py:check_stage_counts`（C901 13）、`tools/readme_facts.py:main`（16）、`levels_x64/lv15_got_overwrite.py`（189行）、`levels_armhf/common.py`（207行）。`levels_x64/registry.py` の `LEVELS` キーが `ORDER` と不一致の物理順
+- **T140** エラーメッセージの一貫性: ビルド指示が `make aarch64 で作り直すこと` / `make x64 で作り直すこと` / `make armhf した？` と表記揺れ。`tools/check_readme.py:52/75` の広い `except` は `e.__class__.__name__` しか出さない
+
+### 移植性・再現性
+
+- **T141** `levels_aarch64/common.py:22` `LIBC_RET_OFF = 0x22f1c` を焼き込み（Ubuntu 26.04 aarch64 glibc の戻り先オフセット）。別 glibc で黙ってずれる
+- **T142** `armhfqemu.py:17-19,29-30,49` — `LIB`/`LIBC_PATH` が固定で、aarch64/x64 にある `HELLO_LIBC` の env 上書き口が無い
+- **T143** `Makefile:20,22` — `AARCH64_CC ?= cc`。x86_64 ホストで `make aarch64` を素で叩くと `cc`（=x86_64）が aarch64 名のバイナリを黙って生成する（CI は env で上書き）
+- **T144** `Makefile:392-393` / `tools/clone_check.sh:17,30` — `/home/takano32` と SSH ソケット列挙をハードコード。他ユーザでは `ls` が空になり agent を上書きする
+- **T145** `levels_aarch64/*.py`（lv02:16, lv03:18, …）と `levels_armhf/*.py`（lv05:27, lv15:48, …）が `ELF("./...")` を使用。repo 直下以外から起動すると `FileNotFoundError`（x64 の T78 と同じ穴が他2アーキに残っている）
+- **T146** `levels_aarch64/lv21_dlresolve.py:64-65` — `0x402000`/`0x2000` を mmap 用に決め打ち。リンカレイアウトが変わると穴埋めが失敗
+- **T147** `aarch64qemu.py:23` / `x64qemu.py:19` / `armhfqemu.py:18` — qemu バイナリ名が固定。`qemu-*-static` しか無いディストロで PATH 解決失敗。env 上書き口が無い
+- **T148** `levels_armhf/common.py:23` `GADGET_JUMP_SP = 0x00010488` / `lv05_fmt_leak.py:21` `RET_OFF = 0x7A3` — ビルドのコード生成に依存。gcc/binutils が変わると静かにずれる
+- **T149** `armhfqemu.py:17-19` — cross libc の探索も単一パス。`/usr/lib/arm-linux-gnueabihf` 等別配置のディストロで全 armhf が失敗
+- **T150** `verify.sh:1,12` / `verify_x64.sh:1` / `verify_armhf.sh:1` — `#!/bin/sh` 前提。bashism 追加時に黙って壊れる
+
+### 教材としての設計
+
+- **T151** `README.md:398` / `:1011` — x64/aarch64 の全レベルに「学習目標」「前提知識」「理解度確認/発展課題」の枠が無い（grep 0件）。教材として到達目標と自己チェックが欠落
+- **T152** `levels_*/lv*.py` — 完全解法のみで、穴埋め/演習用の未完成版がない。写経になりやすい
+- **T153** `README.md:1900` — armhf は付録 D.3 のみで、Lv1〜Lv22 の本編ナラティブがなく、単独では学習できない
+- **T154** `README.md:819,847,977,1213,1265,1330,1384` — 防御側の対策が明示されていない段階（Lv9 静的リンク、Lv10 ピボット、Lv16 ROP、aarch64 Lv11/14/16/19）。`README.md:34` の難易度のはしご表に前提/到達目標/推奨順の列が無い
+
