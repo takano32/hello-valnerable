@@ -116,11 +116,40 @@ def check_stage_counts(src: str) -> list:
     return bad
 
 
-def main() -> int:
-    src = open(README, encoding="utf-8").read()
+def headings_of(src: str) -> list[tuple[int, str]]:
+    """フェンス（``` / ~~~）の中の `#` 行を除いた見出し一覧 `(レベル, 見出し)`。
 
-    headings = [(len(m.group(1)), m.group(2)) for m in
-                re.finditer(r"^(#{1,4}) (.+)$", src, re.M)]
+    素の `re.finditer(r"^(#{1,4}) (.+)$", src, re.M)` だと、コードブロックの中の
+    シェルコメント（`# 22段階を1回ずつ` など）を見出しと数えてしまう。実測では
+    幻の見出しが 5 件あり、死んだリンクがその幻の slug に当たって偽 PASS し得た。
+    """
+    out: list[tuple[int, str]] = []
+    fence = None
+    for line in src.splitlines():
+        m = re.match(r"^\s*(```+|~~~+)", line)
+        if m:
+            token = m.group(1)[0]
+            fence = None if fence == token else (token if fence is None else fence)
+            continue
+        if fence:
+            continue
+        m = re.match(r"^(#{1,4}) (.+)$", line)
+        if m:
+            out.append((len(m.group(1)), m.group(2)))
+    return out
+
+
+def main(readme: str | None = None, root: str | None = None) -> int:
+    """README を検査して、問題があれば 1 を返す。
+
+    `readme` / `root` はテスト用に差し替えられる（メタテストが「わざと壊した
+    コピー」を渡す）。既定はこのリポジトリの README と、その置いてあるディレクトリ。
+    """
+    readme = readme or README
+    root = root or os.path.dirname(os.path.abspath(readme))
+    src = open(readme, encoding="utf-8").read()
+
+    headings = headings_of(src)
     slugs = {slug(t) for _, t in headings}
 
     # 1) 見出しアンカー
@@ -133,7 +162,7 @@ def main() -> int:
         target = m.group(1).strip()
         if target.startswith(("http", "//", "mailto:")):
             continue
-        path = os.path.normpath(target.split("#")[0])
+        path = os.path.normpath(os.path.join(root, target.split("#")[0]))
         if not os.path.exists(path):
             missing_files.append(target)
 
@@ -161,7 +190,7 @@ def main() -> int:
         print("ファイルリンク: すべて実在")
 
     if missing:
-        print(f"目次に無い章 {len(missing)} 件（警告）:")
+        print(f"目次に無い章 {len(missing)} 件:")
         for t in missing:
             print("  -", t)
 
@@ -175,7 +204,9 @@ def main() -> int:
         if counts:
             print("段階数: " + " / ".join(f"{k}={v}" for k, v in counts.items()) + " で README と一致")
 
-    return 1 if (bad or missing_files or stage_bad) else 0
+    # 目次の欠落も失敗にする（警告だけだと、章を1つ落としても終了コードは 0 のまま
+    # になり、CI では検出できない。実測でそうなっていた）。
+    return 1 if (bad or missing_files or missing or stage_bad) else 0
 
 
 if __name__ == "__main__":
