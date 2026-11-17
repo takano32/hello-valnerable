@@ -1029,16 +1029,24 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
   結果: Lv5 のリーク図の算数を実測値に置き換えた（`0xe614cc62a601 − 0x2a601 = 0xe614cc600000`。以前は `0x7c94cba8eb40 − 0x2a601` が `0x7c94cb400000` にならず、puts のオフセット `0x8eb40` と混ざっていた）。あわせて `tests/test_readme_arithmetic.py` を追加し、README の `A − B = C` を全部検算（ベースはページ境界であることも固定）
 - **T321【済み】**〔P1〕 `README.md:861,834` — 出力例の `syscall=` が実測と 0xF ずれ（861 は `0x4011c4` だが `nm x64/hello_srop` は `0x4011c2`、834 は `0x401825`）。同じ行の `stage`/`main`/`binsh` は一致。古い `gadgets.S` のビルドに対する値
   結果: 出力例の `syscall=` を実測に合わせた（Lv20 の static は `0x401834`（nm 実測）、Lv16 は `0x4011d3`）。以前は 0xF ずれていた
-- **T322**〔P2〕 `README.md:1159,1222,1241,1276,1341` — aarch64 のサンプルが旧マーカーのまま（T104 の列挙漏れ5箇所）。実際は `PWNED_LIBC_AARCH64_LV10` / `PWNED_ROP_AARCH64_LV11` / `PWNED_AARCH64_LV12` / `PWNED_ROP_AARCH64_LV14` / `PWNED_ROP_AARCH64_LV16`。Lv11 と Lv14 の出力例が字面同一になる
+- **T322【済み】**〔P2〕 `README.md:1159,1222,1241,1276,1341` — aarch64 のサンプルが旧マーカーのまま（T104 の列挙漏れ5箇所）。実際は `PWNED_LIBC_AARCH64_LV10` / `PWNED_ROP_AARCH64_LV11` / `PWNED_AARCH64_LV12` / `PWNED_ROP_AARCH64_LV14` / `PWNED_ROP_AARCH64_LV16`。Lv11 と Lv14 の出力例が字面同一になる
+  結果: aarch64 の出力例のマーカーを実測に合わせた（Lv1 `PWNED_AARCH64_LV1` / Lv5 `PWNED_AARCH64_LV5` / Lv6 `PWNED_AARCH64_LV6` / Lv10 `PWNED_LIBC_AARCH64_LV10` / Lv11 `PWNED_ROP_AARCH64_LV11` / Lv12 `PWNED_AARCH64_LV12 OK` / Lv14 `PWNED_ROP_AARCH64_LV14 OK` / Lv16 `PWNED_ROP_AARCH64_LV16`。Lv12 と Lv14 は実測で確認）。`tests/test_readme_markers.py` を追加し、README の識別子が実在マーカーの**厳密な接頭辞**になっていたら落ちるようにした（`_LV<n>` 形はマーカーかソースに出てくる名前であることも固定）
 - **T323【済み】**〔P2〕 `README.md:584-588` — `--level Lv2` のリーク出力は再現しない。`lv02_aslr.run()` は `pop_shell()` だけを呼び、リーク経路は未接続。583 行で「Lv2 はリークを使いません」と書いた4行下でリークを表示している
   結果: 「Lv2 のリーク出力」の例を Lv5 の実測（`leaked canary = 0x1e15f87c16745200` / `libc base = 0xe614cc600000`）に置き換え、Lv2 自身はリークを出さないことを明記
-- **T324**〔P2〕 `README.md:1874-1878` — Lv14（SROP）の出力例が Lv17 のマーカー `PWNED_MPROTECT_X64`。Lv14 の正は `SROP_EXIT_42`
-- **T325**〔P2〕 `README.md:945` — 素の `python3 exploit_x64.py --level=Lv22`。PATH 先頭の python3 は pwn 無しで `ModuleNotFoundError`（実測）。T94 は 439/446/941 のみ
-- **T326**〔P2〕 `README.md:488-494` — 言語指定なしのフェンス（`jmp rsp` の3段説明図）。T228/T232 の列挙漏れ
-- **T327**〔P2〕 `README.md:662-663` — `console` 指定なのにコマンドが無い（純出力）。`text` が適切
-- **T328**〔P2〕 `README.md:233-236,431-433` — checksec の出力例が実物と違う。checksec 2.6.0 は 12 列（`RPATH RUNPATH Symbols FORTIFY Fortified Fortifiable FILE`）を出すが README は 4 列
-- **T329**〔P2〕 `README.md:2055` — `< payload` の `payload` がどこでも作られていない。`-L` を足しても `No such file or directory`（T99 は `-L` 欠落のみ）
-- **T330**〔P2〕 `README.md:502-510` — `python` ブロックが貼ると NameError（`process`/`flat`/`asm`/`shellcraft` の import 無し、`find_jmp_rsp` は `lv01_shellcode.py:36` の内部ヘルパ）
+- **T324【済み】**〔P2〕 `README.md:1874-1878` — Lv14（SROP）の出力例が Lv17 のマーカー `PWNED_MPROTECT_X64`。Lv14 の正は `SROP_EXIT_42`
+  結果: x64 Lv14（SROP）の出力例を `PWNED_MPROTECT_X64`（Lv17 のマーカー）から `SROP_EXIT_42` に分けた
+- **T325【済み】**〔P2〕 `README.md:945` — 素の `python3 exploit_x64.py --level=Lv22`。PATH 先頭の python3 は pwn 無しで `ModuleNotFoundError`（実測）。T94 は 439/446/941 のみ
+  結果: `python3 exploit_x64.py --level=Lv22` を `/usr/bin/python3` に
+- **T326【済み】**〔P2〕 `README.md:488-494` — 言語指定なしのフェンス（`jmp rsp` の3段説明図）。T228/T232 の列挙漏れ
+  結果: `jmp rsp` の説明図2つのフェンスに `text` を付けた（言語指定なしで等幅が崩れないように）
+- **T327【済み】**〔P2〕 `README.md:662-663` — `console` 指定なのにコマンドが無い（純出力）。`text` が適切
+  結果: `console` 指定なのにコマンドが無い純出力のブロック（Lv4 の abort 出力）を `text` に
+- **T328【済み】**〔P2〕 `README.md:233-236,431-433` — checksec の出力例が実物と違う。checksec 2.6.0 は 12 列（`RPATH RUNPATH Symbols FORTIFY Fortified Fortifiable FILE`）を出すが README は 4 列
+  結果: checksec の出力例を実測（12列）に直した。章2の簡略4列は「見たい4列だけ抜いた簡略表示」と注記
+- **T329【済み】**〔P2〕 `README.md:2055` — `< payload` の `payload` がどこでも作られていない。`-L` を足しても `No such file or directory`（T99 は `-L` 欠落のみ）
+  結果: D.6 の `< payload` に payload の作り方を添えた（`build_frame` と `find_gadgets` で組んでファイルに書く）。**実測: その手順で `qemu-x86_64 -L … ./x64/hello_srop < payload` が rc=42**
+- **T330【済み】**〔P2〕 `README.md:502-510` — `python` ブロックが貼ると NameError（`process`/`flat`/`asm`/`shellcraft` の import 無し、`find_jmp_rsp` は `lv01_shellcode.py:36` の内部ヘルパ）
+  結果: `python` 抜粋に「要点だけ抜いた抜粋で、そのまま貼っても動きません（`from .common import *` が供給する。`find_jmp_rsp` は段階の内部ヘルパ）」を明記
 - **T331**〔P2〕 `README.md:24` — `make verify-all` の「実測 86 秒」は `QUICK=1` の値。QUICK 無しは **4分25秒**（実測 rc=0）。限定句が無い
 
 ### common.py / expect.py 横断（構造）
