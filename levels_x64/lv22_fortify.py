@@ -19,8 +19,10 @@ from .common import *  # noqa: F401,F403
 from . import marker as stage_marker
 
 BIN = "hello_fmt_fortify"
-# 素の %p 連打では 38 番目が canary。位置指定の %39$p と 1 つずれる
-# （glibc の位置指定は書式自身を数に入れる）——両方実測。
+# 素の %p 連打では 38 番目が canary。Lv5 の %39$p と 1 つずれるが、それは
+# 「位置指定が書式自身を数に入れる」からではない（実測で %39$p == 39 番目の %p）。
+# ずれるのはビルド差で、こちらは -O1 なのでフレームが 1 スロット動く
+# （-O0 の hello_fmt は 39 番目、-O1 の hello_fmt_fortify は 38 番目）。
 CANARY_ARG = 38
 ABORT_NDOLLAR = b"*** invalid %N$ use detected ***"
 ABORT_N = b"*** %n in writable segments detected ***"

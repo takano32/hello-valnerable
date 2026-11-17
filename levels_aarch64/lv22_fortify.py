@@ -9,8 +9,10 @@ FORTIFY は **-O1 以上でしか効かない**（-O0 では `printf` が `_chk`
   2. 位置指定 `%41$p` は `*** invalid %N$ use detected ***` で **abort**
   3. `%hn` の書き込みは `*** %n in writable segments detected ***` で **abort**
 
-素の `%p` 連打では 40 番目が canary（位置指定の `%41$p` と 1 つずれる。
-glibc の位置指定は書式自身を数に入れる）—— 両方実測。
+素の `%p` 連打では 40 番目が canary。Lv5 の `%41$p` と 1 つずれるが、それは
+「位置指定が書式自身を数に入れる」からではない（同一プロセスで実測: `%41$p` ==
+41 番目の `%p`）。ずれるのはビルド差で、こちらは -O1 なのでフレームが 1 スロット
+動く（-O0 の `hello_aarch64_fmt` は 41 番目、-O1 の FORTIFY 版は 40 番目）。
 """
 from .common import *  # noqa: F401,F403
 
