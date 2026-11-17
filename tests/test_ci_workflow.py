@@ -127,5 +127,7 @@ def test_shellcheck_is_installed_by_the_workflow(wf):
     `make lint` は shellcheck が無ければ失敗するので、workflow 側で明示的に入れる。
     """
     installs = [step.get("run", "") for job in wf["jobs"].values() for step in job["steps"]]
-    apt = "\n".join(r for r in installs if "apt-get install" in r)
+    # apt の行は `sudo apt-get $APT install -y …` の形（間に変数が入る）
+    apt = "\n".join(r for r in installs if "apt-get" in r and "install" in r)
+    assert apt, "apt で依存を入れる step が見つからない"
     assert "shellcheck" in apt, "workflow が shellcheck を入れていない"
