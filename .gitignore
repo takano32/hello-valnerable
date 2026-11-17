@@ -65,3 +65,6 @@ qemu_*.core
 /hello_armhf_pivot
 /hello_armhf_prot
 /hello_armhf_fmt_write
+/hello_aarch64_idx
+/hello_idx
+/hello_armhf_idx

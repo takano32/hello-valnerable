@@ -43,7 +43,7 @@ fi
 pass=0
 fail=0
 skip=0
-LEVELS="1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22"
+LEVELS="1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23"
 
 for lv in $LEVELS; do
     # 判定マーカーは台帳（levels_armhf/registry.py）が正。`RESULT:` 行だけで判定すると、

@@ -13,7 +13,7 @@ ORDER = sorted(LEVELS, key=lambda k: int(k[2:]))
 
 
 def test_all_levels_registered():
-    assert ORDER == [f"Lv{i}" for i in range(1, 23)]
+    assert ORDER == [f"Lv{i}" for i in range(1, 24)]
 
 
 def test_each_entry_is_complete():

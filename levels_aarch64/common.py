@@ -8,7 +8,7 @@ import fmtpayload
 from pwn import asm, context, ELF, PIPE, p16, p32, p64, log
 
 # process は aarch64qemu 経由（x86_64 ホストでは qemu-aarch64 越しに起動する）
-from aarch64qemu import LIBC_PATH, libc_base, libc_elf, process, spawn  # noqa: F401
+from aarch64qemu import LIBC_PATH, guest_base, libc_base, libc_elf, process, spawn  # noqa: F401
 
 context.arch = "aarch64"
 context.log_level = "info"

@@ -12,6 +12,7 @@
 """
 import os
 import platform
+import time
 
 from pwn import ELF, process
 
@@ -73,6 +74,33 @@ def libc_elf():
     return ELF(LIBC_PATH, checksec=False)
 
 
+def read_guest(pid: int, addr: int, n: int, tries: int = 20):
+    """ゲストのメモリを `/proc/<pid>/mem` から読む。
+
+    ローダが GOT を書き込んでいる最中の値を掴むことがある（実測: armhf で
+    `0x508` と `0x400508` が交互に出た）。**2 回続けて同じ値**になるまで待ってから返す。
+    取れなければ None。
+    """
+    import time
+
+    for _ in range(tries):
+        try:
+            fd = os.open(f"/proc/{pid}/mem", os.O_RDONLY)
+            try:
+                first = os.pread(fd, n, addr)
+                time.sleep(0.05)
+                second = os.pread(fd, n, addr)
+            finally:
+                os.close(fd)
+        except OSError:
+            time.sleep(0.05)
+            continue
+        if first == second and first.strip(b"\x00"):
+            return first
+        time.sleep(0.05)
+    return None
+
+
 def libc_base(pid: int):
     """qemu プロセスの maps から、ゲストの libc が載っている先頭アドレスを取る。"""
     want = os.path.realpath(LIBC_PATH)
@@ -87,6 +115,33 @@ def libc_base(pid: int):
                 return int(parts[0].split("-")[0], 16)
     except OSError:
         return None
+    return None
+
+
+def guest_base(name: str, pid: int, tries: int = 50):
+    """`/proc/<pid>/maps` から、ゲストの題材が載っている先頭アドレスを取る。
+
+    qemu はゲストのバイナリを自分の maps にファイル名付きで写すので、ホストで
+    そのまま走らせたときと qemu 越しのときで同じ手順で読める。プロセスが立ち上がった
+    直後は maps がまだ揃っていないことがあるので、少し待つ。
+    """
+    want = os.path.realpath(binary(name))
+    for _ in range(tries):
+        try:
+            with open(f"/proc/{pid}/maps") as fp:
+                for line in fp:
+                    parts = line.split()
+                    if len(parts) < 6:
+                        continue
+                    try:
+                        if os.path.realpath(parts[-1]) != want:
+                            continue
+                    except OSError:
+                        continue
+                    return int(parts[0].split("-")[0], 16)
+        except FileNotFoundError:
+            pass
+        time.sleep(0.1)
     return None
 
 

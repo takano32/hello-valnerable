@@ -21,7 +21,7 @@ import fmtpayload      # noqa: F401  （%hn ラダー。x64 の Lv15 が使う�
 from pwn import *      # noqa: F401,F403  （ELF/ROP/flat/p16/p64/context/log など）
 from pwn import context
 
-from x64qemu import (LIBC_PATH, argv, binary, libc_base, libc_elf,  # noqa: F401
+from x64qemu import (LIBC_PATH, argv, binary, guest_base, libc_base, libc_elf,  # noqa: F401
                      libc_for, libc_ret_offset, spawn)
 
 # 段階の出力は pwntools の log.* を使っているものと print を使っているものが混在して

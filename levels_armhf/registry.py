@@ -144,8 +144,14 @@ LEVELS = {
         "desc": "ret2dlresolve: .rel.plt と .bss が約130KB 離れており reloc_arg が届かない（SIGSEGV を実測）",
         "skip": ".rel.plt と .bss が約130KB 離れており、32bit の reloc_arg では _dl_fixup が辿れない",
     },
+    "Lv23": {
+        "mod": "lv23_int_index", "binary": "hello_armhf_idx", "aslr": True,
+        "expect": {"relro": "partial", "canary": "yes", "nx": "yes", "pie": "yes"},
+        "marker": "PWNED_IDX_ARMHF_LV23",
+        "desc": "範囲検査の無い添字（CWE-129）: 相対インデックスは PIE のベースを打ち消す。未解決 GOT を書き換える",
+    },
 }
 
 ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10",
          "Lv11", "Lv12", "Lv13", "Lv14", "Lv15", "Lv16", "Lv17", "Lv18", "Lv19", "Lv20",
-         "Lv21", "Lv22"]
+         "Lv21", "Lv22", "Lv23"]

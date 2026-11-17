@@ -1093,14 +1093,14 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
 
 ### 段階を1つ追加する手数（引き継ぎ）
 
-- **T402** 段階追加の最小構成は **5ファイル**（新 module / `registry.py` / `lessons.py:19-38` / `tests/test_levels_wiring.py:16` の `range(1,23)` / `verify.sh:62` の `seq 1 22`）。module と registry だけ足すと**5テストが落ちる**（実測）。実行・ドキュメントまで通すと **9〜11ファイル / 15〜20箇所**（Makefile の変数・規則・`AARCH64_BINS`、`.gitignore`、C 題材、README の新節・5.27表・6章表・段階数5箇所・付録B）
+- **T402【済み・実測を更新】** 段階追加の最小構成は **5ファイル**（新 module / `registry.py` / `lessons.py:19-38` / `tests/test_levels_wiring.py:16` の `range(1,23)` / `verify.sh:62` の `seq 1 22`）。module と registry だけ足すと**5テストが落ちる**（実測）。実行・ドキュメントまで通すと **9〜11ファイル / 15〜20箇所**（Makefile の変数・規則・`AARCH64_BINS`、`.gitignore`、C 題材、README の新節・5.27表・6章表・段階数5箇所・付録B）。**2026-11-17 に Lv23 を実際に足して確定: 24ファイル / +584 行**（内訳は下の「Lv23 を足した記録」）
 - **T403** `tests/test_lessons.py:48` の `assert len(gaps()) == 0` により、**単一アーキの段階追加が原理的にできない**（`{"aarch64":"Lv23","x64":None,"armhf":None}` を足すと `['x64','armhf']` で落ちる。実測）。「1段階足す」は3アーキ分（SKIP スタブ込み）かテスト修正の二択
-- **T404** `README.md:1709` — 「段階を足すときは実装モジュールと `registry.py` の2か所（取りこぼしは `test_levels_wiring.py` が捕まえる）」は**実測と違う**（同じ変更で5テストが落ち、`verify.sh`/`Makefile`/`.gitignore`/README は誰も見ていない）。引き継ぎで最初に読む行が一番安く釣っている
+- **T404【済み】** `README.md:1709` — 「段階を足すときは実装モジュールと `registry.py` の2か所（取りこぼしは `test_levels_wiring.py` が捕まえる）」は**実測と違う**。**2026-11-17 に実測つきの手順（触る場所の一覧と、取りこぼしを捕まえるテスト）に書き換えた**
 - **T405** 5.27 対応表（`README.md:1441-1473`）を読むコードが 0 件（`grep -rn 'バイナリ | 実測結果' tests/ tools/` = 0）。段階を足し忘れても `make test` も `make lint` も緑
 - **T406** `README.md:1469` の「レベル1〜6 → Lv1〜Lv6 …」の全対応段落が無検査。x64 に1段階足すと必ず古くなる
 - **T407** registry ↔ Makefile の突き合わせが未検査。`registry` の `binary` が `AARCH64_BINS` に無いと `make aarch64` は成功し、`make verify` の preflight で初めて FAIL する
 - **T408** `levels_aarch64/__init__.py:3`（「Lv1 … Lv21」）/ `exploit_aarch64.py:5-25`（`--level 21` で終わり Lv22 が無い）— 段階一覧を持つ docstring が既に腐っており、新段階を足す人がここを雛形にする
-- **T409** 推奨: `tools/add_stage.py`（registry から module/verify/Makefile/.gitignore/README の雛形と検査を出す）を作り、`README.md:1709` の「2か所」をそこへの参照に差し替える
+- **T409** 推奨: `tools/add_stage.py`（registry から module/verify/Makefile/.gitignore/README の雛形と検査を出す）を作る。**2026-11-17 時点で未着手**（README は実測手順に書き換えたが、雛形生成のツールはまだ無い）
 
 ### 緩和策と成果物の突き合わせ（実測）
 
@@ -1174,3 +1174,40 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
 - **T457** `verify_armhf.sh:19-31` — `QUICK` 環境変数を見るのは `verify.sh:39` と `verify_x64.sh:54` だけで armhf は引数のみ（`grep -c QUICK` = 0）。CI は引数で渡すので露見せず、ローカルで `QUICK=1` を env で渡すと10回集計まで走る
 - **T458** `levels_x64/lv18_pie_partial.py:1-20` — docstring の前提「ベースはプロセスごとに変わる／20回で11通り」は qemu 越しでは成立しない（実測 `qemu-x86_64` で `&main` が 3/3 `0x555555557149`、bits12-15=0）。armhf は同じ制約を skip 理由に明記するが x64 は無言 → **ローカル緑は native の証拠にならない**（CI の x86_64 脚だけが前提を満たす）
 
+## Lv23（範囲検査の無い添字）を実際に足した記録（2026-11-17）
+
+はかせの指示で「段階を1つ足す」を実地でやった。**実測 24ファイル / +584 行**（新規5・変更19）。
+
+- **題材**: `hello_idx.c`（3アーキ共通。マーカーだけ `-DMARKER` で差し替え）。`char grid[64]` に
+  `grid[i] = (char)v` で書き込む。i は long で検査が無い（CWE-129）
+- **講義の芯**: canary・NX・PIE・ASLR を**全部有効のまま**攻略する。i は相対オフセットなので
+  PIE のベースで打ち消し合い、リーク不要。`-z lazy`（部分 RELRO）の未解決 GOT を書き換える。
+  **止まるのは RELRO=full のときだけ** —— 「緩和策を積めば安全」ではない、が結論
+- **アーキごとのベースの違い（実測）**:
+  - aarch64（ネイティブ、64KB ページ）: PIE ベースの下位 16 ビットが常に 0。リンク時の下位
+    バイトをそのまま書けて **2 バイト**で届く（5/5 同値）。書いたのは `0xe8,0x09`（上位6バイトはベースのまま）
+  - x86_64（qemu）: ページが 4KB でベースのビット 12-15 が乱数。リンク時の下位バイトで書くと
+    **`0x5555555511e9` に飛んで SIGSEGV**（実測）。`/proc/<pid>/maps` でベースを読み、
+    未解決 GOT を `/proc/<pid>/mem` で見てから違うバイト（実測 2 バイト、`0xe9,0x71`）を書く
+  - armhf（qemu-arm）: ゲストの ASLR を実装しないので配置固定。実測 GOT `0x400508` /
+    win `0x400690`（`0x400000` は qemu がゲストを写した先頭。**ゲストのアドレスはこの低位アドレスと一致する**。
+    GOT に `0x690` を入れると SIGSEGV、`0x400690` で通る）
+- **途中で踏んだこと**: `/proc/<pid>/mem` の読み取りがローダの書き込みと競合し、armhf で
+  `0x508` と `0x400508` が交互に出た。→ **2回続けて同じ値になるまで待つ `read_guest()`** を
+  3つの qemu ヘルパに置いた（`guest_base()` とあわせて `tests/test_qemu_api_parity.py` の
+  `COMMON` に追加）。`elf.plt[...] + 6` を GOT の初期値とみなす仮定も外した（aarch64 は `0x7f0`、
+  armhf は `0x508` で、どちらも +6 ではなかった）
+- **触った 24 ファイル**: `hello_idx.c`（新）/ `Makefile` / `.gitignore` /
+  `levels_{aarch64,x64,armhf}/lv23_int_index.py`（新）/ `levels_{aarch64,x64,armhf}/registry.py` /
+  `lessons.py` / `aarch64qemu.py` / `x64qemu.py` / `armhfqemu.py` /
+  `levels_{aarch64,x64,armhf}/common.py` / `tests/test_levels_wiring.py` /
+  `tests/test_armhf_table.py` / `tests/test_levels_armhf_wiring.py` /
+  `tests/test_qemu_api_parity.py` / `verify.sh` / `verify_x64.sh` / `verify_armhf.sh` / `README.md`
+- **取りこぼしを捕まえたテスト（実測）**: 新規ファイルを `git add` しないと
+  `test_verify_metatests.py` が `No rule to make target 'hello_idx.c'` で落ちる（8件）。
+  README を直さないと `test_armhf_table` / `test_lessons` / `test_readme_arch_matrix` /
+  `test_readme_chapter5` / `test_readme_counts` の6件が落ち、`check_readme.py` が
+  「段階数の食い違い 10 件」を出す
+- **結果**: aarch64 `./verify.sh --quick` = ALL PASS (skip=0, 23段階)、
+  x64 `./verify_x64.sh` = PASS=22 FAIL=0 SKIP=1、armhf `./verify_armhf.sh --quick` = PASS=20 FAIL=0 SKIP=3、
+  `make test` 304 passed、`make lint` 緑

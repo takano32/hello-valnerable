@@ -18,7 +18,7 @@ ARMHF_BINS = hello_armhf hello_armhf_aslr hello_armhf_nx hello_armhf_read \
              hello_armhf_read_def hello_armhf_fmt hello_armhf_fmt_lazy hello_armhf_fork \
              hello_armhf_static hello_armhf_fmt_full hello_armhf_safe hello_armhf_global \
              hello_armhf_win hello_armhf_fmt_fortify hello_armhf_pivot hello_armhf_prot \
-             hello_armhf_fmt_write
+             hello_armhf_fmt_write hello_armhf_idx
 QUICK ?=
 # 検証に渡すフラグ。QUICK=1 は快速ゲート（確率系の10回集計を省く）、QUICK=0 は夜間と同じ
 # 「全段階を2回ずつ」、未設定はフル（10回集計・repeat 1）。
@@ -86,6 +86,9 @@ MPROTECT_CFLAGS = -fno-stack-protector -no-pie -O0 -g
 
 # バックドア関数(ret2win)。固定アドレスにしたいので no-canary / no-pie
 WIN = hello_win
+# Lv23: 範囲検査の無い添字（CWE-129）。canary/NX/PIE 有効のまま攻略する。
+# 未解決 GOT を書くので -z lazy（部分 RELRO）を明示する（Ubuntu の既定は -z now）。
+IDX = hello_idx
 WIN_CFLAGS = -fno-stack-protector -no-pie -O0 -g
 # バッファをグローバル(.bss)に置いた版。カナリアは付かない(スタック専用)
 GLOBAL = hello_global
@@ -123,9 +126,11 @@ AARCH64_FORK = hello_aarch64_fork
 AARCH64_SAFE = hello_aarch64_safe
 AARCH64_WIN = hello_aarch64_win
 AARCH64_GLOBAL = hello_aarch64_global
+# Lv23: 範囲検査の無い添字（hello_idx.c を共有。-DMARKER で差し替え）
+AARCH64_IDX = hello_aarch64_idx
 
 # 検証で使う全バイナリをまとめてビルド
-VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(MPROTECT) $(SROP) $(STATIC) $(PIVOT) $(DL) $(FORK) $(PIE) $(FMT) $(FMT_LAZY) $(FORTIFY) $(FMT_WRITE) $(READ) $(SAFE) $(WIN) $(GLOBAL)
+VARIANTS = $(VULN) $(VULN_ASLR) $(VULN_NX) $(MPROTECT) $(SROP) $(STATIC) $(PIVOT) $(DL) $(FORK) $(PIE) $(FMT) $(FMT_LAZY) $(FORTIFY) $(FMT_WRITE) $(READ) $(SAFE) $(WIN) $(GLOBAL) $(IDX)
 
 # armhf: 緩和策なし（-z execstack, -fno-stack-protector, -no-pie）。
 # gadgets_armhf.S の `bx sp` を経由してスタック上のシェルコードへ飛ばす題材。
@@ -186,7 +191,7 @@ variants: $(VARIANTS)
 # aarch64 ホストでは qemu-x86_64 -L /usr/x86_64-linux-gnu で実行する。verify_x64.sh 参照。
 X64BINS = hello hello_vuln hello_vuln_aslr hello_vuln_nx hello_mprotect hello_srop hello_static \
           hello_pivot hello_dl hello_fork hello_pie hello_fmt hello_fmt_lazy hello_fmt_fortify hello_fmt_write \
-          hello_read hello_safe hello_win hello_global
+          hello_read hello_safe hello_win hello_global hello_idx
 
 x64:
 	rm -rf .x64build && mkdir -p .x64build x64
@@ -252,6 +257,17 @@ $(SAFE): hello_safe.c
 
 $(WIN): hello_win.c
 	$(CC) $(WIN_CFLAGS) -o $@ $<
+
+# Lv23: 範囲検査の無い添字（CWE-129）。canary/NX/PIE 有効。未解決 GOT を書くので -z lazy。
+# 3 アーキで hello_idx.c を共有し、マーカーだけ -DMARKER で差し替える。
+$(IDX): hello_idx.c
+	$(CC) -Wall -fstack-protector-all -fPIE -pie -z lazy -O0 -g -DMARKER='"PWNED_IDX_X64_LV23"' -o $@ $<
+
+$(AARCH64_IDX): hello_idx.c
+	$(AARCH64_CC) -Wall -fstack-protector-all -fPIE -pie -z lazy -O0 -g -DMARKER='"PWNED_IDX_AARCH64_LV23"' -o $@ $<
+
+hello_armhf_idx: hello_idx.c
+	$(ARMHF_CC) -Wall -marm -fstack-protector-all -fPIE -pie -z lazy -O0 -g -DMARKER='"PWNED_IDX_ARMHF_LV23"' -o $@ $<
 
 $(GLOBAL): hello_global.c
 	$(CC) $(CFLAGS) -o $@ $<
@@ -321,7 +337,7 @@ AARCH64_BINS = $(AARCH64) $(AARCH64_NX) $(AARCH64_PIE) $(AARCH64_PROT) $(AARCH64
                $(AARCH64_READ) $(AARCH64_FMT_LAZY) $(AARCH64_FMT_FORTIFY) $(AARCH64_PIVOT) \
                $(AARCH64_PIE_BRUTE) \
                $(AARCH64_STATIC) $(AARCH64_DL) $(AARCH64_BIG) $(AARCH64_FORK) \
-               $(AARCH64_SAFE) $(AARCH64_WIN) $(AARCH64_GLOBAL)
+               $(AARCH64_SAFE) $(AARCH64_WIN) $(AARCH64_GLOBAL) $(AARCH64_IDX)
 
 aarch64: $(AARCH64_BINS)
 

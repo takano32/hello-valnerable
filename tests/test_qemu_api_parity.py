@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 HELPERS = ("aarch64qemu", "x64qemu", "armhfqemu")
 # 3アーキとも持っているべき入口（`process` は aarch64 / armhf、x64 は `spawn` 経由）
-COMMON = ("binary", "spawn", "argv", "libc_elf", "libc_base")
+COMMON = ("binary", "spawn", "argv", "libc_elf", "libc_base", "guest_base", "read_guest")
 
 
 @pytest.mark.parametrize("mod", HELPERS)

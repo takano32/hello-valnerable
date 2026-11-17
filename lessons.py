@@ -36,6 +36,7 @@ LESSONS = [
     ("静的リンクで libc 無し",                   {"aarch64": "Lv20", "x64": "Lv20", "armhf": "Lv20"}),
     ("ret2dlresolve",                            {"aarch64": "Lv21", "x64": "Lv21", "armhf": "Lv21"}),
     ("FORTIFY_SOURCE",                           {"aarch64": "Lv22", "x64": "Lv22", "armhf": "Lv22"}),
+    ("範囲検査の無い添字（CWE-129）",              {"aarch64": "Lv23", "x64": "Lv23", "armhf": "Lv23"}),
 ]
 
 ARCHS = ("aarch64", "x64", "armhf")

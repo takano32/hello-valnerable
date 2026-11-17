@@ -35,10 +35,10 @@ def _table_rows():
 
 def test_every_armhf_stage_has_a_row():
     nums = {n for n, _, _ in _table_rows()}
-    assert nums == set(range(1, 23)), f"表の段階が 1〜22 でない: {sorted(nums)}"
+    assert nums == set(range(1, 24)), f"表の段階が 1〜23 でない: {sorted(nums)}"
 
 
-@pytest.mark.parametrize("lv", [f"Lv{n}" for n in range(1, 23)])
+@pytest.mark.parametrize("lv", [f"Lv{n}" for n in range(1, 24)])
 def test_row_binary_matches_registry(lv):
     rows = {n: (binary, line) for n, binary, line in _table_rows()}
     n = int(lv[2:])

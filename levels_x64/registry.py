@@ -126,6 +126,12 @@ LEVELS = {
         "marker": "FORTIFY_WRITE_BLOCKED",
         "desc": "FORTIFY_SOURCE: 素の %p 連打は通るが、位置指定 %N$ と %hn の書き込みは abort",
     },
+    "Lv23": {
+        "mod": "lv23_int_index", "binary": "hello_idx", "aslr": True,
+        "expect": {"relro": "partial", "canary": "yes", "nx": "yes", "pie": "yes"},
+        "marker": "PWNED_IDX_X64_LV23",
+        "desc": "範囲検査の無い添字（CWE-129）: 相対インデックスは PIE のベースを打ち消す。未解決 GOT を書き換える",
+    },
 }
 
 # 実行順。**講義番号順（Lv1…Lv22）で、verify_x64.sh の教育順とは違う**
@@ -137,4 +143,4 @@ LEVELS = {
 # ため出力の切り分けができず、偽陽性になったので撤回した。付録C 参照）
 ORDER = ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9",
          "Lv11", "Lv12", "Lv13", "Lv14", "Lv15", "Lv16", "Lv17", "Lv18", "Lv19",
-         "Lv20", "Lv21", "Lv22"]
+         "Lv20", "Lv21", "Lv22", "Lv23"]

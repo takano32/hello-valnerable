@@ -173,7 +173,7 @@ def runs_code(name: str) -> bool:
 # ただし値を焼き込むと環境が変わったときに黙って壊れるので、起動中プロセスの
 # /proc/<pid>/maps から取る。
 # 実体は armhfqemu 側に置く（3アーキで同じ入口にするため。二重定義をやめた）
-from armhfqemu import LIBC_PATH, libc_base, libc_elf  # noqa: F401,E402
+from armhfqemu import LIBC_PATH, guest_base, libc_base, libc_elf  # noqa: F401,E402
 
 
 def find_gadget(pattern: bytes, lo: int = 0x1000) -> int:

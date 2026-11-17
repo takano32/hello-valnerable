@@ -120,6 +120,12 @@ LEVELS = {
         "marker": 'FORTIFY_WRITE_BLOCKED',
         "desc": "FORTIFY_SOURCE: 素の %p 連打は通るが、位置指定 %N$ と %hn の書き込みは abort",
     },
+    "Lv23": {
+        "mod": "lv23_int_index", "binary": "hello_aarch64_idx", "aslr": True,
+        "expect": {"relro": "partial", "canary": "yes", "nx": "yes", "pie": "yes"},
+        "marker": 'PWNED_IDX_AARCH64_LV23',
+        "desc": "範囲検査の無い添字（CWE-129）: 相対インデックスは PIE のベースを打ち消す。未解決 GOT の下位バイトを書き換える",
+    },
 }
 
 # 段階の並び。x64 / armhf と同じく `ORDER` として公開する（`tools/list_stages.py` が

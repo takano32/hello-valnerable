@@ -32,9 +32,10 @@ def test_levels_have_six_keys():
 
 def test_order_matches_registry():
     assert ORDER == sorted(LEVELS, key=lambda k: int(k[2:]))
-    # 番号は講義番号（lessons.py）に揃えてある＝Lv1〜Lv22 が全部ある
+    # 番号は講義番号（lessons.py）に揃えてある＝Lv1〜Lv23 が全部ある
     assert ORDER == ["Lv1", "Lv2", "Lv3", "Lv4", "Lv5", "Lv6", "Lv7", "Lv8", "Lv9", "Lv10", "Lv11",
-                     "Lv12", "Lv13", "Lv14", "Lv15", "Lv16", "Lv17", "Lv18", "Lv19", "Lv20", "Lv21", "Lv22"]
+                     "Lv12", "Lv13", "Lv14", "Lv15", "Lv16", "Lv17", "Lv18", "Lv19", "Lv20", "Lv21",
+                     "Lv22", "Lv23"]
 
 
 def test_expect_has_core_four():
