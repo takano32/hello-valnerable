@@ -10,7 +10,8 @@ from pwn import asm, context, ELF, PIPE, p16, p32, p64, log
 # process は aarch64qemu 経由（x86_64 ホストでは qemu-aarch64 越しに起動する）
 from aarch64qemu import LIBC_PATH, guest_base, libc_base, libc_elf, process, spawn  # noqa: F401
 
-context.arch = "aarch64"
+# **グローバルの arch は書き換えない**（理由は levels_x64/common.py の同じ注記）。
+# アセンブルする側が `with context.local(arch="aarch64", os="linux")` で囲む。
 context.log_level = "info"
 
 OFFSET = 264        # buf 256 + main の保存 x29 8
@@ -21,6 +22,29 @@ WS = b"\x09\x0a\x0b\x0c\x0d\x20"
 # libc が変われば値も変わるので、ずれたら「libc ベースがページ境界に乗らない」で検出する。
 LIBC_RET_OFF = 0x22f1c
 
+
+
+
+def use_arch() -> None:
+    """このアーキのグローバル `context` を設定する（段階を走らせる直前に呼ぶ）。
+
+    import 時に設定すると、同じプロセスで別アーキを import した順でアセンブラと語長が
+    入れ替わる（`no such instruction: 'svc'` / `flat()` が 4 バイトで詰める / `ROP()` が
+    `pack(): number does not fit within word_size` で落ちる）。**走らせる直前に固定する**のが
+    唯一 import 順に依らない置き方。呼び出しは `run_level()` の1か所。
+    """
+    context.clear(arch="aarch64", os="linux")
+    context.log_level = "info"
+
+def flat_arch(*args, **kw):
+    """このアーキの `context` で `flat()` する（グローバルを汚さない）。
+
+    `flat()` は int を `context.arch` の語長で詰めるので、グローバルの arch が
+    `i386`（pwntools の既定）のままだと **4 バイトで詰めて壊れる**。T432 で import 時の
+    `context.clear(arch=…)` をやめたときに実際に踏んだ（x64 Lv3/Lv5/Lv6/Lv21 が落ちた）。
+    """
+    with context.local(arch="aarch64", os="linux"):
+        return flat(*args, **kw)
 
 def clean(b: bytes) -> bool:
     """scanf("%s") に食わせられるか（空白バイトを含まないか）"""

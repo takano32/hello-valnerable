@@ -43,6 +43,10 @@ def marker(level):
 
 def run_level(level) -> bool:
     """1段階を実行して成否を返す。"""
+    # 走らせる直前にグローバルの context をこのアーキに固定する（import 順に依らない。T432）
+    from .common import use_arch
+
+    use_arch()
     return load(level).run()
 
 

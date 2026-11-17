@@ -88,6 +88,12 @@ jobs:
           # 保険: apt に pwntools が無いリリースでも動くようにする（通常は上の apt で入る）
           python3 -c 'import pwn' 2>/dev/null || pip install --break-system-packages pwntools
           python3 -c 'import pwn; print("pwntools", pwn.version)'
+          # **.deb キャッシュの持ち主をランナー利用者に戻す。** sudo apt が root で
+          # ダウンロードするので、ここを直さないと actions/cache が保存に失敗する
+          # （実測: `Failed to save: ... permission denied` で total_count: 0 のまま、
+          # 毎回 14 分のインストールを繰り返していた。T48）。
+          sudo chown -R "$(id -u):$(id -g)" ~/aptcache
+          find ~/aptcache -name '*.deb' | wc -l
 
       - name: ツールの版を記録
         run: |

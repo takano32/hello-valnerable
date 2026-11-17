@@ -1245,6 +1245,8 @@ RESULT: Lv8 PASS
 
 ### 5.15. Lv9: グローバル変数に置くとカナリアは付かない（が、戻り先にも届かない）
 
+> **armhf の Lv9 だけ `-fstack-protector-all` でビルドしている**（`Makefile`）。だから armhf の `hello_armhf_global` は `checksec` が `canary:yes` と出る（実測: `readelf -s` に `__stack_chk_fail` が2つ）。それでも 300/4096 バイトの溢れは `.bss` に進むだけで**フレームには触れない**ので、カナリアは鳴らず exit 0 のまま —— 「カナリアはフレームを守る仕組みで、グローバルは対象外」という 5.15 の結論を、**カナリアが有る状態でも**示す例になっている。aarch64 / x64 の Lv9 はカナリア無しでビルドしてあるので、そちらは `canary:no`。
+
 [`hello_aarch64_global.c`](./hello_aarch64_global.c) は `buf` を `static char buf[256]`（.bss）に移しただけの版。`checksec` の実測は Canary 無し・PIE 有効。**カナリアが守るのはスタックフレームの戻り先**なので、フレームの外にある `.bss` の配列は対象外になる。
 
 ここで「カナリアは配列にだけ付く」と覚えると `-fstack-protector-strong`（Ubuntu の既定）を取り違える。この箱（aarch64・gcc 15.2.0）で関数ごとに `tpidr_el0` / `__stack_chk_fail` の有無を数えた実測:
@@ -1645,7 +1647,7 @@ aarch64 が本編、x86_64 は同じ話をなぞる移植編、armhf は ARM32 �
 | `read()` は NUL 終端しない | Lv6 | Lv6 | Lv6 |
 | ret2win（リーク不要） | Lv7 | Lv7 | Lv7（番外） |
 | 正しい書き方（`%255s`） | Lv8 | Lv8 | Lv8（番外） |
-| グローバル配列にはカナリアが付かない | Lv9 | Lv9 | Lv9（番外） |
+| グローバル配列にはカナリアが付かない | Lv9 | Lv9 | Lv9（番外。ただし armhf は `-fstack-protector-all` を**わざと**付けており checksec は `canary:yes`。それでも溢れは .bss に行くのでカナリアは鳴らない） |
 | ret2libc | Lv10 | Lv3 | Lv10 |
 | ROP チェーンで syscall を組む | Lv11 | Lv11 | Lv11 |
 | 書式文字列の**書き込み**（`%hn`） | Lv12 | Lv12 | Lv12 |

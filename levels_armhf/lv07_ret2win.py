@@ -24,7 +24,7 @@ def run() -> bool:
 
     for attempt in range(1, 4):
         io = spawn("hello_armhf_win")
-        io.send(flat(b"A" * OFF_PC, p32(win)))
+        io.send(flat_arch(b"A" * OFF_PC, p32(win)))
         io.shutdown("send")
         out = io.recvall(timeout=8)
         rc = io.poll()

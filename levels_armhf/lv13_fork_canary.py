@@ -19,12 +19,23 @@ from . import marker as stage_marker
 MARKER = stage_marker(13).encode()
 BUF = 64
 
+# 1 回の送信で 1 回 fork する題材なので、送信回数がそのまま fork 数になる。上限を
+# 置かないと、サーバ側が子を reap しないビルドに変わったときに pid を使い切り、
+# 「canary を確定できなかった」という原因と無関係な失敗になる（x64 は MAX_FORKS=4000）。
+MAX_FORKS = 4000
+
 
 def run() -> bool:
     io = spawn("hello_armhf_fork")
+    forks = 0
 
     def send(payload: bytes):
         """判定行を返す。時間切れ・切断は None（「外れ」と混ぜない）。"""
+        nonlocal forks
+        forks += 1
+        if forks > MAX_FORKS:
+            log.failure(f"fork が {MAX_FORKS} 回を超えた（サーバが子を reap していない？）")
+            return None
         io.send(len(payload).to_bytes(2, "little") + payload)
         while True:
             try:

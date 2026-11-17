@@ -11,7 +11,11 @@ import time
 
 from pwn import asm, context, flat, log, p32
 
-context.clear(arch="arm", os="linux")
+# **グローバルの arch は書き換えない。** ここで `context.clear(arch="arm")` すると、
+# 同じプロセスで levels_x64 / levels_aarch64 を import したときにアセンブラが入れ替わり、
+# import 順で `no such instruction: 'svc'` になる（テストの実行順で実際に踏んだ）。
+# アセンブルする側が `with context.local(arch=…)` で囲む。
+context.log_level = "info"
 
 from armhfqemu import binary, process, spawn  # noqa: E402,F401
 
@@ -33,6 +37,29 @@ OFF_PC_READ = 264
 # 成功に見える（実際に2回踏んだ）。終了コードなら取り違えようがない。
 EXIT_CODE = 7
 
+
+
+
+def use_arch() -> None:
+    """このアーキのグローバル `context` を設定する（段階を走らせる直前に呼ぶ）。
+
+    import 時に設定すると、同じプロセスで別アーキを import した順でアセンブラと語長が
+    入れ替わる（`no such instruction: 'svc'` / `flat()` が 4 バイトで詰める / `ROP()` が
+    `pack(): number does not fit within word_size` で落ちる）。**走らせる直前に固定する**のが
+    唯一 import 順に依らない置き方。呼び出しは `run_level()` の1か所。
+    """
+    context.clear(arch="arm", os="linux")
+    context.log_level = "info"
+
+def flat_arch(*args, **kw):
+    """このアーキの `context` で `flat()` する（グローバルを汚さない）。
+
+    `flat()` は int を `context.arch` の語長で詰めるので、グローバルの arch が
+    `i386`（pwntools の既定）のままだと **4 バイトで詰めて壊れる**。T432 で import 時の
+    `context.clear(arch=…)` をやめたときに実際に踏んだ（x64 Lv3/Lv5/Lv6/Lv21 が落ちた）。
+    """
+    with context.local(arch="arm", os="linux"):
+        return flat(*args, **kw)
 
 def shellcode() -> bytes:
     """`exit(7)` するだけのコード（12 バイト）。走った証拠を終了コードで残す。
@@ -195,7 +222,7 @@ __all__ = [
     "shellcode", "gadget_address", "elf_facts", "checksec", "preflight",
     "make_payload", "runs_code",
     "LIBC_PATH", "libc_base", "libc_elf", "find_gadget", "clean_addr",
-    "binary", "process", "spawn", "asm", "flat", "p32", "log", "time",
+    "binary", "process", "spawn", "asm", "flat", "flat_arch", "p32", "log", "time",
 ]
 
 

