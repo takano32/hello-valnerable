@@ -681,16 +681,25 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
 
 ### 初回で必ず踏む（README の手順が動かない）
 
-- **T91**〔P1〕 `README.md:424,509` — 第4章 Lv1 の手順が `make hello_vuln` → `./exploit_x64.py --level Lv1`。exploit は `x64/hello_vuln` を開く（`x64qemu.py:52`）ので **`FileNotFoundError`**（実測 rc=1）。第4章に `make x64` が無い（付録A にしかない）
-- **T92**〔P1〕 `README.md:421-430` — 第4章の `make hello_vuln` は**ホスト cc で aarch64 バイナリ**を作る（実測 `file` = ARM aarch64）。章は x86_64 を攻略すると書いたまま、その aarch64 バイナリに checksec と gdb を当てさせる
-- **T93**〔P1〕 `README.md:439-447` — その gdb 手順が動かない（実測 `[Inferior 1 exited normally]` + `Value can't be converted to integer.`、`$rsp` が無い）。aarch64 の注意（`:452-461`）がコマンドの**後**にある
-- **T94**〔P1〕 `README.md:439,446,941` — スニペットが裸の `python3`。この箱の PATH 先頭 python3 は pwn を持たず `ModuleNotFoundError`（実測）。入口は `#!/usr/bin/python3` 固定なのに README だけ不統一（第5章は `/usr/bin/python3`）
-- **T95**〔P1〕 `README.md:509-517` — Lv1 の成功例が書いてあるが、実測は **`RESULT: Lv1 FAIL`**（qemu が execstack を見ない）。台帳には `skip` 理由があるのに CLI も `--list` も出さない
-- **T96**〔P1〕 `README.md:998-1000,1645` — `./hello_safe` / `./hello_global` が存在しない（実測 `No such file or directory`）。`make variants` / `make x64` が前提と書かれていない
-- **T97**〔P1〕 `README.md:1647-1648` — `./x64/hello_global` を素で叩くと `Could not open '/lib64/ld-linux-x86-64.so.2'`（実測 rc=255）。同じ付録の D.1 が「`-L` を忘れると動かない」と書いている規則に反する
+- **T91【済み】**〔P1〕 `README.md:424,509` — 第4章 Lv1 の手順が `make hello_vuln` → `./exploit_x64.py --level Lv1`。exploit は `x64/hello_vuln` を開く（`x64qemu.py:52`）ので **`FileNotFoundError`**（実測 rc=1）。第4章に `make x64` が無い（付録A にしかない）
+  結果: 章4の入口に「**まず `make x64`**」の注意を追加（`x64/` のバイナリを使うこと、`make hello_vuln` はホスト cc でリポジトリ直下に作るので x64 の段階は見ないこと）。実測: `x64/` が無い状態で `make hello_vuln` → `./exploit_x64.py --level Lv1` は `FileNotFoundError` で rc=1、`x64/hello_vuln` があれば古い成果物を開いて走る
+- **T92【済み】**〔P1〕 `README.md:421-430` — 第4章の `make hello_vuln` は**ホスト cc で aarch64 バイナリ**を作る（実測 `file` = ARM aarch64）。章は x86_64 を攻略すると書いたまま、その aarch64 バイナリに checksec と gdb を当てさせる
+  結果: 章4の `make hello_vuln_aslr` / `make hello_vuln_nx` / `make hello_fmt` / `make hello_read` / `make hello_win` を `make x64`（章の入口で1回）＋ `x64/` の checksec に置き換えた
+- **T93【済み】**〔P1〕 `README.md:439-447` — その gdb 手順が動かない（実測 `[Inferior 1 exited normally]` + `Value can't be converted to integer.`、`$rsp` が無い）。aarch64 の注意（`:452-461`）がコマンドの**後**にある
+  結果: gdb スニペットを `./x64/hello_vuln` に向け、「x86_64 のバイナリなので aarch64 ホストでは `gdb-multiarch` を使う。素の gdb では `[Inferior 1 exited normally]` になり `$rsp` も見えない」を追加
+- **T94【済み】**〔P1〕 `README.md:439,446,941` — スニペットが裸の `python3`。この箱の PATH 先頭 python3 は pwn を持たず `ModuleNotFoundError`（実測）。入口は `#!/usr/bin/python3` 固定なのに README だけ不統一（第5章は `/usr/bin/python3`）
+  結果: 章4の pwn を使うスニペットを `/usr/bin/python3` に統一（実測: PATH 先頭の `python3` は pwn を持たず `ModuleNotFoundError`）
+- **T95【済み】**〔P1〕 `README.md:509-517` — Lv1 の成功例が書いてあるが、実測は **`RESULT: Lv1 FAIL`**（qemu が execstack を見ない）。台帳には `skip` 理由があるのに CLI も `--list` も出さない
+  結果: Lv1 の成功例の直後に「これはネイティブ x86_64 の実測。aarch64 ホスト（qemu 越し）では `RESULT: Lv1 FAIL`。qemu がスタックを `rw-` にマップするため `-z execstack` を再現できない（段階の欠陥ではない）」を追加
+- **T96【済み】**〔P1〕 `README.md:998-1000,1645` — `./hello_safe` / `./hello_global` が存在しない（実測 `No such file or directory`）。`make variants` / `make x64` が前提と書かれていない
+  結果: 番外編の `./hello_safe` / `./hello_global` を `./x64/hello_safe` / `./x64/hello_global` に修正（章4は `x64/` を見る）
+- **T97【済み】**〔P1〕 `README.md:1647-1648` — `./x64/hello_global` を素で叩くと `Could not open '/lib64/ld-linux-x86-64.so.2'`（実測 rc=255）。同じ付録の D.1 が「`-L` を忘れると動かない」と書いている規則に反する
+  結果: `./x64/hello_global` を素で叩くと rc=255（`-L` 忘れ）になる実測を注記し、`qemu-x86_64 -L /usr/x86_64-linux-gnu` を付ける形に
 - **T98**〔P2〕 `README.md:1832` — D.1 の `make CC=x86_64-linux-gnu-gcc variants` が**リポジトリ直下の aarch64 バイナリを x86-64 で上書き**する（実測）。`make x64` が現行の正で、この1行だけ旧手順の残骸。従うと `make verify-native` が cross バイナリを検証する
-- **T99**〔P2〕 `README.md:2051`（D.6）— `qemu-x86_64 ./x64/hello_srop` に `-L` が無く、**主眼の assertion に到達しない**（実測 rc=255）。`-L /usr/x86_64-linux-gnu` を足すと `Aborted(134)` で `assertion failed: (cpu == current_cpu)` が再現する
-- **T100**〔P2〕 `README.md:1797`（付録C）— `--level=SROP` / `--level=srop` の回避策が**両方とも動かない**（実測 `expected one argument`）。`normalize()` に `srop` の別名が無い。動くのは `--level 14` / `--level=Lv14`
+- **T99【済み】**〔P2〕 `README.md:2051`（D.6）— `qemu-x86_64 ./x64/hello_srop` に `-L` が無く、**主眼の assertion に到達しない**（実測 rc=255）。`-L /usr/x86_64-linux-gnu` を足すと `Aborted(134)` で `assertion failed: (cpu == current_cpu)` が再現する
+  結果: D.6 の `qemu-x86_64 ./x64/hello_srop` に `-L /usr/x86_64-linux-gnu` を追加（無いと rc=255 で主眼の assertion に届かない）
+- **T100【済み】**〔P2〕 `README.md:1797`（付録C）— `--level=SROP` / `--level=srop` の回避策が**両方とも動かない**（実測 `expected one argument`）。`normalize()` に `srop` の別名が無い。動くのは `--level 14` / `--level=Lv14`
+  結果: 実測で書き直した: `--level SROP`（空白）は pwnlib が食べて `expected one argument`、`--level=SROP` は `未知の段階: SROP`、`--level=srop` は `未知の段階: srop`。動くのは `--level 14` / `--level=Lv14`（実測 `--level 14` = Lv14 PASS）
 - **T101**〔P2〕 `README.md:1634` — 「`--level Lv2` で libc リークだけ確認」とあるが、`levels_x64/lv02_aslr.py` にリーク経路が無い（T46 で `leak_libc` を削除済み）。T42 は第4章の同文言だけ直して付録A に残った
 - **T102**〔P2〕 `README.md:955-984` — レベル15/16 に実行コマンドが無い（図と実測値だけ）。読者は対応表から `--level` を逆引きする必要がある
 - **T103**〔P2〕 `README.md:1016` — 5章冒頭の「x86_64 ホストでは不可」は誤り（D.2 の `AARCH64_CC` で cross できる）。D.2 へのリンクが無く、x86_64 読者を本文から追い出している
@@ -1010,12 +1019,16 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
 
 ### 実際に実行して分かったこと（再現実験・109コマンド）
 
-- **T318**〔P1〕 `README.md:1830,1882` — `#` コメントの行末に `\` を置いていたため、行継続せず次の `gcc-x86-64-linux-gnu …` が単独コマンドとして実行され `command not found`（実測）。**修正済み**（コメントを独立行にした）。T46 で僕が入れた注記が原因
-- **T319**〔P1〕 `README.md:1636-1647`（付録A）— `make x64` が x64 のコマンドより**後**（1650 行）にしかない。`x64/` は追跡 0 ファイルなので、clone 直後に 1636〜1647 の `./exploit_x64.py --level Lv1〜Lv7` は全部 `FileNotFoundError`。T91 は第4章の 424/509 のみ
-- **T320**〔P1〕 `README.md:691` — 引き算が合っていない。`0x7c94cba8eb40 − 0x2a601 = 0x7c94cba6453f` で、書いてある `0x7c94cb400000` にならない。さらに 585-587 の leak と base の差は `0x68eb40` で、`0x2a601` は「libc の戻り先オフセット」（1629 行）なので puts リークから引く値ではない。3つの数値が同時に成立しない
-- **T321**〔P1〕 `README.md:861,834` — 出力例の `syscall=` が実測と 0xF ずれ（861 は `0x4011c4` だが `nm x64/hello_srop` は `0x4011c2`、834 は `0x401825`）。同じ行の `stage`/`main`/`binsh` は一致。古い `gadgets.S` のビルドに対する値
+- **T318【済み】**〔P1〕 `README.md:1830,1882` — `#` コメントの行末に `\` を置いていたため、行継続せず次の `gcc-x86-64-linux-gnu …` が単独コマンドとして実行され `command not found`（実測）。**修正済み**（コメントを独立行にした）。T46 で僕が入れた注記が原因
+- **T319【済み】**〔P1〕 `README.md:1636-1647`（付録A）— `make x64` が x64 のコマンドより**後**（1650 行）にしかない。`x64/` は追跡 0 ファイルなので、clone 直後に 1636〜1647 の `./exploit_x64.py --level Lv1〜Lv7` は全部 `FileNotFoundError`。T91 は第4章の 424/509 のみ
+  結果: 付録A の実行コマンド一覧を「**先に1回 `make x64`**」＋ `x64/` の生バイナリに書き換えた（`x64/` は追跡0ファイルなので、clone 直後に Lv1〜Lv7 を叩くと全部 `FileNotFoundError` だった）
+- **T320【済み】**〔P1〕 `README.md:691` — 引き算が合っていない。`0x7c94cba8eb40 − 0x2a601 = 0x7c94cba6453f` で、書いてある `0x7c94cb400000` にならない。さらに 585-587 の leak と base の差は `0x68eb40` で、`0x2a601` は「libc の戻り先オフセット」（1629 行）なので puts リークから引く値ではない。3つの数値が同時に成立しない
+  結果: Lv5 のリーク図の算数を実測値に置き換えた（`0xe614cc62a601 − 0x2a601 = 0xe614cc600000`。以前は `0x7c94cba8eb40 − 0x2a601` が `0x7c94cb400000` にならず、puts のオフセット `0x8eb40` と混ざっていた）。あわせて `tests/test_readme_arithmetic.py` を追加し、README の `A − B = C` を全部検算（ベースはページ境界であることも固定）
+- **T321【済み】**〔P1〕 `README.md:861,834` — 出力例の `syscall=` が実測と 0xF ずれ（861 は `0x4011c4` だが `nm x64/hello_srop` は `0x4011c2`、834 は `0x401825`）。同じ行の `stage`/`main`/`binsh` は一致。古い `gadgets.S` のビルドに対する値
+  結果: 出力例の `syscall=` を実測に合わせた（Lv20 の static は `0x401834`（nm 実測）、Lv16 は `0x4011d3`）。以前は 0xF ずれていた
 - **T322**〔P2〕 `README.md:1159,1222,1241,1276,1341` — aarch64 のサンプルが旧マーカーのまま（T104 の列挙漏れ5箇所）。実際は `PWNED_LIBC_AARCH64_LV10` / `PWNED_ROP_AARCH64_LV11` / `PWNED_AARCH64_LV12` / `PWNED_ROP_AARCH64_LV14` / `PWNED_ROP_AARCH64_LV16`。Lv11 と Lv14 の出力例が字面同一になる
-- **T323**〔P2〕 `README.md:584-588` — `--level Lv2` のリーク出力は再現しない。`lv02_aslr.run()` は `pop_shell()` だけを呼び、リーク経路は未接続。583 行で「Lv2 はリークを使いません」と書いた4行下でリークを表示している
+- **T323【済み】**〔P2〕 `README.md:584-588` — `--level Lv2` のリーク出力は再現しない。`lv02_aslr.run()` は `pop_shell()` だけを呼び、リーク経路は未接続。583 行で「Lv2 はリークを使いません」と書いた4行下でリークを表示している
+  結果: 「Lv2 のリーク出力」の例を Lv5 の実測（`leaked canary = 0x1e15f87c16745200` / `libc base = 0xe614cc600000`）に置き換え、Lv2 自身はリークを出さないことを明記
 - **T324**〔P2〕 `README.md:1874-1878` — Lv14（SROP）の出力例が Lv17 のマーカー `PWNED_MPROTECT_X64`。Lv14 の正は `SROP_EXIT_42`
 - **T325**〔P2〕 `README.md:945` — 素の `python3 exploit_x64.py --level=Lv22`。PATH 先頭の python3 は pwn 無しで `ModuleNotFoundError`（実測）。T94 は 439/446/941 のみ
 - **T326**〔P2〕 `README.md:488-494` — 言語指定なしのフェンス（`jmp rsp` の3段説明図）。T228/T232 の列挙漏れ
@@ -1155,7 +1168,7 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
 ### 緩和策と成果物の突き合わせ（実測）
 
 - 記録: registry の `expect` と実バイナリは **65段階 × 5キーで不一致 0**（checksec と readelf の両方、HEAD からの再ビルドでも 0）。Lv15 の3本は `printf@got` が RELRO 外（aarch64 `0x20030` vs 終端 `0x20000` など）で実際に書けることも確認。FORTIFY は Lv22 の3本だけ `__printf_chk` を import
-- **T410**〔P1〕 `levels_armhf/registry.py:95` / `Makefile:159` vs `README.md:1547` — armhf Lv9 だけ canary が付いている（`-fstack-protector-all`、実測で `__stack_chk_fail`）。README は「グローバル配列にはカナリアが付かない」を3アーキ共通の行として掲げ、aarch64/x64 は expect も実測も `canary:no`。armhf 列だけ主張と成果物が食い違う
+- **T410【済み】**〔P1〕 `levels_armhf/registry.py:95` / `Makefile:159` vs `README.md:1547` — armhf Lv9 だけ canary が付いている（`-fstack-protector-all`、実測で `__stack_chk_fail`）。README は「グローバル配列にはカナリアが付かない」を3アーキ共通の行として掲げ、aarch64/x64 は expect も実測も `canary:no`。armhf 列だけ主張と成果物が食い違う
 - **T411**〔P2〕 静的リンク3本で FORTIFY の見え方がツール依存（readelf は libc.a の `__memcpy_chk` を拾って yes、checksec は no）。`levels_armhf/common.py:91` の `elf_facts` は `__printf_chk` 限定なので今は無害だが、判定条件を `__printf_chk` に固定すべき
 
 ### 時間と共に劣化する
