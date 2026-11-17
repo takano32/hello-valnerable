@@ -30,6 +30,24 @@ mkdir -p "$LOGDIR"
 
 # 判定マーカーは台帳（levels_x64/registry.py）が唯一の正。ここに直書きすると
 # 台帳と二重管理になり、片方だけ直したときに静かにずれる（aarch64 の verify.sh と同じ形）。
+# ログに出ている marker を、**台帳にある名前の集合**として取り出す。
+#   - `grep -F` の部分一致だと `PWNED_ARMHF_LV1` が `PWNED_ARMHF_LV10` に当たる（接頭辞の
+#     衝突が11組ある。T57）
+#   - 単語境界を要求すると、`b'...\nPWNED_MPROTECT_X64'` のような bytes の repr の中の
+#     marker（直前が `n`）に当たらない（実測で Lv17 が偽 FAIL）
+# なので「長い名前から順に一致させて取り出し、集合の完全一致で見る」方式にする。
+marker_re() {
+    "$PY" -c 'from levels_x64 import LEVELS; print("|".join(sorted({v["marker"] for v in LEVELS.values() if v["marker"] and not v["marker"].startswith("SKIP_")}, key=len, reverse=True)))' 2>/dev/null
+}
+
+has_marker() {                    # has_marker <marker> "$2"
+    [ -n "$1" ] || return 1        # 空の marker は常に偽（`grep -F ""` は何にでも一致する）
+    [ -n "${MARKER_RE:-}" ] || return 1
+    # `-a`: ログにはシェルコードの生バイトが混ざる。付けないと grep が
+    # 「binary file matches」と出力して**一致を取り出さない**（実測で Lv12/Lv15 が偽 FAIL）。
+    grep -aoE "$MARKER_RE" "$2" | grep -qxF -- "$1"
+}
+
 marker_of() {
     "$PY" -c "from levels_x64 import LEVELS; print(LEVELS['$1']['marker'] or '')" 2>/dev/null
 }
@@ -56,6 +74,7 @@ esac
 [ "$repeat" -gt 1 ] && echo "[repeat] 全段階を $repeat 回ずつ回す（1発勝負の段階の取りこぼし検出用）"
 
 pass=0; fail=0; skip=0
+skipped=""            # 実際に SKIP した段階（宣言と突き合わせる。T58）
 
 # 1段階を回して、終了コードと判定マーカーの両方を見る。
 run() {
@@ -69,7 +88,7 @@ run() {
     fi
     # --repeat N のときは N 回とも通ることを要求する（1 回でも落ちたら FAIL）。
     while [ "$i" -le "$repeat" ]; do
-        if timeout 120 "$PY" "$CLI" --level="$name" > "$log" 2>&1 && grep -qF -- "$marker" "$log"; then
+        if timeout 120 "$PY" "$CLI" --level="$name" > "$log" 2>&1 && has_marker "$marker" "$log"; then
             :
         else
             ok=0
@@ -92,6 +111,9 @@ run() {
     fi
 }
 
+MARKER_RE=$(marker_re)
+[ -n "$MARKER_RE" ] || { echo "台帳から marker の集合を取れない" >&2; exit 1; }
+
 echo "== x86_64 の段階（ネイティブ、または qemu-user 越し）=="
 
 # Lv1 は -z execstack でスタックのシェルコードを走らせる段階。qemu-user はゲストの
@@ -104,7 +126,7 @@ lv1_marker=$(marker_of Lv1)
 if [ -z "$lv1_marker" ]; then
     echo "FAIL Lv1  (台帳から marker を取れない)"
     fail=$((fail + 1))
-elif timeout 120 "$PY" "$CLI" --level=Lv1 > "$LOGDIR/Lv1.log" 2>&1 && grep -qF -- "$lv1_marker" "$LOGDIR/Lv1.log"; then
+elif timeout 120 "$PY" "$CLI" --level=Lv1 > "$LOGDIR/Lv1.log" 2>&1 && has_marker "$lv1_marker" "$LOGDIR/Lv1.log"; then
     echo "PASS Lv1"
     pass=$((pass + 1))
 elif [ "$(uname -m)" = "x86_64" ] || [ "$(uname -m)" = "amd64" ]; then
@@ -113,9 +135,16 @@ elif [ "$(uname -m)" = "x86_64" ] || [ "$(uname -m)" = "amd64" ]; then
     echo "FAIL Lv1  (ネイティブ x86_64 なのに通らない)  ログ: $LOGDIR/Lv1.log"
     tail -15 "$LOGDIR/Lv1.log" 2>/dev/null | sed 's/^/    /'
     fail=$((fail + 1))
+elif grep -q "Traceback" "$LOGDIR/Lv1.log" 2>/dev/null; then
+    # **別の理由で落ちている場合は SKIP にしない。** 以前は失敗理由を問わず SKIP だったので、
+    # スクリプトが例外で死んでも「SKIP / ALL PASS / exit 0」で緑になった（実演済み。T51）。
+    echo "FAIL Lv1  (Traceback が出ている。qemu の制約ではなくスクリプトの異常)"
+    tail -15 "$LOGDIR/Lv1.log" | sed 's/^/    /'
+    fail=$((fail + 1))
 else
     echo "SKIP Lv1: qemu-user はゲストのスタックを rw- でマップするため、-z execstack の段階は実演できない"
     skip=$((skip + 1))
+    skipped="$skipped 1"
 fi
 
 run "Lv2"
@@ -172,7 +201,7 @@ if [ "$quick" -eq 0 ]; then
         fi
         while [ "$i" -le 10 ]; do
             if timeout 120 "$PY" "$CLI" --level="$name" > "$LOGDIR/${name}_$i.log" 2>&1 &&
-               grep -qF -- "$marker" "$LOGDIR/${name}_$i.log"; then
+               has_marker "$marker" "$LOGDIR/${name}_$i.log"; then
                 ok=$((ok + 1))
                 rm -f "$LOGDIR/${name}_$i.log"   # 成功分は捨てる（残すのは失敗だけ）
             else
@@ -207,6 +236,22 @@ if [ "$quick" -eq 0 ]; then
 fi
 
 echo
+# **SKIP は宣言したものだけ。** 宣言と実際が食い違えば FAIL にする（未宣言の SKIP で
+# 「ALL PASS」にならないように。T58）。
+if [ "$(uname -m)" = "x86_64" ] || [ "$(uname -m)" = "amd64" ]; then
+    expected_skips=""
+else
+    expected_skips="1"
+fi
+# 宣言していない段階が SKIP したら FAIL（宣言した段階が実際は通った、は失敗ではない）
+for _lv in $skipped; do
+    case " $expected_skips " in
+    *" $_lv "*) ;;
+    *) echo "FAIL: 宣言していない段階が SKIP した（Lv$_lv / 宣言: ${expected_skips:-なし}）"
+       fail=$((fail + 1)) ;;
+    esac
+done
+
 echo "PASS=$pass FAIL=$fail SKIP=$skip"
 # ネイティブ（x86_64 ホスト）では Lv1 も実際に通るので SKIP=0 になる。
 # qemu 越しのときだけ SKIP=1（理由は上で出している）。

@@ -6,6 +6,25 @@
 #   ./verify_armhf.sh            # 本番（Lv1 は10回の再現性も見る）
 #   ./verify_armhf.sh --quick    # 10回の再現性を省く
 set -uo pipefail
+
+# ログに出ている marker を、**台帳にある名前の集合**として取り出す。
+#   - `grep -F` の部分一致だと `PWNED_ARMHF_LV1` が `PWNED_ARMHF_LV10` に当たる（接頭辞の
+#     衝突が11組ある。T57）
+#   - 単語境界を要求すると、`b'...\nPWNED_MPROTECT_X64'` のような bytes の repr の中の
+#     marker（直前が `n`）に当たらない（実測で Lv17 が偽 FAIL）
+# なので「長い名前から順に一致させて取り出し、集合の完全一致で見る」方式にする。
+marker_re() {
+    "$PY" -c 'from levels_armhf import LEVELS; print("|".join(sorted({v["marker"] for v in LEVELS.values() if v["marker"] and not v["marker"].startswith("SKIP_")}, key=len, reverse=True)))' 2>/dev/null
+}
+
+has_marker_str() {                # has_marker_str <marker>   （stdin を探す）
+    [ -n "$1" ] || return 1        # 空の marker は常に偽（`grep -F ""` は何にでも一致する）
+    [ -n "${MARKER_RE:-}" ] || return 1
+    # `-a`: ログにはシェルコードの生バイトが混ざる。付けないと grep が
+    # 「binary file matches」と出力して**一致を取り出さない**（実測で Lv12/Lv15 が偽 FAIL）。
+    grep -aoE "$MARKER_RE" | grep -qxF -- "$1"
+}
+
 cd "$(dirname "$0")" || exit 1
 
 # 段階は「落ちること」が期待の場面が多い（SIGSEGV を意図的に起こす）。core を残すと
@@ -43,7 +62,11 @@ fi
 pass=0
 fail=0
 skip=0
+skipped=""            # 実際に SKIP した段階（宣言と突き合わせる。T58）
 LEVELS="1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23"
+
+MARKER_RE=$(marker_re)
+[ -n "$MARKER_RE" ] || { echo "台帳から marker の集合を取れない" >&2; exit 1; }
 
 for lv in $LEVELS; do
     # 判定マーカーは台帳（levels_armhf/registry.py）が正。`RESULT:` 行だけで判定すると、
@@ -57,20 +80,37 @@ for lv in $LEVELS; do
         fail=$((fail + 1))
         continue
     fi
-    case "$marker" in SKIP_*) marker="" ;; esac
+    # `SKIP_` で始まる marker は「この環境では実演できないことを確かめる段階」。出力には
+    # 出ないので、判定は **RESULT 行が SKIP であること**にする（PASS で通ってはいけない）。
+    # 以前は marker を空にして `grep -F ""`（何にでも一致）に頼っていたので、
+    # 空 marker ガードを入れた瞬間に SKIP 段階が FAIL になった（実測）。
+    case "$marker" in
+    SKIP_*) need_skip=1; marker="" ;;
+    *)      need_skip=0 ;;
+    esac
     i=1
     ok=1
     while [ "$i" -le "$repeat" ]; do
         out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1)
         rc=$?
         printf '%s\n' "$out" > "$LOGDIR/Lv$lv.log"
-        # SKIP は「この環境では実演できないことを実測で確かめた」段階なので、通った扱いにする
-        if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qE "RESULT: Lv$lv (PASS|SKIP)" &&
-           printf '%s' "$out" | grep -qF -- "$marker"; then
-            :
+        if [ "$need_skip" -eq 1 ]; then
+            # 実演できない段階: `RESULT: LvN SKIP` が出ていること
+            if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qE "RESULT: Lv$lv SKIP"; then
+                :
+            else
+                ok=0
+                break
+            fi
         else
-            ok=0
-            break
+            # 通常の段階: `RESULT: LvN PASS` と台帳の marker の両方
+            if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qE "RESULT: Lv$lv PASS" &&
+               printf '%s' "$out" | has_marker_str "$marker"; then
+                :
+            else
+                ok=0
+                break
+            fi
         fi
         i=$((i + 1))
     done
@@ -78,6 +118,7 @@ for lv in $LEVELS; do
         if printf '%s' "$out" | grep -q "RESULT: Lv$lv SKIP"; then
             printf 'SKIP Lv%s  %s\n' "$lv" "$(printf '%s' "$out" | grep -o 'SKIP  (.*)' | head -1)"
             skip=$((skip + 1))
+            skipped="$skipped $lv" 
             continue
         fi
         if [ "$repeat" -gt 1 ]; then
@@ -115,7 +156,7 @@ if [ "$quick" -eq 0 ]; then
             out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1); rc=$?
             # 本判定と同じ条件（rc と marker）。/dev/null に捨てていた頃は
             # marker を出さない退行でも 10/10 になっていた。
-            if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qF -- "$marker"; then
+            if [ "$rc" -eq 0 ] && printf '%s' "$out" | has_marker_str "$marker"; then
                 ok=$((ok + 1))
             else
                 # 失敗した回のログを残す（T49。次の回で上書きされないように名前を分ける）
@@ -137,7 +178,7 @@ if [ "$quick" -eq 0 ]; then
     ok=0
     for _ in $(seq 1 3); do
         out=$(timeout 180 "$PY" exploit_armhf.py --level="Lv8" 2>&1); rc=$?
-        if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qF -- "$marker"; then
+        if [ "$rc" -eq 0 ] && printf '%s' "$out" | has_marker_str "$marker"; then
             ok=$((ok + 1))
         fi
     done
@@ -146,6 +187,18 @@ if [ "$quick" -eq 0 ]; then
         fail=$((fail + 1))
     fi
 fi
+
+# **SKIP は宣言したものだけ。** armhf は「qemu-arm では実演できない」3段階だけが SKIP になる
+# はずなので、実際の SKIP と突き合わせる（未宣言の SKIP で緑にならないように。T58）。
+EXPECTED_SKIPS=${EXPECTED_SKIPS:-"14 18 21"}
+# 宣言していない段階が SKIP したら FAIL（宣言した段階が実際は通った、は失敗ではない）
+for _lv in $skipped; do
+    case " $EXPECTED_SKIPS " in
+    *" $_lv "*) ;;
+    *) echo "FAIL: 宣言していない段階が SKIP した（Lv$_lv / 宣言: $EXPECTED_SKIPS）"
+       fail=$((fail + 1)) ;;
+    esac
+done
 
 echo "PASS=$pass FAIL=$fail SKIP=$skip"
 exit "$fail"

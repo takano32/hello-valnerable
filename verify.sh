@@ -2,6 +2,25 @@
 # aarch64 の全段階を clean build から検証する。
 # 各段階の期待結果は exploit_aarch64.py 側に持たせてある（exit 0 = 期待どおり）。
 set -u
+
+# ログに出ている marker を、**台帳にある名前の集合**として取り出す。
+#   - `grep -F` の部分一致だと `PWNED_ARMHF_LV1` が `PWNED_ARMHF_LV10` に当たる（接頭辞の
+#     衝突が11組ある。T57）
+#   - 単語境界を要求すると、`b'...\nPWNED_MPROTECT_X64'` のような bytes の repr の中の
+#     marker（直前が `n`）に当たらない（実測で Lv17 が偽 FAIL）
+# なので「長い名前から順に一致させて取り出し、集合の完全一致で見る」方式にする。
+marker_re() {
+    "$PY" -c 'from levels_aarch64 import LEVELS; print("|".join(sorted({v["marker"] for v in LEVELS.values() if v["marker"] and not v["marker"].startswith("SKIP_")}, key=len, reverse=True)))' 2>/dev/null
+}
+
+has_marker() {                    # has_marker <marker> "$2"
+    [ -n "$1" ] || return 1        # 空の marker は常に偽（`grep -F ""` は何にでも一致する）
+    [ -n "${MARKER_RE:-}" ] || return 1
+    # `-a`: ログにはシェルコードの生バイトが混ざる。付けないと grep が
+    # 「binary file matches」と出力して**一致を取り出さない**（実測で Lv12/Lv15 が偽 FAIL）。
+    grep -aoE "$MARKER_RE" "$2" | grep -qxF -- "$1"
+}
+
 cd "$(dirname "$0")" || exit 1
 
 # 段階は「落ちること」が期待の場面が多い（SIGSEGV を意図的に起こす）。core を残すと
@@ -44,6 +63,7 @@ done
 SKIP_LEVELS="${SKIP_LEVELS:-}"
 SKIP_REASON="${SKIP_REASON:-この環境では実演できない（理由未記入）}"
 skip=0
+skipped=""            # 実際に SKIP した段階（宣言と突き合わせる。T58）
 
 echo "== clean build =="
 # 生成物は hello_aarch64* を丸ごと消す（ソース .c は残す）。名前を列挙すると、段階を足したときに
@@ -58,12 +78,16 @@ if ! make aarch64; then
     exit 1
 fi
 
+MARKER_RE=$(marker_re)
+[ -n "$MARKER_RE" ] || { echo "台帳から marker の集合を取れない" >&2; exit 1; }
+
 echo "== 段階ごとの検証 =="
 for lv in $(seq 1 23); do
     case " $SKIP_LEVELS " in
     *" $lv "*)
         printf 'Lv%s SKIP  (%s)\n' "$lv" "$SKIP_REASON"
         skip=$((skip + 1))
+        skipped="$skipped $lv"
         continue
         ;;
     esac
@@ -82,7 +106,7 @@ for lv in $(seq 1 23); do
     t0=$(date +%s)
     while [ "$i" -le "$repeat" ]; do
         if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/lv$lv.log" 2>&1 &&
-           grep -qF -- "$marker" "$LOGDIR/lv$lv.log"; then
+           has_marker "$marker" "$LOGDIR/lv$lv.log"; then
             :
         else
             ok=0
@@ -131,7 +155,7 @@ for lv in 5 6 10 12 13 14 15 17 19; do
         # 10回集計も本判定と同じ条件（rc と marker）で数える。rc だけだと、何も出力しない
         # 退行（判定を返すが marker を出さない）が 10/10 になってしまう。
         if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/r${lv}_$i.log" 2>&1 &&
-           grep -qF -- "$marker" "$LOGDIR/r${lv}_$i.log"; then
+           has_marker "$marker" "$LOGDIR/r${lv}_$i.log"; then
             ok=$((ok + 1))
             rm -f "$LOGDIR/r${lv}_$i.log"   # 成功分は捨てる（残すのは失敗だけ）
         else
@@ -171,8 +195,22 @@ if ! "$PY" tools/readme_facts.py; then
 fi
 
 echo "== 結果 =="
+# **SKIP は SKIP_LEVELS で宣言したものだけ。** 宣言と実際が食い違えば FAIL にする
+# （未宣言の SKIP が混ざったまま「ALL PASS」にならないように。T58）。
+# 未宣言の段階が SKIP になっていたら FAIL（宣言した段階が実際は通った、は失敗ではない。
+# 縮んだことに気づくのが目的なので、片方向で見る）。
+for _lv in $skipped; do
+    case " $SKIP_LEVELS " in
+    *" $_lv "*) ;;
+    *) echo "FAIL: 宣言していない段階が SKIP した（Lv$_lv）"; fail=1 ;;
+    esac
+done
 if [ "$fail" -eq 0 ]; then
-    echo "ALL PASS (skip=$skip, ログ: $LOGDIR)"
+    if [ "$skip" -eq 0 ]; then
+        echo "ALL PASS (skip=0, ログ: $LOGDIR)"
+    else
+        echo "ALL PASS (skip=$skip: SKIP_LEVELS で宣言した段階のみ, ログ: $LOGDIR)"
+    fi
 else
     echo "FAIL あり (skip=$skip, ログ: $LOGDIR)"
 fi

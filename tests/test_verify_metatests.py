@@ -208,10 +208,13 @@ def test_armhf_verify_passes_when_every_stage_reports_pass(tmp_path):
 m = json.load(open("_markers.json"))
 lv = level()
 mark = m.get(lv, "")
-# SKIP_ の段階は marker を出さない（verify 側も要求しない）
-if mark and not mark.startswith("SKIP_"):
+# SKIP_ の段階は「実演できないことを確かめた」段階なので、RESULT 行も SKIP にする
+# （verify 側は SKIP 段階に marker を要求せず、RESULT: LvN SKIP を要求する）
+if mark and mark.startswith("SKIP_"):
+    print(f"RESULT: {lv} SKIP  (わざと)")
+else:
     print(mark)
-print(f"RESULT: {lv} PASS")
+    print(f"RESULT: {lv} PASS")
 """,
     )
     r = _run("./verify_armhf.sh", work, "--quick")
@@ -237,3 +240,67 @@ def test_x64_lv1_empty_marker_is_not_a_pass(tmp_path):
     r = _run("./verify_x64.sh", work, "--quick")
     assert r.returncode != 0, f"marker が空なのに exit 0:\n{r.stdout[-2000:]}"
     assert "台帳から marker を取れない" in r.stdout, r.stdout[-2000:]
+
+
+# --- T57: 接頭辞が衝突する marker（`PWNED_ARMHF_LV1` ⊂ `PWNED_ARMHF_LV10`）で偽 PASS しない
+def test_aarch64_prefix_marker_does_not_satisfy_the_longer_one(tmp_path):
+    """Lv12 のログに `PWNED_AARCH64_LV1` しか出ていなければ Lv12 は FAIL。
+
+    以前は `grep -F` の部分一致だったので、短い方の marker が長い方の判定を満たした。
+    """
+    work = _copy_repo(tmp_path)
+    markers = _markers_of(work, "levels_aarch64")
+    assert "PWNED_AARCH64_LV1" == markers["Lv1"]
+    assert markers["Lv12"].startswith("PWNED_AARCH64_LV1")
+    # Lv12 の出力だけ「短い方」に差し替える
+    markers["Lv12"] = "PWNED_AARCH64_LV1"
+    (work / "_markers.json").write_text(json.dumps(markers))
+    _stub(work / "exploit_aarch64.py",
+          "import json, sys\n" + _PARSE_LEVEL + """
+m = json.load(open("_markers.json"))
+lv = level()
+print(m.get(lv if str(lv).startswith("Lv") else f"Lv{lv}", ""))
+""")
+    r = _run("./verify.sh", work, "--quick")
+    assert r.returncode != 0, f"接頭辞だけの出力で通ってしまった:\n{r.stdout[-1500:]}"
+    assert "Lv12 FAIL" in r.stdout
+
+
+# --- T51: 非 x86_64 ホストでも、Traceback で落ちた Lv1 は SKIP にしない
+def test_x64_lv1_traceback_is_not_skipped(tmp_path):
+    """qemu の制約による失敗だけ SKIP。スクリプトが例外で死んだら FAIL。"""
+    work = _copy_repo(tmp_path)
+    _stub(work / "exploit_x64.py", "import sys\nraise RuntimeError('わざと')\n")
+    r = _run("./verify_x64.sh", work, "--quick")
+    assert r.returncode != 0, f"Traceback を SKIP 扱いにして緑になった:\n{r.stdout[-1500:]}"
+    assert "FAIL Lv1" in r.stdout
+
+
+# --- T58: 宣言していない SKIP があれば FAIL（「ALL PASS (skip=N)」で緑にしない）
+def test_armhf_undeclared_skip_fails(tmp_path):
+    """台帳が `SKIP_` の段階を増やしたのに宣言（EXPECTED_SKIPS）を直していなければ FAIL。
+
+    「SKIP が3つ増えた」ことに気づけないと、検証が静かに縮む（T58）。
+    """
+    work = _copy_repo(tmp_path)
+    markers = _markers_of(work, "levels_armhf")
+    # Lv5 を「実演できない段階」に仕立てる（台帳の marker を SKIP_ で始まる値にする）
+    reg = work / "levels_armhf" / "registry.py"
+    src = reg.read_text(encoding="utf-8")
+    assert f'"{markers["Lv5"]}"' in src
+    reg.write_text(src.replace(f'"{markers["Lv5"]}"', '"SKIP_LV5"', 1), encoding="utf-8")
+
+    body = "import json, sys\n" + _PARSE_LEVEL + """
+m = json.load(open("_markers.json"))
+lv = level()
+if lv == "Lv5":
+    print("RESULT: Lv5 SKIP  (わざと)")
+else:
+    print(m.get(lv, ""))
+    print(f"RESULT: {lv} PASS")
+"""
+    (work / "_markers.json").write_text(json.dumps(markers))
+    _stub(work / "exploit_armhf.py", body)
+    r = _run("./verify_armhf.sh", work, "--quick")
+    assert r.returncode != 0, f"未宣言の SKIP で緑になった:\n{r.stdout[-1500:]}"
+    assert "宣言していない段階が SKIP した" in r.stdout, r.stdout[-1500:]
