@@ -623,9 +623,11 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
   結果: workflow の apt ステップの最後に `sudo chown -R "$(id -u):$(id -g)" ~/aptcache` を追加（`sudo apt` が root で落とすので actions/cache が保存に失敗していた。実測 total_count: 0 のまま毎回14分）。`.deb` の個数もログに出す
 - **T49【済み】**〔P1〕 夜間 run `42308096825`（schedule, `dd390ad`）が **failure**。x86_64 脚の Lv15 が 9/10 で、失敗ログは `levels_x64/lv15_got_overwrite.py:157` の `io.sendline(b"id")` が `EOFError`（対象が先に落ちている）。push ゲートは `QUICK=1` で1回しか回さないので、緑に見えていた。原因の特定と、`run10` が**失敗した回**のログを出す修正（現状は常に `_1.log` を tail する）
   結果: run10 / 10回集計の失敗回を `*_fail_<時刻>_<回>.log` に残すようにした（成功分は削除）。x64 の `tail -5 ${name}_1.log` 固定をやめ、失敗ログの末尾を出す。armhf も同様
-- **T50**〔P1〕 `verify_x64.sh:101` — Lv1 だけ `grep -qF -- "$(marker_of Lv1)"` 直書きで marker 空ガードが無い。marker が空だと `grep -F ""` は非空ログに必ず一致し、**Lv1 が無条件 PASS**（スタブで実演済み）。T17 の修正がこの呼び出し口に漏れている
+- **T50【済み】**〔P1〕 `verify_x64.sh:101` — Lv1 だけ `grep -qF -- "$(marker_of Lv1)"` 直書きで marker 空ガードが無い。marker が空だと `grep -F ""` は非空ログに必ず一致し、**Lv1 が無条件 PASS**（スタブで実演済み）。T17 の修正がこの呼び出し口に漏れている
+  結果: `verify_x64.sh` の Lv1 判定を、他の段階と同じ「marker が空なら FAIL」に揃えた（`grep -F ""` は非空ログに必ず一致するので、台帳から marker が消えると Lv1 が無条件 PASS だった）。`tests/test_verify_metatests.py` に「台帳の marker を空にすると FAIL する」テストを追加（10件に）
 - **T51**〔P2〕 `verify_x64.sh:104-113` — 非 x86_64 ホストで**失敗理由を問わず SKIP**。Lv1 が Traceback で落ちても `SKIP Lv1` / `ALL PASS` / exit 0（実演済み）。SKIP の条件に「qemu のマップ根拠があり Traceback が無い」を足す
-- **T52**〔P1〕 `tests/test_no_binaries.py:41-43` — `re.findall(r"-o\s+(hello[A-Za-z0-9_]*)", makefile)` が **0 件**（実測 `grep -c -- "-o hello" Makefile` = 0、Makefile は `-o $@`）。`missing` が常に空で**このテストは原理的に落ちない**。T12 の再発防止が効いていない
+- **T52【済み】**〔P1〕 `tests/test_no_binaries.py:41-43` — `re.findall(r"-o\s+(hello[A-Za-z0-9_]*)", makefile)` が **0 件**（実測 `grep -c -- "-o hello" Makefile` = 0、Makefile は `-o $@`）。`missing` が常に空で**このテストは原理的に落ちない**。T12 の再発防止が効いていない
+  結果: `tests/test_no_binaries.py` を書き直した。以前は `-o hello_xxx` を拾って **0 件**（Makefile は `-o $@`）で、原理的に落ちないテストだった。Makefile の変数（`VULN = hello_vuln` など）と一覧（`X64BINS` / `AARCH64_BINS` / `ARMHF_BINS` / `VARIANTS`）を `$(…)` 展開して **56 件**の名前を拾うようにし、「拾えた名前が30件未満なら落ちる」メタテストも追加。.gitignore から1件消すと検出することを確認
 - **T53**〔P2〕 `tests/test_verify_coverage.py` — 検査が片方向。`:88-91` は `repeat - registry` しか見ず missing を見ない（`run10 "Lv12"` を消しても緑）、`:34` の `names.add("Lv1")` が Lv1 ブロック削除を隠す、`:78` の `Lv8` も手で足している。**PASS 数の期待値を誰も見ていない**
 - **T54**〔P2〕 `verify.sh:15-17` / `verify_x64.sh:28-29` / `verify_armhf.sh:17-18` — ログ先が `/tmp/hello-verify-<arch>` 固定で、`verify.sh` は毎回 `rm -f`。`tests/test_verify_metatests.py:58-66` は `LOGDIR` を渡さず env を継承するので、**pytest と verify の並行実行で他人のログを読んで偽 PASS/偽 FAIL**（sentinel が消えるのを実演済み）。`LOGDIR=${LOGDIR:-$(mktemp -d …)}` にし、メタテストは `tmp_path` を明示
 - **T55**〔P2〕 「確率要素のある段階」の一覧が台帳に無く**四重管理**。`verify.sh:111`（5 6 10 12 13 14 15 17 19）/ `verify_x64.sh:175-184`（5 6 15 19 18 13 12 22）/ `verify_armhf.sh:104`（1 5 7 10）＋`:132`（Lv8×3）/ `README.md:69,1592,1659`。README は「Lv13 が3回」と書くが実装は **Lv8** が3回で二重に誤り。registry に `flaky: N` を持たせて照合する
@@ -641,7 +643,8 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
 - **T62**〔P2〕 `verify.sh:140-149` の `--assert-skips` が rc しか見ない。CI の `SKIP_LEVELS=14` で `hello_aarch64_big` 欠落でも「期待どおり失敗」で緑
 - **T63**〔P2〕 `verify_armhf.sh` に `--assert-skips` 相当が無い。Lv14/18/21 の「qemu では成立しない」を毎回 `RESULT: SKIP` で出すだけで、通るようになっても気づけない
 - **T64**〔P2〕 `tools/verify_all.sh --assert-skips` が x64/armhf に届かない（`verify_x64.sh` / `verify_armhf.sh` に `*)` の default が無く未知引数を黙って捨てる）。`verify.sh:25-38` も同様で、`--assert-skip` の typo で検査が無効になる
-- **T65**〔P1〕 `preflight()` が3アーキとも fail-open（`levels_*/common.py`）。checksec 不在・キー不一致・timeout のいずれでも `return True` なので、**registry の expect 21×3 個が checksec 不能時に全滅無検査**になる。実バイナリで1回呼ぶテストと、不能時 False の仕様化
+- **T65【済み】**〔P1〕 `preflight()` が3アーキとも fail-open（`levels_*/common.py`）。checksec 不在・キー不一致・timeout のいずれでも `return True` なので、**registry の expect 21×3 個が checksec 不能時に全滅無検査**になる。実バイナリで1回呼ぶテストと、不能時 False の仕様化
+  結果: `levels_x64/common.py` と `levels_aarch64/common.py` の `preflight()` を fail-open から fail-closed に（checksec 不在・出力が読めないとき `return True` → `return False`。台帳の expect 3アーキ×21段階×5キーが無検査のまま PASS になるため）。`tests/test_preflight.py`（8件）で「実バイナリで通る」「期待値を1つ変えると False」「checksec 不在で False」「バイナリ不在で False」を固定（armhf は元から fail-closed だった）
 - **T66**〔P2〕 `tests/test_levels_wiring.py:63-66` / `test_levels_x64_wiring.py:67-71` が `hasattr(cli,"main")` だけ。`--list` / `--level` 不正時の exit 2 / `--all` の順序を誰も見ていない
 - **T67**〔P2〕 x64 registry の `aslr` が実行に結びつく保証が無い（`spawn` の既定は `no_aslr=True`）。AST で「registry が `aslr:True` なのに `spawn` に `no_aslr` が無い」を検出する（T29 の再発防止）
 - **T68**〔P2〕 C の題材が出す証拠文字列とモジュールの判定が結合していない（`lv12_fmt_write.py:66` / `lv07_ret2win.py:62` / `lv18_pie_partial.py:27` / `levels_aarch64/expect.py:79` / `lv04_default_defenses.py:21`）。題材のメッセージを変えると**静かに判定不能**になる。`*.c` を grep する1本で固定
@@ -1224,7 +1227,8 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
   結果: `levels_x64/common.py` の `read_for` を `time.monotonic()` に（3箇所）。`time.time()` は NTP 補正で飛ぶので、待ち時間が伸び縮みする（過去に戻ると実質無限待ち）
 - **T434【済み】**〔P1〕 `levels_aarch64/lv13_fork_canary.py:29-41` / `levels_armhf/lv13_fork_canary.py:41-58` — fork 上限が無い（x64 だけ `MAX_FORKS = 4000`）。aarch64 は `recvline(timeout=3)` なのでサーバが沈むと最悪 **1,792 × 3秒 ≒ 89分**
   結果: aarch64/armhf の Lv13 に `MAX_FORKS = 4000` の上限を追加（x64 と揃えた）。aarch64 は `ForkLimit` を投げて `log.failure` + `return False`、armhf は `send` が None を返して既存の失敗経路に乗る。上限が無いと、サーバが子を reap しないビルドに変わったとき pid を使い切って「canary を確定できなかった」という無関係な失敗になる
-- **T435**〔P1〕 `levels_x64/lv18_pie_partial.py:69-77` — T39 型の取り違えが残る。`recvline` が空だと `verdict=None` のまま次へ進み、**前の候補の `child signal/exit` 行を次の候補の応答として読む**（当たった候補番号の表示がずれる）
+- **T435【済み】**〔P1〕 `levels_x64/lv18_pie_partial.py:69-77` — T39 型の取り違えが残る。`recvline` が空だと `verdict=None` のまま次へ進み、**前の候補の `child signal/exit` 行を次の候補の応答として読む**（当たった候補番号の表示がずれる）
+  結果: `levels_x64/lv18_pie_partial.py` — 応答が返らなかった候補を「当たり」に数えないようにした（`verdict=None` のまま次へ進むと、前の候補の `child …` 行を次の候補の応答として読み、当たり番号が1つずれる）。判定も `hit and "exit 0" in verdict` に厳密化。実測: Lv18 PASS のまま
 - **T436**〔P2〕 `levels_aarch64/expect.py:42` — `io.close()` が Lv8 経路にしか無い（Lv9/Lv7/Lv1-4 と per-stage ガジェットは close せず return）。CPython の参照カウント頼みで、トレースバックがフレームを保持すると qemu が残る
 - **T437**〔P2〕 `levels_x64/lv04_default_prot.py:50-62` / `lv06_read_leak.py:57-111` / `lv07_ret2win.py:42-58` — pty master の try/finally 不在（T277 は lv05 のみ）。master は int fd なので GC では閉じない
 
@@ -1293,3 +1297,5 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
   `make test` 304 passed、`make lint` 緑
 - **T459【済み】**〔P1〕 `x64qemu.py` / `aarch64qemu.py` / `armhfqemu.py` の `read_guest()` — 「2 回続けて同じ値」で*安定*を待つだけなので、**ローダがまだ GOT を書き換えていない瞬間**のリンク時の値を「安定した値」として返す。実測: 負荷の高いとき（verify の並走中）に x64 の `fflush@got` が `0x1070`（書き換え後は `0x555555557070` = base + PLT スタブ）になり、Lv23 が偽の FAIL。`read_guest_when(pid, addr, n, ok)`（条件が成り立つまで読み直す）を3アーキに追加し、Lv23 は `v >= base` を条件にした。`tests/test_qemu_api_parity.py` にも登録
   結果: 3アーキとも Lv23 PASS（x64/aarch64/armhf）。`make test` 337 passed
+- **T460【済み】**〔P1〕 `tests/test_verify_metatests.py` の `_run()` — verify スクリプトを走らせるのに `LOGDIR` を渡していなかったので、既定の `/tmp/hello-verify-<arch>` を**手元の verify 実行と共有**していた。実測: `make test` を回したときに `test_x64_verify_passes_when_every_marker_appears` が1回だけ落ちた（同じ `Lv*.log` を両者が上書きする）。テストごとのコピーの中（`<tmp>/_logs`）に隔離した
+  結果: `LOGDIR=$cwd/_logs` を渡すように変更。メタテスト10件は 3 回連続で緑、共有ディレクトリは触られなくなった

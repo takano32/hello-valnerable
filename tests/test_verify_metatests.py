@@ -56,13 +56,19 @@ def _copy_repo(dst: Path) -> Path:
 
 
 def _run(script: str, cwd: Path, *args: str) -> subprocess.CompletedProcess:
+    # **ログはコピーの中に隔離する。** verify_*.sh の LOGDIR は既定で
+    # `/tmp/hello-verify-<arch>` なので、手元で verify を回しながら `make test` すると
+    # 同じディレクトリを取り合う（実測: メタテストが1回だけ落ちた。`Lv*.log` を
+    # 両者が上書きする）。cwd はテストごとの tmp コピーなので、その中に置く。
+    env = _env()
+    env["LOGDIR"] = str(cwd / "_logs")
     return subprocess.run(
         [str(cwd / script), *args],
         cwd=cwd,
         capture_output=True,
         text=True,
         timeout=TIMEOUT,
-        env=_env(),
+        env=env,
     )
 
 
@@ -211,3 +217,23 @@ print(f"RESULT: {lv} PASS")
     r = _run("./verify_armhf.sh", work, "--quick")
     assert r.returncode == 0, f"全段階が成功したのに FAIL:\n{r.stdout[-2000:]}"
     assert "FAIL=0" in r.stdout
+
+
+def test_x64_lv1_empty_marker_is_not_a_pass(tmp_path):
+    """台帳の marker が空のとき、`grep -F ""` が何にでも一致して Lv1 が PASS にならないこと。
+
+    Lv1 だけ判定が直書きで、他の段階にある「marker が空なら FAIL」のガードが無かった（T50）。
+    スタブで marker を空にすると、修正前は非空のログに `grep -F ""` が一致して PASS になった。
+    """
+    work = _copy_repo(tmp_path)
+    lv1 = _markers_of(work, "levels_x64")["Lv1"]
+    assert lv1, "Lv1 の marker を台帳から取れない"
+    reg = work / "levels_x64" / "registry.py"
+    src = reg.read_text(encoding="utf-8")
+    assert f'"{lv1}"' in src
+    reg.write_text(src.replace(f'"{lv1}"', '""', 1), encoding="utf-8")
+    _stub(work / "exploit_x64.py", "import sys\nprint('何か出力する（marker ではない）')\n")
+
+    r = _run("./verify_x64.sh", work, "--quick")
+    assert r.returncode != 0, f"marker が空なのに exit 0:\n{r.stdout[-2000:]}"
+    assert "台帳から marker を取れない" in r.stdout, r.stdout[-2000:]

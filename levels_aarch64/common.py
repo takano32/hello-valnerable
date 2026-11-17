@@ -58,8 +58,10 @@ def preflight(binary: str, expect: dict) -> bool:
                              capture_output=True, text=True, timeout=20).stdout
         got = json.loads(out)[binary]
     except Exception as e:                     # checksec が無い / 出力が読めない
-        log.warning(f"checksec で確認できなかったのでスキップ: {e}")
-        return True
+        # **fail-open にしない**（理由は levels_x64/common.py の同じ注記。T65）。
+        log.failure(f"checksec で確認できない（{e}）。緩和策の突き合わせができないので FAIL にする"
+                    "（apt install checksec）")
+        return False
 
     bad = {k: (expect[k], got[k]) for k in expect if got[k] != expect[k]}
     if bad:

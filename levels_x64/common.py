@@ -159,8 +159,12 @@ def preflight(binary_name: str, expect) -> bool:
                              capture_output=True, text=True, timeout=20).stdout
         got = json.loads(out)[path]
     except Exception as e:                     # checksec が無い / 出力が読めない
-        log.warning(f"checksec で確認できなかったのでスキップ: {e}")
-        return True
+        # **fail-open にしない。** ここで True を返すと、checksec が無い環境では台帳の
+        # `expect`（3アーキ × 21段階 × 5キー）が丸ごと無検査のまま「PASS」になる。
+        # 「確認できない」は「確認できた」ではない（T65）。
+        log.failure(f"checksec で確認できない（{e}）。緩和策の突き合わせができないので FAIL にする"
+                    "（apt install checksec）")
+        return False
 
     bad = {k: (expect[k], got[k]) for k in expect if got[k] != expect[k]}
     if bad:

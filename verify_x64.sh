@@ -98,7 +98,13 @@ echo "== x86_64 の段階（ネイティブ、または qemu-user 越し）=="
 # スタックを常に rw- でマップし、PT_GNU_STACK の exec ビットを見ないので実演できない
 # （実測: ゲストのスタックは rw-p、実行すると SIGSEGV）。判定は "uid=" で見る
 # （ペイロード自身の echo に拾われると偽陽性になるため）。
-if timeout 120 "$PY" "$CLI" --level=Lv1 > "$LOGDIR/Lv1.log" 2>&1 && grep -qF -- "$(marker_of Lv1)" "$LOGDIR/Lv1.log"; then
+# **marker が空のときは判定しない。** `grep -F ""` は非空のログに必ず一致するので、
+# 台帳から marker が消えると Lv1 が無条件 PASS になる（T50。他の段階と同じガード）。
+lv1_marker=$(marker_of Lv1)
+if [ -z "$lv1_marker" ]; then
+    echo "FAIL Lv1  (台帳から marker を取れない)"
+    fail=$((fail + 1))
+elif timeout 120 "$PY" "$CLI" --level=Lv1 > "$LOGDIR/Lv1.log" 2>&1 && grep -qF -- "$lv1_marker" "$LOGDIR/Lv1.log"; then
     echo "PASS Lv1"
     pass=$((pass + 1))
 elif [ "$(uname -m)" = "x86_64" ] || [ "$(uname -m)" = "amd64" ]; then

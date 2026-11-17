@@ -65,17 +65,24 @@ def main():
         io.send(len(payload).to_bytes(2, "little") + payload)
 
         verdict, hit = None, False
-        while True:
-            line = io.recvline(timeout=5)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            line = io.recvline(timeout=1)
             if not line:
-                break
+                continue
             if MARKER.encode() in line:
                 hit = True
             if line.startswith((b"child signal", b"child exit")):
                 verdict = line.strip().decode()
                 break
+        if verdict is None:
+            # **応答が返らなかった候補は「当たり」に数えない。** 以前は `verdict=None` の
+            # まま次の候補へ進んでいたので、前の候補の `child …` 行を次の候補の応答として
+            # 読み、当たった候補番号の表示が1つずれる（T435）。
+            print(f"  {cand:#06x}: 応答なし（時間切れ。当たりとは数えない）")
+            continue
         print(f"  {cand:#06x}: {verdict}")
-        if hit:
+        if hit and "exit 0" in verdict:
             print(f"ベース下位 16 ビット = {cand:#06x} で当たり（fork でベースが固定）")
             io.close()
             print(stage_marker(18))
