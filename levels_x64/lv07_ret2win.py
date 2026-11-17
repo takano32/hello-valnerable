@@ -55,7 +55,7 @@ def main():
     os.write(m, f"id;hostname;echo${{IFS}}{stage_marker(7)}${{IFS}}OK\n".encode())
     time.sleep(0.4)
     out = read_for(m, 0.6)
-    p.kill(); os.close(m)
+    reap(p); os.close(m)
 
     body = out.decode(errors="replace")
     # "PWNED_RET2WIN" は win() （C 側）の出力なので台帳の外。段階の判定は台帳の marker で見る。

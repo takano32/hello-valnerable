@@ -20,7 +20,7 @@ from .common import *  # noqa: F401,F403
 
 from pwn import ELF
 
-from armhfqemu import guest_base, read_guest
+from armhfqemu import guest_base, read_guest, read_guest_when
 
 from . import marker as stage_marker
 
@@ -40,7 +40,9 @@ def run() -> bool:
         log.failure("ゲストのベースを maps から取れない")
         io.close()
         return False
-    raw = read_guest(io.pid, host + got, PTR)
+    # リロケート済みの値（>= host）が来るまで待つ。read_guest は「安定」しか見ないので、
+    # ローダが書く前のリンク時の値（実測 armhf: 0x508）を掴むと偽の FAIL になる。
+    raw = read_guest_when(io.pid, host + got, PTR, lambda v: v >= host)
     if raw is None:
         log.failure("未解決 GOT を /proc/<pid>/mem から読めない")
         io.close()

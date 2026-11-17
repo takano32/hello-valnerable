@@ -17,7 +17,7 @@ canary はリターンアドレスしか守らず、NX はコード再利用を�
 """
 from .common import *  # noqa: F401,F403
 
-from aarch64qemu import guest_base, read_guest
+from aarch64qemu import guest_base, read_guest, read_guest_when
 
 from . import marker as stage_marker
 
@@ -38,7 +38,9 @@ def run() -> bool:
         log.failure("ゲストのベースを maps から取れない")
         io.close()
         return False
-    raw = read_guest(io.pid, base + got, PTR)
+    # リロケート済みの値（>= base）が来るまで待つ。read_guest は「安定」しか見ないので、
+    # ローダが書く前のリンク時の値を掴むと偽の FAIL になる（実測 x64: 0x1070）。
+    raw = read_guest_when(io.pid, base + got, PTR, lambda v: v >= base)
     if raw is None:
         log.failure("未解決 GOT を /proc/<pid>/mem から読めない")
         io.close()

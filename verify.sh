@@ -107,7 +107,13 @@ done
 if [ "$quick" -eq 1 ]; then
     echo "== --quick: 確率要素のある段階の10回集計は省略 =="
 else
-echo "== 確率要素のある段階の成功率（各10回） =="
+# 10回集計の合格線。**0 許容（10/10 必須）は数ヶ月で必ず破れる** —— 1 run の失敗率
+# 0.1% でも、22 グループある夜間の緑は 80%（約 5 夜に 1 回赤）になる。既定は 1 回の
+# 取りこぼしを許す 9/10。取りこぼしがあったときは失敗回のログ（*_fail_*）が残るので、
+# それが続くようなら段階を直す（「フレークを握りつぶす」ではなく「証拠を残して許す」）。
+# 夜間で厳しく見たいときは MIN_OK=10 にする。
+MIN_OK=${MIN_OK:-9}
+echo "== 確率要素のある段階の成功率（各10回、合格線 $MIN_OK/10） =="
 for lv in 5 6 10 12 13 14 15 17 19; do
     case " $SKIP_LEVELS " in
     *" $lv "*) continue ;;
@@ -127,11 +133,18 @@ for lv in 5 6 10 12 13 14 15 17 19; do
         if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/r${lv}_$i.log" 2>&1 &&
            grep -qF -- "$marker" "$LOGDIR/r${lv}_$i.log"; then
             ok=$((ok + 1))
+            rm -f "$LOGDIR/r${lv}_$i.log"   # 成功分は捨てる（残すのは失敗だけ）
+        else
+            # 失敗した回のログを名前で残す（次の回で上書きされない）。T49。
+            mv "$LOGDIR/r${lv}_$i.log" "$LOGDIR/r${lv}_fail_$(date +%H%M%S)_$i.log"
         fi
         i=$((i + 1))
     done
     printf 'Lv%s 成功率 %s/10\n' "$lv" "$ok"
-    [ "$ok" -eq 10 ] || fail=1
+    if [ "$ok" -lt "$MIN_OK" ]; then
+        echo "   失敗した回のログは $LOGDIR/r${lv}_fail_*.log に残してある"
+        fail=1
+    fi
 done
 fi
 

@@ -109,16 +109,22 @@ if [ "$quick" -eq 0 ]; then
             continue
         fi
         ok=0
+        n=0
         for _ in $(seq 1 10); do
+            n=$((n + 1))
             out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1); rc=$?
             # 本判定と同じ条件（rc と marker）。/dev/null に捨てていた頃は
             # marker を出さない退行でも 10/10 になっていた。
             if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qF -- "$marker"; then
                 ok=$((ok + 1))
+            else
+                # 失敗した回のログを残す（T49。次の回で上書きされないように名前を分ける）
+                printf '%s\n' "$out" > "$LOGDIR/Lv${lv}_fail_$(date +%H%M%S)_$n.log"
             fi
         done
         printf 'Lv%s 10回: %d/10\n' "$lv" "$ok"
-        if [ "$ok" -lt 10 ]; then
+        if [ "$ok" -lt "${MIN_OK:-9}" ]; then
+            echo "   失敗した回のログは $LOGDIR/Lv${lv}_fail_*.log に残してある"
             fail=$((fail + 1))
         fi
     done

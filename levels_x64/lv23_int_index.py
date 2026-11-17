@@ -18,7 +18,7 @@ canary はリターンアドレスしか守らず、NX はコード再利用を�
 """
 from .common import *  # noqa: F401,F403
 
-from x64qemu import read_guest
+from x64qemu import read_guest, read_guest_when
 
 from . import marker as stage_marker
 
@@ -40,13 +40,15 @@ def run() -> bool:
     base = guest_base(name, p.pid)
     if base is None:
         log.failure("ゲストのベースを maps から取れない")
-        p.kill()
+        reap(p)
         os.close(m)
         return False
-    raw = read_guest(p.pid, base + got, PTR)
+    # リロケート済みの値（>= base）が来るまで待つ。read_guest は「安定」しか見ないので、
+    # ローダが書く前のリンク時の値（実測 x64: 0x1070）を掴むと偽の FAIL になる。
+    raw = read_guest_when(p.pid, base + got, PTR, lambda v: v >= base)
     if raw is None:
         log.failure("未解決 GOT を /proc/<pid>/mem から読めない")
-        p.kill()
+        reap(p)
         os.close(m)
         return False
     orig = int.from_bytes(raw, "little")
@@ -54,7 +56,7 @@ def run() -> bool:
     log.info(f"base={base:#x} win={target:#x} fflush@got(未解決)={orig:#x} grid={grid:#x}")
     if orig == 0 or orig < base:
         log.failure("未解決 GOT の値が想定外（すでに解決済み？ -z lazy でビルドした？）")
-        p.kill()
+        reap(p)
         os.close(m)
         return False
 
@@ -81,7 +83,7 @@ def run() -> bool:
     rc = p.poll()
     chunks.append(read_for(m, 0.2))
     out = b"".join(chunks).decode(errors="replace")
-    p.kill()
+    reap(p)
     os.close(m)
     print(out[-300:])
     log.info(f"exit status = {rc}")

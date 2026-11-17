@@ -64,6 +64,22 @@ def set_tty_canonical(fd):
     termios.tcsetattr(fd, termios.TCSANOW, [iflag, oflag, cflag, lflag, isp, osp, cc])
 
 
+def reap(p, timeout: float = 5.0) -> None:
+    """子プロセスを殺してから reap する（ゾンビを残さない）。
+
+    `p.kill()` だけだと、親が `wait()` するまで子はゾンビのまま残る。実測では
+    `kill()` した 10 個が 10 個とも `Z` になった（`kill()` + `wait()` なら 0 個）。
+    lv05 のように 1 段階で 20 回起動するものがあり、`--all` / `--repeat` は同じ
+    プロセスで回るので、同時ゾンビが数十になり得る。Lv13 の fork サーバと重なると
+    pid 上限で `EAGAIN` → 「canary を確定できなかった」という原因と無関係な FAIL になる。
+    """
+    try:
+        p.kill()
+        p.wait(timeout=timeout)
+    except Exception:            # noqa: BLE001  すでに死んでいる / 待てない は無視してよい
+        pass
+
+
 def read_for(fd, t=0.4):
     """fd から、指定時間ぶん出力が止まるまで読む。"""
     out, end = b"", time.time() + t

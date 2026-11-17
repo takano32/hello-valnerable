@@ -59,7 +59,7 @@ def demo_no_leak():
     os.write(m, payload + b"\n")               # 改行でトークン終端 → puts が echo
     time.sleep(0.2)
     body = read_for(m).split(b"\n")[0].rstrip(b"\r")
-    p.kill(); os.close(m)
+    reap(p); os.close(m)
 
     leaked = len(body) - len(payload)
     print("[2] canary LSB 上書き後の echo:")

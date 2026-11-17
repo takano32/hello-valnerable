@@ -100,6 +100,33 @@ def read_guest(pid: int, addr: int, n: int, tries: int = 20):
     return None
 
 
+
+def read_guest_when(pid: int, addr: int, n: int, ok, tries: int = 100):
+    """`ok(value)` が成り立つまで `/proc/<pid>/mem` を読み直す（取れなければ None）。
+
+    `read_guest()` は「2 回続けて同じ値」で*安定*を待つが、**ローダがまだ GOT を
+    書き換えていない瞬間**はリンク時の値を安定して返してしまう。実測: x64 の
+    `fflush@got` は書き換え前 `0x1070`、後 `0x555555557070`（= base + PLT スタブ）。
+    負荷の高いとき（verify の並走中）に、この偽の値を掴んで Lv23 が FAIL した。
+    ここでは「リロケート済み」のような**条件**が成り立つまで待つ。
+    """
+    import time
+
+    for _ in range(tries):
+        try:
+            fd = os.open(f"/proc/{pid}/mem", os.O_RDONLY)
+            try:
+                raw = os.pread(fd, n, addr)
+            finally:
+                os.close(fd)
+        except OSError:
+            time.sleep(0.02)
+            continue
+        if raw and ok(int.from_bytes(raw, "little")):
+            return raw
+        time.sleep(0.02)
+    return None
+
 def libc_base(pid: int, tries: int = 50):
     """`/proc/<pid>/maps` からゲスト libc のベースを取る。
 

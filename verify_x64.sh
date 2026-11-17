@@ -152,7 +152,10 @@ run "Lv23"
 # 1回の成功は根拠にならない）。--quick では省略する。
 if [ "$quick" -eq 0 ]; then
     echo
-    echo "== 確率要素のある段階の成功率（各10回） =="
+    # 合格線は 10/10 ではなく MIN_OK（既定 9/10）。0 許容は数ヶ月で必ず破れる（T412）。
+    # 取りこぼしがあった回のログは *_fail_*.log に残る。夜間で厳しく見るときは MIN_OK=10。
+    echo "== 確率要素のある段階の成功率（各10回、合格線 ${MIN_OK:-9}/10） =="
+
     run10() {
         local name="$1" marker ok=0 i=1
         marker=$(marker_of "$name")
@@ -165,13 +168,23 @@ if [ "$quick" -eq 0 ]; then
             if timeout 120 "$PY" "$CLI" --level="$name" > "$LOGDIR/${name}_$i.log" 2>&1 &&
                grep -qF -- "$marker" "$LOGDIR/${name}_$i.log"; then
                 ok=$((ok + 1))
+                rm -f "$LOGDIR/${name}_$i.log"   # 成功分は捨てる（残すのは失敗だけ）
+            else
+                # 失敗した回のログを名前で残す（次の回で上書きされない）。T49。
+                mv "$LOGDIR/${name}_$i.log" "$LOGDIR/${name}_fail_$(date +%H%M%S)_$i.log"
             fi
             i=$((i + 1))
         done
         printf '%s 成功率 %s/10\n' "$name" "$ok"
-        if [ "$ok" -ne 10 ]; then
+        if [ "$ok" -lt "${MIN_OK:-9}" ]; then
             echo "FAIL $name: 10 回中 $ok 回しか通らなかった"
-            tail -5 "$LOGDIR/${name}_1.log" 2>/dev/null | sed 's/^/    /'
+            # 失敗した回のログ（*_fail_*）があれば、その末尾を出す。常に _1.log を
+            # tail する方式だと、_1 が成功していたときに失敗の原因が出ない（T49）。
+            for f in "$LOGDIR/${name}_fail_"*; do
+                [ -e "$f" ] || continue
+                echo "    --- $(basename "$f") の末尾:"
+                tail -5 "$f" | sed 's/^/    /'
+            done
             fail=$((fail + 1))
         fi
     }

@@ -66,9 +66,9 @@ x86_64 は `make x64 && ./verify_x64.sh --quick`、armhf（32bit ARM）は `make
 
 ## いまの状態（aarch64 / x64 / armhf）
 
-- **AArch64（ネイティブ）**: Lv1〜Lv23 の23段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で 10/10
+- **AArch64（ネイティブ）**: Lv1〜Lv23 の23段階が ALL PASS。`make verify` が clean build から全部回す。確率要素のある段階は各10回で、合格線は `MIN_OK`（**既定 9/10**。理由は下の「合格線」）
 - **x86_64（qemu-x86_64 越し）**: `./verify_x64.sh` で Lv2〜Lv7・Lv14（SROP、終了コード 42）・Lv17（mprotect 版）・Lv15（部分 RELRO の GOT 書き換え）・Lv19（`%s` の任意読み出し）・Lv20（静的リンクで syscall 直叩き）・Lv16（`leave; ret` のピボット）・Lv21（ret2dlresolve）・Lv13（fork の canary 総当たり）・Lv18（PIE の下位2バイト書き換え）・Lv22（FORTIFY が止めるもの）・Lv23（範囲検査の無い添字）が PASS（`--quick` の実測は PASS=21 FAIL=0 SKIP=1）。
-- **armhf（32bit ARM・qemu-arm 越し）**: **Lv1〜Lv23 の23段階（PASS=20 / SKIP=3）**。`./verify_armhf.sh`（確率系は Lv1/Lv5/Lv12/Lv19 が各10回、Lv13 が3回。実測はすべて 10/10・3/3）。ネイティブ実行は不可（CPU が AArch32 非対応で rc=127）なので、全部 `qemu-arm -L /usr/arm-linux-gnueabihf` 経由
+- **armhf（32bit ARM・qemu-arm 越し）**: **Lv1〜Lv23 の23段階（PASS=20 / SKIP=3）**。`./verify_armhf.sh`（確率系は Lv1/Lv5/Lv7/Lv10 が各10回、Lv8 が3回。合格線は `MIN_OK`（既定 9/10、Lv8 は 3/3））。ネイティブ実行は不可（CPU が AArch32 非対応で rc=127）なので、全部 `qemu-arm -L /usr/arm-linux-gnueabihf` 経由
 - **まとめて回す**: `make verify-all`（3アーキを**並列**で。実測 69 秒 vs 直列 128 秒、`--quick` 時）。夜間と同じ重い条件は `make stress`（`--repeat 2` ＋確率系10回、実測 14 分・全緑）
 - qemu 越しの検証をどこまで信用するかは [付録D.5](#d5-qemu-越しの検証をどこまで信用するか) に実測つきでまとめた
 
@@ -1692,7 +1692,11 @@ qemu-arm と題材のリンカ配置の都合で、この箱では実演でき�
 
 `make x64 X64CC=cc` のように `X64CC` を差し替えると、x86_64 ホストでは cross の gcc 無しで x64 をビルドできる。
 
-`--quick` の意味は3つの検証スクリプトで同じ（確率要素のある段階の10回集計を省く）。**`--repeat N`** を付けると全段階を N 回ずつ回す（1発勝負の段階に残るタイミング依存の取りこぼしを炙り出す。夜間は x64 と armhf が `--repeat 2`）。x64 側で10回回すのは Lv5 / Lv6 / Lv15 / Lv19 / Lv18 / Lv13 / Lv12 / Lv22（実測はすべて 10/10）で、1回の成功では根拠にならない段階（canary・ASLR・ベースが毎回変わる）をここで押さえる。
+`--quick` の意味は3つの検証スクリプトで同じ（確率要素のある段階の10回集計を省く）。**`--repeat N`** を付けると全段階を N 回ずつ回す（1発勝負の段階に残るタイミング依存の取りこぼしを炙り出す。夜間は x64 と armhf が `--repeat 2`）。x64 側で10回回すのは Lv5 / Lv6 / Lv15 / Lv19 / Lv18 / Lv13 / Lv12 / Lv22 で、1回の成功では根拠にならない段階（canary・ASLR・ベースが毎回変わる）をここで押さえる。
+
+**合格線は 10/10 固定ではない。** 環境変数 `MIN_OK` で決まり、既定は **9/10**（1 回の取りこぼしを許す）。0 許容は数ヶ月で必ず破れる —— 1 run の失敗率が 0.1% でも、確率系のグループが 22 個ある夜間の緑は 80%（約 5 夜に 1 回は赤）になる。だから「フレークを握りつぶす」のではなく、**取りこぼした回のログを `*_fail_<時刻>_<回>.log` に残して許す**形にした（成功分は消す）。同じ段階で取りこぼしが続くようなら、それは段階の側を直す合図。夜間で厳しく見たいときは `MIN_OK=10` を渡す。
+
+- 失敗した回のログは `*_fail_*.log` に残る（以前は常に `_1.log` を tail していたので、`_1` が成功していると原因が見えなかった）
 
 **SKIP は理由つきで、根拠も毎回取り直す。** `SKIP_LEVELS="14" SKIP_REASON="…" ./verify.sh` のように飛ばす段階を明示し、`--assert-skips` を付けると「SKIP した段階が本当にこの環境では通らない」ことを実際に走って確かめる。通るようになっていたら SKIP を外すべき合図として FAIL にする（黙って腐らせない）。
 
@@ -1713,6 +1717,9 @@ qemu-arm と題材のリンカ配置の都合で、この箱では実演でき�
 - `ubuntu-26.04-arm`（aarch64 ネイティブ）… aarch64 の段階をネイティブで＋x64 を qemu 越しに（この箱と同じ経路）
 - push / PR は `QUICK=1`（各段階1回）、夜間（UTC 18:00）は確率系を10回ずつ。**夜間の実績は 2026-10-22〜10-29 の8日連続 success**
 - 交差のステップは `--assert-skips` 付きで、SKIP した段階が本当に通らないことも毎回確かめる
+- 夜間の合格線も `MIN_OK`（既定 9/10）。取りこぼした回のログは artifact の `*_fail_*.log` に残る
+
+> ⏰ **60 日動かないと夜間が止まる。** 公開リポジトリの scheduled workflow は、**リポジトリの活動が 60 日無いと GitHub が自動で無効化する**（仕様）。**通常の push では復活しない** —— cron の行を触るコミットを入れるか、`gh workflow enable verify` を打つ。夜間だけが `QUICK=0` なので、止まると「確率系を 10 回回した証拠」が消える（気づかないまま数ヶ月経ちうる）。止まっていないかは `gh workflow list --all` の `verify` が `active` かで見る（`disabled_manually` / `disabled_inactivity` なら止まっている）。
 
 **実測（2026-10-20 時点の最新回。当時は x64 が 16 段階・aarch64 が 21 段階だった）**:
 `ubuntu-26.04`（x64 ネイティブ）は `PASS=16 FAIL=0 SKIP=0`、`ubuntu-26.04-arm`
