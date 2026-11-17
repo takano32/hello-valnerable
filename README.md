@@ -1844,6 +1844,7 @@ AArch64 版（5 章）:
 - `TASKS.md` … レビューで見つかった穴と次の作業（T1〜）。番号は `T<数字>` の形（`T.1` ではない）。片付けたら「済み」に移す。
 - `lessons.py` … **3アーキ共通の講義番号**（1〜22）と各アーキの段階 ID の対応。未実装は `None` で、`gaps()` が不足を返す。`make list` と ch.6 の対応表がこれを見る（`tests/test_lessons.py` が両方向で見張る）。
 - `tools/clone_check.sh` … 一時ディレクトリに clone し直して「読者の初回体験」を通す（`make clone-check`）。手元の作業ツリーでは出ない『git に入れ忘れた』事故を捕まえる。
+- `tools/check_shell.sh` … shellcheck でシェルスクリプトを検査する（`make lint` の先頭）。**shellcheck が無ければ失敗する**（以前は「無いのでスキップ」と出して成功扱いだったので、入っていない環境では検査が丸ごと消えていた）。走ったときは `shellcheck: 0 件（版）` を出力に残す。
 - `tools/list_stages.py` … 段階の一覧（`make list` = 講義番号で横に揃えた表 / `make list-by-arch` = アーキごとの縦一覧）。
 - `tools/verify_all.sh` … 3アーキの検証を並列で回す（`make verify-all` / `make stress`）。
 - `tools/check_readme.py` … この README の内部リンク切れを見る自己点検（`make lint`）。

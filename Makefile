@@ -368,12 +368,10 @@ warncheck:
 	done; exit $$fail
 
 # 静的な自己点検: シェル・Python の構文、README の内部リンク、C の警告
+# shellcheck は tools/check_shell.sh が担当する（**無ければ失敗する**。以前は黙って
+# 飛ばしていたので、入っていない環境ではシェル検査が丸ごと消えていた）。
 lint:
-	@if command -v shellcheck >/dev/null 2>&1; then \
-	    shellcheck -S warning verify.sh verify_x64.sh verify_armhf.sh tools/*.sh; \
-	else \
-	    echo "shellcheck が無いのでシェル検査はスキップ"; \
-	fi
+	./tools/check_shell.sh
 	/usr/bin/python3 -m compileall -q *.py tests/ tools/ levels_aarch64/ levels_x64/ levels_armhf/
 	/usr/bin/python3 tools/check_readme.py
 	/usr/bin/python3 tools/readme_facts.py
@@ -384,7 +382,21 @@ facts:
 	/usr/bin/python3 tools/readme_facts.py
 
 # fmtpayload など、段階から切り出した部品の単体テスト（要 python3-pytest）
+# 単体テスト。**ビルド成果物が無いと 12 件が skip する**（README の実測値・relro・
+# armhf の配線はバイナリを読むため）。黙って守備範囲が縮まないよう、足りない成果物を
+# ここで名指しする。ビルド込みで必ず 0 skip にしたいときは `make test-full`。
 test:
+	@missing=""; \
+	for f in $(AARCH64) $(ARMHF) x64/hello; do [ -e "$$f" ] || missing="$$missing $$f"; done; \
+	if [ -n "$$missing" ]; then \
+	  echo "注意: 成果物が無いので一部のテストが skip する:$$missing"; \
+	  echo "      （make aarch64 armhf x64 でビルドするか、make test-full）"; \
+	fi
+	/usr/bin/python3 -m pytest -q tests/
+
+# ビルド込みの単体テスト（CI と同じ 0 skip）。ローカルの速いループは `make test` のまま。
+test-full:
+	$(MAKE) aarch64 armhf x64
 	/usr/bin/python3 -m pytest -q tests/
 
 # clean build から全段階の期待結果を検証する（要 checksec / python3-pwntools）

@@ -1125,9 +1125,12 @@ master `7c5ea3c` 時点。4人ずつ2波（8人）が読み取りだけで洗い
 
 ### 結合テストの欠如
 
-- **T395**〔P1〕 `.github/workflows/verify.yaml` を読むテストが 0 件（`grep -rn yaml tests/` = 0）。CI が呼ぶ入口は全部「文字列の約束」: `make lint`/`make test`/`make verify-native`、`./verify_x64.sh`、`SKIP_LEVELS: "14"`、artifact の `/tmp/hello-verify-*`。YAML をパースして Makefile のターゲット実在・verify スクリプト実在・`SKIP_LEVELS` と registry の一致・artifact path と LOGDIR 命名の一致を固定する
-- **T396**〔P1〕 `Makefile:355-359` — shellcheck が無ければ「スキップ」して成功扱い（fail-open）。CI は shellcheck を apt に入れておらず（`verify.yaml:82-87` に無い）ランナー同梱の 0.9.0 に依存、手元は 0.11.0。**同じ「lint 緑」が別のルール集合**を意味する
-- **T397**〔P1〕 `make test` がビルド非依存 — クリーン clone で **283 passed / 12 skipped**、手元は 295 passed / 0 skip。同じコマンドで守備範囲が12件違う。CI で skip が出ないのは `warncheck` が先にある偶然で、順序を固定するテストが無い
+- **T395【済み】**〔P1〕 `.github/workflows/verify.yaml` を読むテストが 0 件（`grep -rn yaml tests/` = 0）。CI が呼ぶ入口は全部「文字列の約束」: `make lint`/`make test`/`make verify-native`、`./verify_x64.sh`、`SKIP_LEVELS: "14"`、artifact の `/tmp/hello-verify-*`。YAML をパースして Makefile のターゲット実在・verify スクリプト実在・`SKIP_LEVELS` と registry の一致・artifact path と LOGDIR 命名の一致を固定する
+  結果: `tests/test_ci_workflow.py` を追加（8件）。YAML を読んで `make <target>` の実在・`./verify_*.sh` の実在と実行ビット・SKIP_LEVELS の妥当性と `--assert-skips`・artifact の path が各 LOGDIR を拾えること・QUICK が push で 1 / 夜間で 0・timeout と concurrency を固定
+- **T396【済み】**〔P1〕 `Makefile:355-359` — shellcheck が無ければ「スキップ」して成功扱い（fail-open）。CI は shellcheck を apt に入れておらず（`verify.yaml:82-87` に無い）ランナー同梱の 0.9.0 に依存、手元は 0.11.0。**同じ「lint 緑」が別のルール集合**を意味する
+  結果: `tools/check_shell.sh` に切り出して **shellcheck が無ければ失敗**するようにした（fail-open をやめた）。走ったときは `shellcheck: 0 件（版）` を出す。workflow の apt に shellcheck を明示（ランナー任せにしない）。テスト3件（PATH から外すと失敗・契約行が出る・Makefile が直接持たない）
+- **T397【済み】**〔P1〕 `make test` がビルド非依存 — クリーン clone で **283 passed / 12 skipped**、手元は 295 passed / 0 skip。同じコマンドで守備範囲が12件違う。CI で skip が出ないのは `warncheck` が先にある偶然で、順序を固定するテストが無い
+  結果: `make test` が成果物の欠落を名指しするようにし（黙って守備範囲を縮めない）、ビルド込みの `make test-full` を追加。`tests/test_artifact_skips.py` が「ビルド済みなら成果物が要るテストは 1 件も skip しない」を固定（未ビルド側の分岐もテスト）
 
 ### テストの判定が緩い
 

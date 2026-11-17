@@ -9,6 +9,7 @@ README をわざと壊したコピーを渡して、`main()` が **1 を返す�
 """
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -177,3 +178,33 @@ def test_headings_of_skips_fences(tmp_path):
     body = "# T\n\n```\n# not a heading\n```\n\n## real\n\n~~~\n## also not\n~~~\n"
     got = check_readme.headings_of(body)
     assert got == [(1, "T"), (2, "real")]
+
+
+# --- T396: shellcheck が無いときに黙って飛ばさない（fail-open の禁止）
+def test_shellcheck_missing_fails(tmp_path):
+    """PATH から shellcheck を外すと、検査は成功せず失敗する。"""
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    r = subprocess.run([str(ROOT / "tools" / "check_shell.sh")],
+                       env={"PATH": str(empty)}, capture_output=True, text=True)
+    assert r.returncode != 0, "shellcheck が無いのに成功した（fail-open に戻っている）"
+    assert "shellcheck" in (r.stderr + r.stdout)
+
+
+def test_shellcheck_reports_contract():
+    """走ったときは「0 件（版）」を出力に残す（検査の存在を証拠にする）。"""
+    if not shutil.which("shellcheck"):
+        pytest.skip("この環境に shellcheck が無い")
+    r = subprocess.run([str(ROOT / "tools" / "check_shell.sh")],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "shellcheck: 0 件" in r.stdout and "version" not in r.stdout
+
+
+def test_lint_recipe_calls_the_script():
+    """make lint が shellcheck を直接持たず、失敗する側のスクリプトを呼ぶこと。"""
+    src = (ROOT / "Makefile").read_text(encoding="utf-8")
+    lint = src[src.index("\nlint:"):]
+    lint = lint[:lint.index("\n\n")]
+    assert "tools/check_shell.sh" in lint
+    assert "スキップ" not in lint
