@@ -6,6 +6,7 @@ Lv1〜Lv22 の22段階（Lv14 / Lv18 / Lv21 は理由つき SKIP）。armhf は�
 LEVELS = {
     "Lv1": {
         "mod": "lv01_no_mitigation", "binary": "hello_armhf", "aslr": False,
+        "flaky": 10,
         "expect": {"relro": "partial", "canary": "no", "nx": "no", "pie": "no"},
         "marker": "PWNED_ARMHF_LV1",
         "desc": "緩和策なし: 260 バイトで lr を奪い、`bx sp` ガジェット経由でスタック上のシェルコードへ",
@@ -24,6 +25,7 @@ LEVELS = {
     },
     "Lv10": {
         "mod": "lv10_ret2libc", "binary": "hello_armhf_read", "aslr": False,
+        "flaky": 10,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": "PWNED_ARMHF_LV10",
         "desc": "ret2libc: read 版の題材で libc の `pop {r0, r4, pc}` から puts('/bin/sh') を呼ぶ（NX 回避）",
@@ -36,6 +38,7 @@ LEVELS = {
     },
     "Lv5": {
         "mod": "lv05_fmt_leak", "binary": "hello_armhf_fmt", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": "PWNED_ARMHF_LV5",
         "desc": "書式文字列で canary（69番目）と PIE 戻り先（71番目）を漏らし、win へ戻す",
@@ -86,6 +89,7 @@ LEVELS = {
     },
     "Lv8": {
         "mod": "lv08_safe", "binary": "hello_armhf_safe", "aslr": True,
+        "flaky": 3,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": "PWNED_ARMHF_LV8",
         "desc": "番外: `%255s` なら 300/4096 バイトでも 255 文字で切り詰められて溢れない",
@@ -98,6 +102,7 @@ LEVELS = {
     },
     "Lv7": {
         "mod": "lv07_ret2win", "binary": "hello_armhf_win", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": "PWNED_ARMHF_LV7",
         "desc": "番外: canary 無し・No PIE なら、戻り先を win() に置くだけで勝てる（offset 264）",

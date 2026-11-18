@@ -34,7 +34,16 @@ ulimit -c 0
 PY=/usr/bin/python3
 # 失敗時に artifact として拾えるよう、段階の出力を固定パスに残す。
 LOGDIR=${LOGDIR:-/tmp/hello-verify-armhf}
+# **同時実行の隔離。** ログ先は既定で固定（CI の artifact が `/tmp/hello-verify-*` を見るため）。
+# ただし別の verify が同じ場所を使っていたら PID 付きの場所に逃げる。同じディレクトリを
+# 取り合うと、片方のログを読んで偽 PASS / 偽 FAIL になる（実測で `make test` と verify の
+# 並行実行時に起きた。T54）。
+if [ -e "$LOGDIR/.owner" ] && kill -0 "$(cat "$LOGDIR/.owner" 2>/dev/null)" 2>/dev/null; then
+    echo "注意: $LOGDIR は別の verify が使用中。$LOGDIR-$$ に逃げる"
+    LOGDIR="$LOGDIR-$$"
+fi
 mkdir -p "$LOGDIR"
+echo $$ > "$LOGDIR/.owner"
 quick=0
 repeat=1
 prev=""
@@ -50,7 +59,11 @@ esac
 [ "$quick" -eq 1 ] && echo "[quick] 10回の再現性は省略"
 
 echo "== ビルド =="
-if ! make armhf; then
+# **ビルド前に clean。** armhf のレシピは `hello_armhf` に Makefile 自身を前提に入れていない
+# （実測 `make -p -n hello_armhf`。T56）ので、`-z execstack` や `-O1` を変えて Makefile を
+# 書き換えても古いバイナリのまま検証が回る。aarch64 は glob 削除、x64 は `-newer` で回避
+# 済み（T15/T37）。ここで `make clean armhf` と1回やって消しておく。
+if ! make clean armhf; then
     echo "ビルドに失敗した（arm-linux-gnueabihf-gcc は入っている？）"
     exit 1
 fi
@@ -142,7 +155,13 @@ if [ "$quick" -eq 0 ]; then
     echo "  Lv8  番外 safe。%255s で切り詰められるので溢れない（3 回だけ）"
     echo "  Lv10 ret2libc。libc のアドレスに空白が入ると撃ち直すので回数がばらつく"
     # 引数なしの10回（速い段階）。Lv8 だけは1回 2〜3 秒かかるので 3 回にとどめる。
-    for lv in 1 5 7 10; do
+    # 確率要素のある段階は台帳の `flaky` が正（T55）。
+    _flaky10=$("$PY" -c 'from levels_armhf import LEVELS; print(" ".join(k[2:] for k, v in LEVELS.items() if v.get("flaky") == 10))')
+    if [ -z "$_flaky10" ]; then
+        echo "FAIL: 台帳から flaky==10 の段階を取れない（10回集計が空になる）"
+        fail=$((fail + 1))
+    fi
+    for lv in $_flaky10; do
         marker=$("$PY" -c "from levels_armhf import LEVELS; print(LEVELS['Lv$lv']['marker'] or '')" 2>/dev/null)
         if [ -z "$marker" ]; then
             printf 'FAIL Lv%s (台帳から marker を取れない)\n' "$lv"
@@ -169,23 +188,33 @@ if [ "$quick" -eq 0 ]; then
             fail=$((fail + 1))
         fi
     done
-    marker=$("$PY" -c "from levels_armhf import LEVELS; print(LEVELS['Lv8']['marker'] or '')" 2>/dev/null)
-    if [ -z "$marker" ]; then
-        printf 'FAIL Lv8 (台帳から marker を取れない)\n'
+    # 確率要素のある段階のうち、`flaky` が 10 未満のもの（現在は Lv8 の 3 回）は
+    # ここで回数を合わせて回す（台帳が正。T55）。
+    _flaky_small=$("$PY" -c 'from levels_armhf import LEVELS; print(" ".join(k[2:] for k, v in LEVELS.items() if v.get("flaky") and v["flaky"] < 10))')
+    if [ -z "$_flaky_small" ]; then
+        echo "FAIL: 台帳から flaky<10 の段階を取れない（少数回の集計が空になる）"
         fail=$((fail + 1))
-        marker="__unreachable__"
     fi
-    ok=0
-    for _ in $(seq 1 3); do
-        out=$(timeout 180 "$PY" exploit_armhf.py --level="Lv8" 2>&1); rc=$?
-        if [ "$rc" -eq 0 ] && printf '%s' "$out" | has_marker_str "$marker"; then
-            ok=$((ok + 1))
+    for lv in $_flaky_small; do
+        marker=$("$PY" -c "from levels_armhf import LEVELS; print(LEVELS['Lv$lv']['marker'] or '')" 2>/dev/null)
+        if [ -z "$marker" ]; then
+            printf 'FAIL Lv%s (台帳から marker を取れない)\n' "$lv"
+            fail=$((fail + 1))
+            continue
+        fi
+        want=$("$PY" -c "from levels_armhf import LEVELS; print(LEVELS['Lv$lv']['flaky'])")
+        ok=0
+        for _ in $(seq 1 "$want"); do
+            out=$(timeout 180 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1); rc=$?
+            if [ "$rc" -eq 0 ] && printf '%s' "$out" | has_marker_str "$marker"; then
+                ok=$((ok + 1))
+            fi
+        done
+        printf 'Lv%s %s回: %d/%s\n' "$lv" "$want" "$ok" "$want"
+        if [ "$ok" -lt "$want" ]; then
+            fail=$((fail + 1))
         fi
     done
-    printf 'Lv8 3回: %d/3\n' "$ok"
-    if [ "$ok" -lt 3 ]; then
-        fail=$((fail + 1))
-    fi
 fi
 
 # **SKIP は宣言したものだけ。** armhf は「qemu-arm では実演できない」3段階だけが SKIP になる

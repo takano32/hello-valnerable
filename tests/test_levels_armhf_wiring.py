@@ -18,7 +18,7 @@ from levels_armhf.registry import LEVELS as RAW  # noqa: E402
 EXPECT_KEYS = {"relro", "canary", "nx", "pie"}
 MOD_KEYS = {"mod", "binary", "aslr", "expect", "marker", "desc"}
 # 「この環境では実演できない」ことを実測で確かめる段階だけが `skip` を持つ（理由必須）
-OPTIONAL_KEYS = {"skip"}
+OPTIONAL_KEYS = {"skip", "flaky"}
 
 
 def test_levels_have_six_keys():

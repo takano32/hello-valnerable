@@ -26,7 +26,16 @@ if [ ! -x x64/hello_vuln ] ||
 fi
 # 失敗時に artifact として拾えるよう、ログは固定パスに置く。
 LOGDIR=${LOGDIR:-/tmp/hello-verify-x64}
+# **同時実行の隔離。** ログ先は既定で固定（CI の artifact が `/tmp/hello-verify-*` を見るため）。
+# ただし別の verify が同じ場所を使っていたら PID 付きの場所に逃げる。同じディレクトリを
+# 取り合うと、片方のログを読んで偽 PASS / 偽 FAIL になる（実測で `make test` と verify の
+# 並行実行時に起きた。T54）。
+if [ -e "$LOGDIR/.owner" ] && kill -0 "$(cat "$LOGDIR/.owner" 2>/dev/null)" 2>/dev/null; then
+    echo "注意: $LOGDIR は別の verify が使用中。$LOGDIR-$$ に逃げる"
+    LOGDIR="$LOGDIR-$$"
+fi
 mkdir -p "$LOGDIR"
+echo $$ > "$LOGDIR/.owner"
 
 # 判定マーカーは台帳（levels_x64/registry.py）が唯一の正。ここに直書きすると
 # 台帳と二重管理になり、片方だけ直したときに静かにずれる（aarch64 の verify.sh と同じ形）。
@@ -223,16 +232,17 @@ if [ "$quick" -eq 0 ]; then
             fail=$((fail + 1))
         fi
     }
-    run10 "Lv5"
-    run10 "Lv6"
-    run10 "Lv15"
-    run10 "Lv19"
-    run10 "Lv18"
-    run10 "Lv13"
-    # Lv12 は PIE のリークから g_flag を書く（ポインタのアドレスに空白が入ると撃ち直す）
-    run10 "Lv12"
-    # Lv22 は FORTIFY が書き込みを止めることの確認（毎回同じ abort になるはず）
-    run10 "Lv22"
+    # 確率要素のある段階は台帳の `flaky` が正（T55）。ここに直書きすると
+    # 台帳・verify・README で4重管理になり、外れ方がバラバラだった。
+    _flaky=$("$PY" -c 'from levels_x64 import LEVELS, ORDER; print(" ".join(k for k in ORDER if LEVELS[k].get("flaky")))')
+    if [ -z "$_flaky" ]; then
+        # 空だとループが0回で回り、**10回集計が黙って消える**（実際に踏んだ。T55）
+        echo "FAIL: 台帳から flaky の段階を取れない（10回集計が空になる）"
+        fail=$((fail + 1))
+    fi
+    for _name in $_flaky; do
+        run10 "$_name"
+    done
 fi
 
 echo

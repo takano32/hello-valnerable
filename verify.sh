@@ -32,7 +32,16 @@ PY=/usr/bin/python3
 # CI の失敗時に artifact として拾えるよう、ログは固定パスに置く（mktemp だと /tmp/tmp.XXXX になり
 # `/tmp/*.log` の glob に掛からない）。
 LOGDIR=${LOGDIR:-/tmp/hello-verify-aarch64}
+# **同時実行の隔離。** ログ先は既定で固定（CI の artifact が `/tmp/hello-verify-*` を見るため）。
+# ただし別の verify が同じ場所を使っていたら PID 付きの場所に逃げる。同じディレクトリを
+# 取り合うと、片方のログを読んで偽 PASS / 偽 FAIL になる（実測で `make test` と verify の
+# 並行実行時に起きた。T54）。
+if [ -e "$LOGDIR/.owner" ] && kill -0 "$(cat "$LOGDIR/.owner" 2>/dev/null)" 2>/dev/null; then
+    echo "注意: $LOGDIR は別の verify が使用中。$LOGDIR-$$ に逃げる"
+    LOGDIR="$LOGDIR-$$"
+fi
 mkdir -p "$LOGDIR"
+echo $$ > "$LOGDIR/.owner"
 rm -f "$LOGDIR"/*.log "$LOGDIR"/timings.tsv 2>/dev/null || true
 fail=0
 
@@ -138,7 +147,14 @@ else
 # 夜間で厳しく見たいときは MIN_OK=10 にする。
 MIN_OK=${MIN_OK:-9}
 echo "== 確率要素のある段階の成功率（各10回、合格線 $MIN_OK/10） =="
-for lv in 5 6 10 12 13 14 15 17 19; do
+# 確率要素のある段階は台帳の `flaky` が正（T55。ここに直書きすると4重管理になる）
+_flaky=$("$PY" -c 'from levels_aarch64 import LEVELS; print(" ".join(k[2:] for k, v in LEVELS.items() if v.get("flaky")))')
+if [ -z "$_flaky" ]; then
+    # 空だとループが0回で回り、**10回集計が黙って消える**（実際に踏んだ。T55）
+    echo "FAIL: 台帳から flaky の段階を取れない（10回集計が空になる）"
+    fail=1
+fi
+for lv in $_flaky; do
     case " $SKIP_LEVELS " in
     *" $lv "*) continue ;;
     esac

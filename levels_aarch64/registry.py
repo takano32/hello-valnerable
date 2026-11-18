@@ -30,11 +30,13 @@ LEVELS = {
     },
     "Lv5": {
         "mod": "lv05_fmt_leak", "binary": "hello_aarch64_fmt", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": 'PWNED_AARCH64_LV5', "desc": '書式文字列で canary と PIE を漏らして陥落',
     },
     "Lv6": {
         "mod": "lv06_read_leak", "binary": "hello_aarch64_read", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": 'PWNED_AARCH64_LV6', "desc": 'read() の非 NUL 終端でカナリアを戻し、x30 から PIE を漏らす',
     },
@@ -55,6 +57,7 @@ LEVELS = {
     },
     "Lv10": {
         "mod": "lv10_ret2libc", "binary": "hello_aarch64_read", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": 'PWNED_LIBC_AARCH64_LV10', "desc": 'read() リークから libc に落として system(cmd)',
     },
@@ -65,21 +68,25 @@ LEVELS = {
     },
     "Lv12": {
         "mod": "lv12_fmt_write", "binary": "hello_aarch64_fmt", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": 'PWNED_AARCH64_LV12', "desc": '書式文字列の書き込み側。%hn で戻り先を書き換える（GOT は Full RELRO で不可）',
     },
     "Lv13": {
         "mod": "lv13_fork_canary", "binary": "hello_aarch64_fork", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": "FORK_CANARY_AARCH64", "desc": 'fork サーバの canary 総当たり（fork で値が変わらない）',
     },
     "Lv14": {
         "mod": "lv14_srop", "binary": "hello_aarch64_big", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": 'PWNED_ROP_AARCH64_LV14', "desc": 'SROP。rt_sigreturn で全レジスタを復元して execve',
     },
     "Lv15": {
         "mod": "lv15_got_overwrite", "binary": "hello_aarch64_fmt_lazy", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "partial", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": 'uid=', "desc": '部分 RELRO の printf@got を system に差し替える',
     },
@@ -90,6 +97,7 @@ LEVELS = {
     },
     "Lv17": {
         "mod": "lv17_mprotect", "binary": "hello_aarch64_read", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": 'PWNED_MPROTECT_AARCH64', "desc": 'mprotect で NX を外してスタックを実行する',
     },
@@ -100,6 +108,7 @@ LEVELS = {
     },
     "Lv19": {
         "mod": "lv19_fmt_read", "binary": "hello_aarch64_fmt", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": "PWNED_FMT_READ_AARCH64", "desc": '%s による任意読み出し',
     },

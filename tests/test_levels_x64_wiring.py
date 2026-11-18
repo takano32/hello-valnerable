@@ -18,7 +18,10 @@ def test_order_covers_every_level():
 def test_each_entry_is_complete():
     for key, e in LEVELS.items():
         # 台帳の必須キー + 任意の skip（この環境では実演できない段階だけが持つ）
-        assert set(e) - {"skip"} == KEYS, key
+        # `flaky`（確率要素のある段階の回数）は任意。台帳が正で、verify が読む（T55）
+        assert set(e) - {"skip", "flaky"} == KEYS, key
+        if "flaky" in e:
+            assert e["flaky"] in (3, 10), key
         if "skip" in e:
             assert isinstance(e["skip"], str) and len(e["skip"]) > 10, key
         assert e["binary"], key

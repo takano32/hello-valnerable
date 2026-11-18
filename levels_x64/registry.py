@@ -34,11 +34,13 @@ LEVELS = {
     },
     "Lv5": {
         "mod": "lv05_fmt_leak", "binary": "hello_fmt", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": 'PWNED_FULL_MITIGATION', "desc": '書式文字列でリーク → ret2libc',
     },
     "Lv6": {
         "mod": "lv06_read_leak", "binary": "hello_read", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": 'PWNED_READ_NOFMT', "desc": 'read の非 NUL 終端でリーク → ret2libc',
     },
@@ -59,11 +61,13 @@ LEVELS = {
     },
     "Lv13": {
         "mod": "lv13_fork_canary", "binary": "hello_fork", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": 'FORK_CANARY_LV13', "desc": 'fork サーバの canary 総当たり',
     },
     "Lv15": {
         "mod": "lv15_got_overwrite", "binary": "hello_fmt_lazy", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "partial", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": 'GOT_OVERWRITE_LV15', "desc": '部分 RELRO の GOT 書き換え',
     },
@@ -74,11 +78,13 @@ LEVELS = {
     },
     "Lv18": {
         "mod": "lv18_pie_partial", "binary": "hello_pie", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "full", "canary": "no", "nx": "yes", "pie": "yes"},
         "marker": 'PIE_PARTIAL_LV18', "desc": 'PIE の下位2バイト書き換え（fork サーバ）',
     },
     "Lv19": {
         "mod": "lv19_fmt_read", "binary": "hello_fmt", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": 'ARBITRARY_READ_LV19', "desc": '%s の任意読み出し',
     },
@@ -115,12 +121,14 @@ LEVELS = {
     },
     "Lv12": {
         "mod": "lv12_fmt_write", "binary": "hello_fmt_write", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
         "marker": "FMT_WRITE_LV12",
         "desc": "書式文字列の書き込み側: Full RELRO で GOT は不可 → アプリのデータ(g_flag)を %hn で書く",
     },
     "Lv22": {
         "mod": "lv22_fortify", "binary": "hello_fmt_fortify", "aslr": True,
+        "flaky": 10,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes",
                    "fortify_source": "yes"},
         "marker": "FORTIFY_WRITE_BLOCKED",

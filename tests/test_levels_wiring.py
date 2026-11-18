@@ -18,7 +18,10 @@ def test_all_levels_registered():
 
 def test_each_entry_is_complete():
     for key, e in LEVELS.items():
-        assert set(e) == KEYS, key
+        # `flaky`（確率要素のある段階の回数）は任意。台帳が正で、verify が読む（T55）
+        assert set(e) - {"flaky"} == KEYS, key
+        if "flaky" in e:
+            assert e["flaky"] in (3, 10), key
         assert e["mod"].startswith("lv"), key
         assert e["binary"].startswith("hello_aarch64"), key
         assert isinstance(e["aslr"], bool), key

@@ -304,3 +304,38 @@ else:
     r = _run("./verify_armhf.sh", work, "--quick")
     assert r.returncode != 0, f"未宣言の SKIP で緑になった:\n{r.stdout[-1500:]}"
     assert "宣言していない段階が SKIP した" in r.stdout, r.stdout[-1500:]
+
+
+# --- T55: 台帳の flaky が空のとき、10回集計が黙って消えないこと
+@pytest.mark.parametrize("script,pkg", [("verify_x64.sh", "levels_x64"),
+                                        ("verify_armhf.sh", "levels_armhf")])
+def test_verify_fails_when_the_flaky_list_is_empty(tmp_path, script, pkg):
+    """`flaky` を全部消すと「台帳から取れない」で FAIL すること。
+
+    リストが空だと `for` が0回で回り、**10回集計が丸ごと消えたまま緑**になる
+    （実際に踏んだ。python -c を複数行で渡して IndentationError → 空リスト）。
+    """
+    work = _copy_repo(tmp_path)
+    reg = work / pkg / "registry.py"
+    src = reg.read_text(encoding="utf-8")
+    assert '"flaky"' in src
+    reg.write_text(re.sub(r'\s*"flaky": \d+,', "", src), encoding="utf-8")
+    # 段階は即座に返すスタブにする（本物を回すと5分かかる。見たいのは flaky の集計だけ）
+    markers = _markers_of(work, pkg)
+    (work / "_markers.json").write_text(json.dumps(markers))
+    cli = "exploit_x64.py" if "x64" in pkg else "exploit_armhf.py"
+    lv_expr = 'lv if str(lv).startswith("Lv") else f"Lv{lv}"' if "x64" in pkg else 'f"Lv{lv}"'
+    _stub(work / cli, "import json, sys\n" + _PARSE_LEVEL + f"""
+m = json.load(open("_markers.json"))
+lv = level()
+mark = m.get({lv_expr}, "")
+if mark and mark.startswith("SKIP_"):
+    print(f"RESULT: {{lv}} SKIP  (わざと)")
+else:
+    print(mark)
+    print(f"RESULT: {{lv}} PASS")
+""")
+    # --quick は10回集計を省くので、フルで回す
+    r = _run(f"./{script}", work)
+    assert r.returncode != 0, f"flaky が空なのに緑になった:\n{r.stdout[-1500:]}"
+    assert "台帳から flaky" in r.stdout, r.stdout[-1500:]
