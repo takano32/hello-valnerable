@@ -121,6 +121,32 @@ def test_timeout_and_concurrency(wf):
     assert "event_name" in conc["group"]
 
 
+def test_verification_steps_run_after_an_earlier_failure(wf):
+    """lint 等が落ちても、残るアーキ／qemu 経路の証跡を必ず取る（T59）。"""
+    steps = {step.get("name"): step for step in wf["jobs"]["verify"]["steps"]}
+    required = (
+        "C の警告が 0 件か（3アーキ）",
+        "部品の単体テスト（fmtpayload など）",
+        "ネイティブ（自アーキの段階・SKIP なしを要求）",
+        "クロス（aarch64 ホストで x64 を qemu 越しに。手元と同じ経路）",
+        "armhf（32bit ARM。qemu-arm 越し）",
+        "反対アーキ（aarch64 を qemu 越し）",
+    )
+    for name in required:
+        condition = steps[name].get("if", "")
+        assert "always()" in condition, f"{name} が前段の失敗で skip される"
+
+
+def test_steps_have_timeouts_before_the_always_artifact(wf):
+    """job 全体の timeout で artifact が飛ばないよう、実行 step に上限を置く（T60）。"""
+    steps = wf["jobs"]["verify"]["steps"]
+    for step in steps:
+        if "run" not in step:
+            continue
+        assert step.get("timeout-minutes", 0) > 0, \
+            f"{step.get('name')} に step-level timeout が無い"
+
+
 def test_shellcheck_is_installed_by_the_workflow(wf):
     """shellcheck はランナー任せにしない（イメージ更新で消えると検査ごと消える）。
 

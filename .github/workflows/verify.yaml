@@ -73,6 +73,7 @@ jobs:
             apt-${{ runner.os }}-${{ matrix.arch }}-
 
       - name: 依存を入れる
+        timeout-minutes: 30
         run: |
           # pwntools は apt 版（4.15.0-1）を使う。pip で入れると 13MB の wheel 取得だけで
           # 実測 149 秒かかる（PyPI が遅い時間帯）。apt 版があればそれを優先する。
@@ -96,6 +97,7 @@ jobs:
           find ~/aptcache -name '*.deb' | wc -l
 
       - name: ツールの版を記録
+        timeout-minutes: 5
         run: |
           uname -m
           cc --version | head -1
@@ -104,21 +106,31 @@ jobs:
           qemu-x86_64 --version | head -1 || true
 
       - name: 静的な自己点検（shellcheck・Python の構文・README のリンク）
+        timeout-minutes: 10
         run: make lint
 
       # 題材は「わざと溢れさせる」ものが多いので、警告は各ファイルの pragma で抑え、
       # 新しい警告が出たらここで落とす（3アーキとも 0 件が現在値）。
       - name: C の警告が 0 件か（3アーキ）
+        # lint の失敗でも、他アーキ／実行経路の観測は残す。各 step 自身の失敗は
+        # job を failure にするので、ゲートを緩めるものではない。
+        if: always()
+        timeout-minutes: 15
         run: make warncheck
 
       - name: 部品の単体テスト（fmtpayload など）
+        if: always()
+        timeout-minutes: 15
         run: make test
 
       - name: ネイティブ（自アーキの段階・SKIP なしを要求）
+        if: always()
+        timeout-minutes: 15
         run: make verify-native
 
       - name: クロス（aarch64 ホストで x64 を qemu 越しに。手元と同じ経路）
-        if: matrix.arch == 'aarch64'
+        if: always() && matrix.arch == 'aarch64'
+        timeout-minutes: 15
         run: |
           make x64
           # 夜間（QUICK=0）は全段階を2回ずつ。1発勝負の段階に残るタイミング依存の
@@ -128,6 +140,8 @@ jobs:
       # armhf（32bit ARM）。ネイティブ実行は CPU が AArch32 非対応で不可なので、
       # どちらのホストでも qemu-arm 越しになる（手元と同じ経路）。
       - name: armhf（32bit ARM。qemu-arm 越し）
+        if: always()
+        timeout-minutes: 15
         run: ./verify_armhf.sh $([ "$QUICK" = "1" ] && echo --quick || echo "--repeat 2")
 
       # aarch64 を qemu 越しに回す（逆向きの経路。両アーキの段階が、どちらのホストでも
@@ -137,7 +151,8 @@ jobs:
       # 3/3 失敗（機構は未特定）。どちらも理由つきの SKIP。
       # 実測（run 39451847475, ubuntu-26.04）: 19 段階 PASS + SKIP 2、確率系は各 10/10。
       - name: 反対アーキ（aarch64 を qemu 越し）
-        if: matrix.arch == 'x86_64'
+        if: always() && matrix.arch == 'x86_64'
+        timeout-minutes: 15
         env:
           SKIP_LEVELS: "14"
           SKIP_REASON: "qemu 越しでは実演できない（Lv14=SROP: qemu の rt_sigreturn がホストと違う扱いで 3/3 失敗）"
@@ -149,7 +164,8 @@ jobs:
       # 既定で付けるので題材としては自然だが、CPU・カーネル・glibc のどれかが欠けると
       # 「有効になっていない緩和策」を段階にしてしまう。まず実測だけ置く。
       - name: CET の対応状況（計測用）
-        if: matrix.arch == 'x86_64'
+        if: always() && matrix.arch == 'x86_64'
+        timeout-minutes: 5
         continue-on-error: true
         run: |
           echo '--- cpuinfo'; grep -oE 'shstk|ibt' /proc/cpuinfo | sort -u || echo 'cpuinfo に無し'
@@ -164,6 +180,7 @@ jobs:
       # cancelled / timeout では failure() が真にならないのでログが消える。
       - name: ログを上げる
         if: always()
+        timeout-minutes: 5
         uses: actions/upload-artifact@v7
         with:
           name: verify-logs-${{ matrix.arch }}
