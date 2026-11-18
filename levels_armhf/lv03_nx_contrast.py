@@ -9,7 +9,7 @@ Lv1〜Lv2 の攻撃は「スタックに置いたコードを走らせる」形�
 アドレスは要らない（`bx sp` で buf+264 に飛ぶだけ）ので、NX の効果だけを切り分けられる。
 NX を回避するには ret2libc か ROP が要るが、armhf には未実装（README 付録D.3）。
 """
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 

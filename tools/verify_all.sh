@@ -19,9 +19,14 @@ cd "$(dirname "$0")/.." || exit 1
 ulimit -c 0
 
 LOGDIR=".verify-all"
+RUNDIR="${LOGDIR}/run-$$"
+if [ -e "$RUNDIR" ]; then
+    mkdir -p "$LOGDIR"
+    RUNDIR=$(mktemp -d "$LOGDIR/run.XXXXXX")
+else
+    mkdir -p "$RUNDIR"
+fi
 ARCHES="aarch64 x64 armhf"
-
-mkdir -p "$LOGDIR"
 
 declare -A PID
 
@@ -31,7 +36,7 @@ for arch in $ARCHES; do
         x64)     cmd="./verify_x64.sh" ;;
         armhf)   cmd="./verify_armhf.sh" ;;
     esac
-    "$cmd" "$@" > "$LOGDIR/$arch.log" 2>&1 &
+    LOGDIR="$RUNDIR/logs-$arch" "$cmd" "$@" > "$RUNDIR/$arch.log" 2>&1 &
     PID[$arch]=$!
 done
 
@@ -46,9 +51,9 @@ for arch in $ARCHES; do
 done
 
 for arch in $ARCHES; do
-    if grep -qE 'FAIL=[1-9]|FAIL Lv|FAIL あり|FAILED|Traceback' "$LOGDIR/$arch.log"; then
-        echo "--- $arch のログ末尾（$LOGDIR/$arch.log）"
-        tail -n 15 "$LOGDIR/$arch.log"
+    if grep -qE 'FAIL=[1-9]|FAIL Lv|FAIL あり|FAILED|Traceback' "$RUNDIR/$arch.log"; then
+        echo "--- $arch のログ末尾（$RUNDIR/$arch.log）"
+        tail -n 15 "$RUNDIR/$arch.log"
         fail=1
     fi
 done

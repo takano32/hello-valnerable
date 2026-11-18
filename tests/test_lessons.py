@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """`lessons.py`（3アーキ共通の講義番号）と各 registry / README の整合。
 
 段階番号はアーキごとに独立しているので、**同じ番号が別の講義**を指す。横に並べる表を
@@ -7,21 +6,19 @@
 """
 import os
 import re
-import sys
 
 from lessons import ARCHS, LESSONS, gaps
+from levels_aarch64 import registry as AR
+from levels_armhf import registry as HR
+from levels_x64 import registry as XR
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-
-from levels_aarch64 import registry as AR  # noqa: E402
-from levels_x64 import registry as XR  # noqa: E402
-from levels_armhf import registry as HR  # noqa: E402
 
 REG = {"aarch64": AR, "x64": XR, "armhf": HR}
 
 
 def test_every_lesson_id_exists():
+    """`LESSONS` の各行が指す段階 ID が該当アーキの registry に実在すること。"""
     bad = []
     for name, row in LESSONS:
         for arch in ARCHS:
@@ -50,11 +47,12 @@ def test_gap_count_is_reported():
 
 def test_readme_matrix_matches_lessons():
     """README の「3アーキの対応表」が lessons.py と同じ対応になっているか。"""
-    src = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read().splitlines()
+    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fp:
+        src = fp.read().splitlines()
     try:
         head = next(i for i, l in enumerate(src) if l.startswith("| 何を示す段階 |"))
-    except StopIteration:
-        raise AssertionError("README に対応表が無い")
+    except StopIteration as exc:
+        raise AssertionError("README に対応表が無い") from exc
     cols = [c.strip() for c in src[head].strip("|").split("|")][1:]   # aarch64 / x86_64 / armhf
     name_by_col = {"aarch64": "aarch64", "x86_64": "x64", "armhf": "armhf"}
     readme = []

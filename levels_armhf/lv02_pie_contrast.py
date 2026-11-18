@@ -12,7 +12,7 @@ PIE が有効だとそのアドレスには何も無くて落ちる。同じペ�
 「毎回アドレスが変わる」ことは qemu 上では観察できない。ネイティブの armhf 実機が
 無い以上、ここは PIE の有無だけを見る（実測は README 付録D.3）。
 """
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 

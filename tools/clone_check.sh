@@ -14,7 +14,7 @@ DIR="$(mktemp -d /tmp/clone-check.XXXXXX)"
 KEEP="${1:-}"
 
 echo "== clone: $REPO → $DIR"
-if ! HOME=/home/takano32 git clone -q "$REPO" "$DIR"; then
+if ! git clone -q "$REPO" "$DIR"; then
     echo "clone に失敗した（SSH_AUTH_SOCK を確認: ls -t ~/.ssh/agent/*.agent.*）" >&2
     # 失敗時も一時ディレクトリを残さない（前は 146MB の clone が /tmp に残った）
     # 変数が空のまま rm -rf に渡ると事故になるので、消す前に中身を確かめる。
@@ -25,17 +25,20 @@ cd "$DIR" || exit 1
 echo "   HEAD: $(git log --oneline -1)"
 
 fail=0
+LOG_TMP="$DIR/.clone-check.out"
 run() {
     local label="$1"; shift
-    if "$@" > /tmp/clone-check.out 2>&1; then
+    if "$@" > "$LOG_TMP" 2>&1; then
         echo "OK   $label"
     else
         echo "FAIL $label"
-        tail -10 /tmp/clone-check.out | sed 's/^/     /'
+        tail -10 "$LOG_TMP" | sed 's/^/     /'
         fail=1
     fi
 }
 
+run "make hello"                make
+run "echo hello | ./hello"    bash -c 'printf "hello\n" | ./hello | grep -qx "hello"'
 run "make aarch64"            make aarch64
 run "make x64"                make x64
 run "make armhf"              make armhf
@@ -45,6 +48,9 @@ run "verify_armhf.sh --quick" ./verify_armhf.sh --quick
 run "make lint"               make lint
 run "make test"               make test
 run "make list"               make list
+run "exploit_aarch64 --list"  /usr/bin/python3 exploit_aarch64.py --list
+run "exploit_x64 --list"      /usr/bin/python3 exploit_x64.py --list
+run "exploit_armhf --list"    /usr/bin/python3 exploit_armhf.py --list
 
 if [ "$KEEP" = "--keep" ]; then
     echo "== 残した: $DIR"

@@ -46,4 +46,4 @@ def run_level(level) -> bool:
     return load(level).run()
 
 
-__all__ = ["LEVELS", "ORDER", "normalize", "load", "marker", "run_level"]
+__all__ = ["LEVELS", "ORDER", "load", "marker", "normalize", "run_level"]

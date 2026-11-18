@@ -1,12 +1,12 @@
 """aarch64 の段階（`levels_x64/` と同じ形・同じ名前の規則）。
 
-- 段階のキーは表示名（`"Lv1"` … `"Lv21"`）
+- 段階のキーは表示名（`"Lv1"` … `"Lv23"`）
 - 実装は `lvNN_<slug>.py` の1段階1モジュール
 - 共通部分は `common.py`、台帳は `registry.py`、CLI は `exploit_aarch64.py`
 """
 import importlib
 
-from .registry import LEVELS, ORDER  # noqa: F401  （ORDER は再輸出）
+from .registry import LEVELS, ORDER
 
 
 def normalize(level) -> str:
@@ -50,4 +50,4 @@ def run_level(level) -> bool:
     return load(level).run()
 
 
-__all__ = ["LEVELS", "ORDER", "normalize", "load", "marker", "run_level"]
+__all__ = ["LEVELS", "ORDER", "load", "marker", "normalize", "run_level"]

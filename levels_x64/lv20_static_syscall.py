@@ -1,9 +1,4 @@
-"""exploit_static.py の段階。"""
-from .common import *  # noqa: F401,F403
-
-from . import marker as stage_marker
-# -*- coding: utf-8 -*-
-"""静的リンク版（libc 無し）で syscall を直に組む（x64 / qemu 越し）。aarch64 の Lv20 と対。
+"""静的リンク版（libc 無し）で syscall を直に組む（x64 / qemu 越し）。aarch64 の Lv20 と対（exploit_static.py の段階）。
 
 題材は `hello_static`（`-static -no-pie -fno-stack-protector`）。libc.so が無いので
 ret2libc も GOT 書き換えも `%s` のリークも使えない。代わりに libc.a のコードが
@@ -24,6 +19,9 @@ No PIE なのでリークは要らない。フレームは gdb ではなく `obj
 判定は「シェルの出力」= `id` の `uid=` と `STATIC_X64_OK`。ペイロードの echo では判定しない
 （`write(1, buf, n)` がペイロードをそのまま返すため、echo を見ると偽陽性になる）。
 """
+from .common import *
+
+from . import marker as stage_marker
 
 
 

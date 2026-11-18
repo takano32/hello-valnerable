@@ -3,7 +3,7 @@
 #include <stdlib.h>
 
 /*
- * armhf 版 Lv14（番外）: ret2win。
+ * armhf 版 Lv7（番外）: ret2win（Lv14 SROP-blocked の検証用にも使う）。
  *
  * canary 無し・No PIE なので、戻り先を `win()` の固定アドレスにすれば勝ち。
  * Lv5（canary + PIE でリークが要る）との対照で「防御が1つ減ると何が楽になるか」を示す。

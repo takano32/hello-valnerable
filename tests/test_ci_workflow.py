@@ -1,5 +1,3 @@
-#!/usr/bin/python3
-# -*- coding: utf-8 -*-
 """`.github/workflows/verify.yaml` が「約束どおり」かを機械で見張る。
 
 CI は呼び出しの入口を全部**文字列の約束**で持っている（`make lint` / `./verify_armhf.sh` /
@@ -9,38 +7,40 @@ CI は呼び出しの入口を全部**文字列の約束**で持っている（`
 import fnmatch
 import os
 import re
-import sys
 from pathlib import Path
 
 import pytest
 
+from levels_aarch64 import LEVELS as AARCH64_LEVELS
+
 yaml = pytest.importorskip("yaml")
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
 WF = ROOT / ".github" / "workflows" / "verify.yaml"
-
-from levels_aarch64 import LEVELS as AARCH64_LEVELS  # noqa: E402
 
 
 @pytest.fixture(scope="module")
 def wf():
+    """`.github/workflows/verify.yaml` を YAML として読み込んで返す。"""
     return yaml.safe_load(WF.read_text(encoding="utf-8"))
 
 
 def _runs(wf):
+    """ワークフロー内全ジョブの各ステップの `run` コマンド文字列を列挙する。"""
     for job in wf["jobs"].values():
         for step in job["steps"]:
             yield step.get("run", "")
 
 
 def _makefile_targets():
+    """Makefile で定義されているターゲット名集合を返す。"""
     src = (ROOT / "Makefile").read_text(encoding="utf-8")
     # `target:` / `target: deps`（`:=` の代入と区別する）
     return set(re.findall(r"^([A-Za-z_][A-Za-z0-9_-]*)\s*:(?!=)", src, re.M))
 
 
 def test_yaml_parses(wf):
+    """workflow YAML が正常にパースでき `verify` ジョブを持つこと。"""
     assert "verify" in wf["jobs"]
 
 

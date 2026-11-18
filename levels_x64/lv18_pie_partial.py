@@ -1,9 +1,4 @@
-"""exploit_pie.py の段階。"""
-from .common import *  # noqa: F401,F403
-
-from . import marker as stage_marker
-# -*- coding: utf-8 -*-
-"""PIE の下位 2 バイトだけ書き換えて戻り先を win に向ける（x64）。aarch64 の Lv18 と対。
+"""PIE の下位 2 バイトだけ書き換えて戻り先を win に向ける（x64）。aarch64 の Lv18 と対（exploit_pie.py の段階）。
 
 題材は `hello_pie`（既定の PIE + NX、canary なし、fork サーバ）。`vuln()` の `buf[64]` は
 `rbp-0x40` なので保存 RIP は **buf+72**。ここを 2 バイトだけ差し替える。
@@ -13,7 +8,9 @@ from . import marker as stage_marker
 飛べる。ただし PIE のベースは 4KB 境界までしか揃わないことがあり、その場合は bits12-15 の
 4 ビットが不明 → 16 通り。
 
-しかもベースはプロセスごとに変わる。実測（ubuntu-26.04 ネイティブ）では 20 回で 11 通り。
+しかもベースはプロセスごとに変わる。実測（ubuntu-26.04 ネイティブ）では 20 回で 11 通り
+（注意: `qemu-x86_64` 越しではゲストの PIE ベースが固定されるため、総当たりしなくても同じ候補で当たる。
+ネイティブ環境でこそ「16 通りを試す」必要性が現れる。付録 D.5 参照）。
 起動し直しながら総当たりすると候補が毎回ずれるので、題材を **fork サーバ**にしてある。
 子は親のベースを引き継ぐので、同じベースに対して 16 通りを順に試せる（外れた子は
 SIGSEGV で死ぬだけで親は生きている）。
@@ -21,13 +18,17 @@ SIGSEGV で死ぬだけで親は生きている）。
 入力は「長さ 2 バイト（LE） + 本体」。判定は子の `win()` の出力（PWNED_PIE_X64）で、
 子の `child ok` では判定しない（canary 検査より前に出るのと同じ理由で、攻撃前から出る）。
 """
+from .common import *
+
+from . import marker as stage_marker
 
 
 
 
 BIN = "hello_pie"
 OFF_RIP = 72                     # buf[64] + 保存 rbp[8]
-MARKER = "PWNED_PIE_X64"
+# C 側の win()（hello_pie.c）が出す証拠文字列。verify_x64.sh が見る台帳の目印は stage_marker(18)。
+WIN_OUTPUT = "PWNED_PIE_X64"
 
 
 
@@ -70,7 +71,7 @@ def main():
             line = io.recvline(timeout=1)
             if not line:
                 continue
-            if MARKER.encode() in line:
+            if WIN_OUTPUT.encode() in line:
                 hit = True
             if line.startswith((b"child signal", b"child exit")):
                 verdict = line.strip().decode()

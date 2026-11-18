@@ -1,5 +1,3 @@
-#!/usr/bin/python3
-# -*- coding: utf-8 -*-
 """成果物が要るテストが、ビルド済みなのに skip していないかを見張る。
 
 `make test` はビルドに依存しないので、クリーン clone では **12 件が skip** する
@@ -37,10 +35,12 @@ INNER_MAKE_ENV = "HELLO_EXPLOIT_INNER_MAKE"
 
 
 def _built():
+    """検査対象の代表バイナリ群がすべてビルド済みか返す。"""
     return all((ROOT / b).exists() for b in BINARIES)
 
 
 def _inner_make():
+    """内側の `make test` 再帰実行中かどうかを環境変数で判定する。"""
     return os.environ.get(INNER_MAKE_ENV) == "1"
 
 
@@ -59,5 +59,6 @@ def test_no_skips_when_built():
 def test_unbuilt_tree_is_reported():
     """未ビルドなら、`make test` が「成果物が無い」と名指しすること（黙って縮めない）。"""
     r = subprocess.run(["make", "test"], cwd=ROOT, capture_output=True, text=True,
-                       env={**os.environ, INNER_MAKE_ENV: "1"})
+                       env={**os.environ, INNER_MAKE_ENV: "1",
+                            "PYTEST_ADDOPTS": "-k test_unbuilt_tree_is_reported"})
     assert "成果物が無いので一部のテストが skip する" in (r.stdout + r.stderr)

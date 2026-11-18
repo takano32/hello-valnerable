@@ -9,11 +9,12 @@ aarch64 Lv21 / x64 Lv21 と対になる講義。armhf では偽の `Elf32_Rel` �
   * pwntools も `Ret2dlresolve is likely impossible in this ELF` と言う
   * 実際に撃つと SIGSEGV
 """
+import shutil
 import subprocess
 
-from pwn import ELF, ROP, Ret2dlresolvePayload, args as pwnargs  # noqa: F401
+from pwn import ELF, ROP, Ret2dlresolvePayload
 
-from .common import *  # noqa: F401,F403
+from .common import *
 
 REASON = ".rel.plt と .bss が約130KB 離れており、32bit の reloc_arg では _dl_fixup が辿れない"
 
@@ -21,7 +22,8 @@ REASON = ".rel.plt と .bss が約130KB 離れており、32bit の reloc_arg �
 def run() -> bool:
     name = "hello_armhf_pivot"           # .bss に 4KB 読める題材
     elf = ELF(binary(name), checksec=False)
-    out = subprocess.run(["arm-linux-gnueabihf-readelf", "-SW", binary(name)],
+    readelf = shutil.which("arm-linux-gnueabihf-readelf") or shutil.which("readelf") or "arm-linux-gnueabihf-readelf"
+    out = subprocess.run([readelf, "-SW", binary(name)],
                          capture_output=True, text=True, timeout=20).stdout
     def addr(sect):
         for line in out.splitlines():

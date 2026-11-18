@@ -7,15 +7,12 @@
 
 チェーン: `pop rdi` → `gadget_msg_lv11` → `puts@plt` → `main`。
 """
-from pwn import ELF, flat, p64
-
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 
 MARKER = stage_marker(11).encode()
 BIN = "hello_vuln_nx"
-OFFSET = 264
 
 
 def run() -> bool:

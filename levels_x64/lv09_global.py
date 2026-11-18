@@ -8,7 +8,7 @@
 対照の `hello`（スタック + カナリア）は同じ 300 バイトで `*** stack smashing detected ***`。
 「落ちないから安全」ではなく、溢れた先（隣の .bss/.data）を壊しているだけ。
 """
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 

@@ -22,14 +22,13 @@ import os
 import re
 import sys
 
-README = "README.md"
-_COUNTS = None
-# `python3 tools/check_readme.py` で走らせると sys.path が tools/ になるので、
-# リポジトリ直下（registry のある場所）を足しておく。
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
+README = os.path.join(ROOT, "README.md")
 
+
+_COUNTS = None
 
 def slug(text: str) -> str:
     """GitHub の見出しアンカーに寄せた slug。"""
@@ -44,17 +43,13 @@ def slug(text: str) -> str:
 
 
 def arch_counts() -> dict:
-    """registry から各アーキの段階数を取る（pwntools が無い環境では空を返して検査を飛ばす）。"""
+    """registry から各アーキの段階数を取る（registry は純 Python で外部依存なし）。"""
     global _COUNTS
     if _COUNTS is not None:
         return _COUNTS
-    try:
-        from levels_aarch64 import LEVELS as A
-        from levels_x64 import LEVELS as X
-        from levels_armhf import LEVELS as H
-    except Exception as e:                      # noqa: BLE001
-        print(f"段階数の検査: 飛ばした（registry を読めない: {e.__class__.__name__}）")
-        return {}
+    from levels_aarch64 import LEVELS as A
+    from levels_armhf import LEVELS as H
+    from levels_x64 import LEVELS as X
     _COUNTS = {"aarch64": len(A), "x64": len(X), "armhf": len(H)}
     return _COUNTS
 
@@ -66,17 +61,12 @@ def check_stage_counts(src: str) -> list:
     決まった文型だけ**を見る（曖昧な正規表現にすると誤検出で埋もれる）。
     """
     counts = arch_counts()
-    if not counts:
-        return []
     # 段階番号を講義番号（1〜22）に振り直したので、armhf のように**欠番のある**アーキがある。
     # 「Lv1〜LvN」は最大 ID と、「N段階」は段階数と比べる。
     max_ids = {}
-    try:
-        for arch, mod in (("aarch64", "levels_aarch64"), ("x64", "levels_x64"), ("armhf", "levels_armhf")):
-            reg = __import__(f"{mod}.registry", fromlist=["LEVELS"])
-            max_ids[arch] = max(int(k[2:]) for k in reg.LEVELS)
-    except Exception:                            # noqa: BLE001
-        max_ids = dict(counts)
+    for arch, mod in (("aarch64", "levels_aarch64"), ("x64", "levels_x64"), ("armhf", "levels_armhf")):
+        reg = __import__(f"{mod}.registry", fromlist=["LEVELS"])
+        max_ids[arch] = max(int(k[2:]) for k in reg.LEVELS)
     patterns = [
         (r"第5章に Lv1〜Lv(\d+) を置いています", "aarch64"),
         (r"Lv1〜Lv(\d+) の\d+段階が ALL PASS", "aarch64"),
@@ -99,9 +89,8 @@ def check_stage_counts(src: str) -> list:
         # （逆向きの実測が 20/21 や 20 段階 PASS のまま古くなっていた）。
         want = counts["aarch64"]
         m = re.search(r"(\d+) 段階 PASS \+ SKIP (\d+)", line)
-        if m:
-            if int(m.group(1)) + int(m.group(2)) != want:
-                bad.append(f"aarch64: `{m.group(0)}` の合計が {want} でない → {line.strip()[:60]}")
+        if m and int(m.group(1)) + int(m.group(2)) != want:
+            bad.append(f"aarch64: `{m.group(0)}` の合計が {want} でない → {line.strip()[:60]}")
         m = re.search(r"逆向き.*?(\d+)/(\d+)", line)
         if m and int(m.group(2)) != want:
             bad.append(f"aarch64: `{m.group(1)}/{m.group(2)}` の分母が {want} でない → {line.strip()[:60]}")
@@ -139,24 +128,8 @@ def headings_of(src: str) -> list[tuple[int, str]]:
     return out
 
 
-def main(readme: str | None = None, root: str | None = None) -> int:
-    """README を検査して、問題があれば 1 を返す。
-
-    `readme` / `root` はテスト用に差し替えられる（メタテストが「わざと壊した
-    コピー」を渡す）。既定はこのリポジトリの README と、その置いてあるディレクトリ。
-    """
-    readme = readme or README
-    root = root or os.path.dirname(os.path.abspath(readme))
-    src = open(readme, encoding="utf-8").read()
-
-    headings = headings_of(src)
-    slugs = {slug(t) for _, t in headings}
-
-    # 1) 見出しアンカー
-    bad = [m.group(1) for m in re.finditer(r"\]\(#([^)]+)\)", src)
-           if m.group(1) not in slugs]
-
-    # 2) 相対パスのファイルリンク（http/https/アンカーは対象外）
+def _check_file_links(src: str, root: str) -> list[str]:
+    """本文中の相対パスリンクのうち、実在しないものを返す。"""
     missing_files = []
     for m in re.finditer(r"\]\(([^)#:]+)\)", src):
         target = m.group(1).strip()
@@ -165,15 +138,36 @@ def main(readme: str | None = None, root: str | None = None) -> int:
         path = os.path.normpath(os.path.join(root, target.split("#")[0]))
         if not os.path.exists(path):
             missing_files.append(target)
+    return missing_files
 
-    # 3) 目次
-    toc_body = ""
+
+def _missing_toc_chapters(src: str, headings: list[tuple[int, str]]) -> list[str]:
+    """第 2 階層の見出しのうち、`## 目次` からリンクされていないものを返す。"""
     m = re.search(r"^## 目次\n(.*?)(?=^## )", src, re.M | re.S)
-    if m:
-        toc_body = m.group(1)
-    toc_links = set(re.findall(r"\]\(#([^)]+)\)", toc_body))
+    toc_links = set(re.findall(r"\]\(#([^)]+)\)", m.group(1) if m else ""))
     chapters = [t for lv, t in headings if lv == 2 and t != "目次"]
-    missing = [t for t in chapters if slug(t) not in toc_links]
+    return [t for t in chapters if slug(t) not in toc_links]
+
+
+def main(readme: str | None = None, root: str | None = None) -> int:
+    """README を検査して、問題があれば 1 を返す。
+
+    `readme` / `root` はテスト用に差し替えられる（メタテストが「わざと壊した
+    コピー」を渡す）。既定はこのリポジトリの README と、その置いてあるディレクトリ。
+    """
+    readme = readme or README
+    root = root or os.path.dirname(os.path.abspath(readme))
+    with open(readme, encoding="utf-8") as fp:
+        src = fp.read()
+
+    headings = headings_of(src)
+    slugs = {slug(t) for _, t in headings}
+
+    # 1) 見出しアンカー / 2) 相対パスファイルリンク / 3) 目次
+    bad = [m.group(1) for m in re.finditer(r"\]\(#([^)]+)\)", src)
+           if m.group(1) not in slugs]
+    missing_files = _check_file_links(src, root)
+    missing = _missing_toc_chapters(src, headings)
 
     if bad:
         print(f"見出しアンカーの切れ {len(bad)} 件:")

@@ -7,7 +7,7 @@
 （クラッシュしない）。「溢れているのに落ちない」ので、溢れ＝即乗っ取りではないこと、
 そして「落ちないから安全」でもないこと（隣のグローバルを壊せる）を示す段階。
 """
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 

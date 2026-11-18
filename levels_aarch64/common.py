@@ -1,21 +1,36 @@
 """aarch64 の各段階で共有する道具（定数・起動・checksec・リーク）。"""
-import json
+import functools
+import os
 import subprocess
-import sys
 
 import fmtpayload
 
-from pwn import asm, context, ELF, PIPE, p16, p32, p64, log
+from pwn import ELF, PIPE, asm, context, flat, log, p16, p32, p64, version as PWN_VERSION
 
 # process は aarch64qemu 経由（x86_64 ホストでは qemu-aarch64 越しに起動する）
-from aarch64qemu import LIBC_PATH, guest_base, libc_base, libc_elf, process, spawn  # noqa: F401
+from aarch64qemu import LIBC_PATH, binary, guest_base, libc_base, libc_elf, process, spawn
+from qemu_common import (
+    WS_RAW as WS,
+    check_pwntools_version,
+    checksec_preflight,
+    clean_addr as _clean_addr_common,
+    clean_bytes as clean,
+    disable_core_dumps,
+    send_and_collect,
+)
 
 # **グローバルの arch は書き換えない**（理由は levels_x64/common.py の同じ注記）。
 # アセンブルする側が `with context.local(arch="aarch64", os="linux")` で囲む。
 context.log_level = "info"
+check_pwntools_version(PWN_VERSION, logger=log)
 
 OFFSET = 264        # buf 256 + main の保存 x29 8
-WS = b"\x09\x0a\x0b\x0c\x0d\x20"
+OUT_TAIL = 200      # ログ末尾の表示文字数を揃える
+
+
+def clean_addr(addr: int, size: int = 8) -> bool:
+    """`scanf("%s")` が切らないアドレス（既定 8 バイト LE）か。"""
+    return _clean_addr_common(addr, size)
 
 # hello_aarch64_read の buf+288 に残っている libc の戻り先の、libc 先頭からのオフセット。
 # この箱の libc（Ubuntu 26.04 / aarch64, libc6 相当）で実測した値で、__libc_init_first+0x9c。
@@ -46,34 +61,17 @@ def flat_arch(*args, **kw):
     with context.local(arch="aarch64", os="linux"):
         return flat(*args, **kw)
 
-def clean(b: bytes) -> bool:
-    """scanf("%s") に食わせられるか（空白バイトを含まないか）"""
-    return not any(c in WS for c in b)
+def preflight(binary_name: str, expect) -> bool:
+    """checksec で実際の緩和策を確認する（`expect` が空なら照合不要で True）。"""
+    if not expect:
+        return True
+    path = binary_name if os.path.isabs(binary_name) else binary(binary_name.removeprefix("./"))
+    return checksec_preflight(
+        path, binary_name, expect, "make aarch64", log, runner=subprocess.run
+    )
 
 
-def preflight(binary: str, expect: dict) -> bool:
-    """checksec で実際の緩和策を確認する。checksec が無い環境では確認をスキップする。"""
-    try:
-        out = subprocess.run(["checksec", "--file=" + binary, "--output=json"],
-                             capture_output=True, text=True, timeout=20).stdout
-        got = json.loads(out)[binary]
-    except Exception as e:                     # checksec が無い / 出力が読めない
-        # **fail-open にしない**（理由は levels_x64/common.py の同じ注記。T65）。
-        log.failure(f"checksec で確認できない（{e}）。緩和策の突き合わせができないので FAIL にする"
-                    "（apt install checksec）")
-        return False
-
-    bad = {k: (expect[k], got[k]) for k in expect if got[k] != expect[k]}
-    if bad:
-        for k, (want, have) in bad.items():
-            log.failure(f"{binary}: {k} は {want} のはずが {have}")
-        log.failure("ビルドオプションが README とずれている。make aarch64 で作り直すこと")
-        return False
-    log.info(f"{binary}: " + " ".join(f"{k}={got[k]}" for k in expect))
-    return True
-
-
-def recv_leak(io, timeout=3.0, idle=0.4):
+def recv_leak(io, timeout=3.0, idle=0.15):
     """生バイトのリークを1行ぶん読む（改行を区切りに使わない）。
 
     printf("%s\n") の出力には、漏れたアドレスのバイトがそのまま混じる。0x0a が
@@ -82,6 +80,9 @@ def recv_leak(io, timeout=3.0, idle=0.4):
     stdout は無バッファにしてあるので、届くタイミングも安定する。
     """
     data = io.recv(timeout=timeout)
+    if not data:
+        log.debug(f"recv_leak: {timeout}s 以内に先頭バイト未着（タイムアウト／EOF）")
+        return data
     while True:
         more = io.recv(timeout=idle)
         if not more:
@@ -114,18 +115,74 @@ def leak_fmt(io):
     """
     io.sendline(b"%41$p.%43$p")
     line = io.recvline(timeout=3).decode(errors="replace").strip()
+    if not line:
+        log.info("leak_fmt: 応答が空（タイムアウト／切断）")
+        return None, None
     try:
         canary_s, ret_s = line.split(".")
         return int(canary_s, 16), int(ret_s, 16)
     except ValueError:
+        log.info(f"leak_fmt: 解釈できない応答 ({line!r})")
         return None, None
+
+
+@functools.lru_cache(maxsize=1)
+def libc_ret_offset(idx: int = 45, name: str = "hello_aarch64_fmt", tries: int = 10) -> int:
+    """`main` の戻り先が libc 先頭から何バイトかを実行時に較正する（T141）。"""
+    for _ in range(tries):
+        io = spawn(name, no_aslr=False)
+        try:
+            io.sendline(f"%{idx}$p".encode())
+            line = io.recvline(timeout=5).decode(errors="replace").strip()
+            ret = int(line, 16)
+            base = libc_base(io.pid)
+        except (ValueError, OSError):
+            continue
+        finally:
+            io.close()
+        if base is not None and 0 < ret - base < 0x400000:
+            off = ret - base
+            log.info(f"libc 戻りオフセットを較正: {off:#x}（定数定義 {LIBC_RET_OFF:#x}）")
+            return off
+    return LIBC_RET_OFF
+
+
+__all__ = [
+    "ELF",
+    "LIBC_PATH",
+    "LIBC_RET_OFF",
+    "OFFSET",
+    "OUT_TAIL",
+    "PIPE",
+    "WS",
+    "asm",
+    "binary",
+    "clean",
+    "clean_addr",
+    "context",
+    "flat",
+    "flat_arch",
+    "fmtpayload",
+    "guest_base",
+    "leak_fmt",
+    "libc_base",
+    "libc_elf",
+    "libc_ret_offset",
+    "log",
+    "p16",
+    "p32",
+    "p64",
+    "pie_from_ret",
+    "preflight",
+    "process",
+    "recv_leak",
+    "send_and_collect",
+    "spawn",
+    "use_arch",
+]
 
 
 # 段階は「落ちること」が期待の場面が多い（SIGSEGV / abort を意図的に起こす）。core を残すと
 # 1本あたり 11MB が積み上がる（実測: 782 本 ＝ 7.3GB、`verify*.sh` の ulimit だけでは
 # `make lv` のような単発実行が漏れる）。ここでプロセス自身の上限を下げておく。
-try:
-    import resource
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-except Exception:          # 環境によっては下げられない
-    pass
+disable_core_dumps()

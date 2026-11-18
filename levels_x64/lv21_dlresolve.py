@@ -1,9 +1,4 @@
-"""exploit_dl.py の段階。"""
-from .common import *  # noqa: F401,F403
-
-from . import marker as stage_marker
-# -*- coding: utf-8 -*-
-"""ret2dlresolve（x64 / qemu 越し）。aarch64 の Lv21 と対。
+"""ret2dlresolve（x64 / qemu 越し）。aarch64 の Lv21 と対（exploit_dl.py の段階）。
 
 題材は `hello_dl`（`-no-pie -fno-stack-protector -fcf-protection=none
 -Wl,-z,relro,-z,lazy`、Partial RELRO）。**libc のアドレスを1つも漏らさずに**
@@ -27,6 +22,9 @@ from . import marker as stage_marker
 成功の判定は、`system` に渡したコマンドの出力（`uid=` と DLRESOLVE_X64_OK）。
 libc のベースは最後まで分からないまま（リーク無し）で通るのがこの段階の主張。
 """
+from .common import *
+
+from . import marker as stage_marker
 
 
 

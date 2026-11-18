@@ -1,4 +1,3 @@
-#!/usr/bin/python3
 """親が pty の slave を持ち続けると、子の死を master で検知できない。
 
 T38 の再現と回帰。`os.read(master)` は子が終了しても slave が親側に開いたままだと
@@ -15,6 +14,7 @@ from __future__ import annotations
 
 import os
 import pty
+import re
 import select
 import subprocess
 import sys
@@ -26,10 +26,15 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from levels_x64.common import read_for  # noqa: E402
+
 
 def _dead_child_on_pty(close_slave_in_parent: bool) -> tuple[int, int, subprocess.Popen]:
+    """PTY 経由で即終了する子プロセスを起動し、親側 slave close 有無ごとの `(m, s, p)` を返す。"""
     m, s = pty.openpty()
-    p = subprocess.Popen(["/bin/true"], stdin=s, stdout=s, stderr=s, close_fds=True)
+    p = subprocess.Popen(
+        [sys.executable, "-c", "pass"], stdin=s, stdout=s, stderr=s, close_fds=True
+    )
     if close_slave_in_parent:
         os.close(s)
     p.wait(timeout=10)
@@ -38,7 +43,8 @@ def _dead_child_on_pty(close_slave_in_parent: bool) -> tuple[int, int, subproces
 
 
 def test_closed_slave_makes_child_exit_visible() -> None:
-    m, s, p = _dead_child_on_pty(close_slave_in_parent=True)
+    """親側が slave を閉じれば、子の終了後に master が即 readable になること。"""
+    m, _s, _p = _dead_child_on_pty(close_slave_in_parent=True)
     try:
         r, _, _ = select.select([m], [], [], 2.0)
         assert r == [m], "slave を閉じたのに master が readable にならない（EOF が来ていない）"
@@ -52,15 +58,12 @@ def test_closed_slave_makes_child_exit_visible() -> None:
 
 
 def test_open_slave_hides_child_exit() -> None:
-    m, s, p = _dead_child_on_pty(close_slave_in_parent=False)
+    """親が slave を開いたままだと子終了後も master に EOF が届かない対照確認。"""
+    m, s, _p = _dead_child_on_pty(close_slave_in_parent=False)
     try:
         r, _, _ = select.select([m], [], [], 0.5)
         assert r == [], "slave を親が持っているのに readable になった（前提が変わった）"
-        # read_for 相当（select + read）でも読めないことを確かめる。読み出しはここで
-        # import する——module の先頭で levels_x64.common を読むと、その
-        # `context.clear(arch="amd64")` が収集時に走って armhf 側の asm を壊す。
-        from levels_x64.common import read_for
-
+        # read_for 相当（select + read）でも読めないことを確かめる。
         assert read_for(m, 0.2) == b""
     finally:
         os.close(m)
@@ -69,14 +72,22 @@ def test_open_slave_hides_child_exit() -> None:
 
 @pytest.mark.parametrize(
     "rel",
-    ["levels_x64/lv05_fmt_leak.py", "levels_x64/lv06_read_leak.py", "levels_x64/lv07_ret2win.py"],
+    [
+        "levels_x64/lv02_aslr.py",
+        "levels_x64/lv04_default_prot.py",
+        "levels_x64/lv05_fmt_leak.py",
+        "levels_x64/lv06_read_leak.py",
+        "levels_x64/lv07_ret2win.py",
+        "levels_x64/lv23_int_index.py",
+    ],
 )
 def test_level_closes_slave_right_after_popen(rel: str) -> None:
+    """PTY を使う各段階が Popen 直後に親側 `slave_fd` を 1 回だけ閉じること（T281）。"""
     src = (ROOT / rel).read_text(encoding="utf-8")
     lines = src.splitlines()
     popen = next(i for i, ln in enumerate(lines) if "subprocess.Popen(" in ln)
     rest = lines[popen + 1:]
     # 閉じるのは 1 回だけ（二重 close は EBADF で落ちる）、しかも Popen のすぐ後
-    closes = [i for i, ln in enumerate(rest) if "os.close(s)" in ln]
-    assert len(closes) == 1, f"os.close(s) が {len(closes)} 回ある"
+    closes = [i for i, ln in enumerate(rest) if re.search(r"os\.close\(slave_fd\)", ln)]
+    assert len(closes) == 1, f"slave の close が {len(closes)} 回ある"
     assert closes[0] <= 4, "Popen 直後ではなく、後片付けの側で閉じている"

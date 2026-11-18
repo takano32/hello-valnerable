@@ -21,7 +21,59 @@ has_marker() {                    # has_marker <marker> "$2"
     grep -aoE "$MARKER_RE" "$2" | grep -qxF -- "$1"
 }
 
+now_ms() {
+    ms=$(date +%s%3N 2>/dev/null || true)
+    case "$ms" in
+    ''|*[!0-9]*) echo "$(($(date +%s) * 1000))" ;;
+    *) echo "$ms" ;;
+    esac
+}
+
+run_locked_build() {
+    lock="/tmp/hello-build-$1.lock"
+    shift
+    if command -v flock >/dev/null 2>&1; then
+        flock "$lock" "$@"
+    else
+        "$@"
+    fi
+}
+
 cd "$(dirname "$0")" || exit 1
+
+# --quick（または QUICK=1）: 確率要素のある段階の10回集計を省く。
+# push/PR の快速ゲート用。夜間のフルは既定のまま（各10回）。
+quick=0
+assert_skips=0
+clean_build=0
+repeat=1
+usage_msg="usage: $0 [--quick] [--assert-skips] [--clean] [--repeat N]"
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+    --quick) quick=1 ;;
+    --assert-skips) assert_skips=1 ;;
+    --clean) clean_build=1 ;;
+    --repeat)
+        if [ "$#" -lt 2 ]; then
+            echo "$usage_msg" >&2
+            exit 2
+        fi
+        shift
+        repeat="$1"
+        case "$repeat" in
+        ''|*[!0-9]*|0) echo "$usage_msg" >&2; exit 2 ;;
+        esac
+        ;;
+    *)
+        echo "未知の引数: $1" >&2
+        echo "$usage_msg" >&2
+        exit 2
+        ;;
+    esac
+    shift
+done
+[ "${QUICK:-0}" = "1" ] && quick=1
+[ "$repeat" -gt 1 ] && echo "[repeat] 全段階を $repeat 回ずつ回す"
 
 # 段階は「落ちること」が期待の場面が多い（SIGSEGV を意図的に起こす）。core を残すと
 # 1本あたり 11MB が積み上がる（実測: 782 本 ＝ 7.3GB）ので、このスクリプト配下では切る。
@@ -32,40 +84,27 @@ PY=/usr/bin/python3
 # CI の失敗時に artifact として拾えるよう、ログは固定パスに置く（mktemp だと /tmp/tmp.XXXX になり
 # `/tmp/*.log` の glob に掛からない）。
 LOGDIR=${LOGDIR:-/tmp/hello-verify-aarch64}
+case "$LOGDIR" in
+""|/|"${HOME:-}"|.) echo "不正な LOGDIR: $LOGDIR" >&2; exit 2 ;;
+esac
+if [ -L "$LOGDIR" ]; then
+    echo "危険な symlink の LOGDIR は拒否: $LOGDIR" >&2
+    exit 2
+fi
 # **同時実行の隔離。** ログ先は既定で固定（CI の artifact が `/tmp/hello-verify-*` を見るため）。
 # ただし別の verify が同じ場所を使っていたら PID 付きの場所に逃げる。同じディレクトリを
 # 取り合うと、片方のログを読んで偽 PASS / 偽 FAIL になる（実測で `make test` と verify の
 # 並行実行時に起きた。T54）。
-if [ -e "$LOGDIR/.owner" ] && kill -0 "$(cat "$LOGDIR/.owner" 2>/dev/null)" 2>/dev/null; then
+if [ -e "$LOGDIR/.owner" ] && [ ! -L "$LOGDIR/.owner" ] && kill -0 "$(cat "$LOGDIR/.owner" 2>/dev/null)" 2>/dev/null; then
     echo "注意: $LOGDIR は別の verify が使用中。$LOGDIR-$$ に逃げる"
     LOGDIR="$LOGDIR-$$"
+    [ -L "$LOGDIR" ] && { echo "危険な symlink の LOGDIR は拒否: $LOGDIR" >&2; exit 2; }
 fi
 mkdir -p "$LOGDIR"
+[ -L "$LOGDIR/.owner" ] && { echo "危険な symlink の .owner は拒否" >&2; exit 2; }
 echo $$ > "$LOGDIR/.owner"
-rm -f "$LOGDIR"/*.log "$LOGDIR"/timings.tsv 2>/dev/null || true
+rm -f "$LOGDIR"/lv*.log "$LOGDIR"/r*_*.log "$LOGDIR"/skip*.log "$LOGDIR"/timings.tsv 2>/dev/null || true
 fail=0
-
-# --quick（または QUICK=1）: 確率要素のある段階の10回集計を省く。
-# push/PR の快速ゲート用。夜間のフルは既定のまま（各10回）。
-quick=0
-assert_skips=0
-repeat=1
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-    --quick) quick=1 ;;
-    --assert-skips) assert_skips=1 ;;
-    --repeat)
-        shift
-        repeat="${1:-1}"
-        case "$repeat" in
-        ''|*[!0-9]*|0) echo "usage: $0 [--quick] [--assert-skips] [--repeat N]" >&2; exit 2 ;;
-        esac
-        ;;
-    esac
-    shift || break
-done
-[ "${QUICK:-0}" = "1" ] && quick=1
-[ "$repeat" -gt 1 ] && echo "[repeat] 全段階を $repeat 回ずつ回す"
 
 # SKIP_LEVELS="2 14": この環境では実演できない段階（qemu 越しなど）を明示して飛ばす。
 # SKIP_REASON に理由を入れる。理由なしの SKIP を作らないための仕掛け。
@@ -74,15 +113,16 @@ SKIP_REASON="${SKIP_REASON:-この環境では実演できない（理由未記�
 skip=0
 skipped=""            # 実際に SKIP した段階（宣言と突き合わせる。T58）
 
-echo "== clean build =="
-# 生成物は hello_aarch64* を丸ごと消す（ソース .c は残す）。名前を列挙すると、段階を足したときに
-# 消し漏れが起きる ——実測では 17 本中 4 本（_static/_dl/_piebrute/_fmt_fortify）が残り、
-# 未ビルドでも Lv18/20/21/22 が PASS した。
-for f in hello_aarch64*; do
-    case "$f" in *.c) continue ;; esac
-    [ -f "$f" ] && rm -f "$f"
-done
-if ! make aarch64; then
+echo "== build (aarch64) =="
+if [ "$clean_build" -eq 1 ]; then
+    # --clean 指定時のみ台帳のバイナリと対照用 hello_aarch64_pie を消して再ビルド（T109 / T298）。
+    clean_bins=$("$PY" -c 'from levels_aarch64 import LEVELS; print(" ".join(sorted({e["binary"] for e in LEVELS.values()} | {"hello_aarch64_pie"})))')
+    # shellcheck disable=SC2086
+    if ! run_locked_build aarch64 sh -c 'rm -f "$@" && make aarch64' sh $clean_bins; then
+        echo "build FAIL"
+        exit 1
+    fi
+elif ! run_locked_build aarch64 make aarch64; then
     echo "build FAIL"
     exit 1
 fi
@@ -112,18 +152,23 @@ for lv in $(seq 1 23); do
     fi
     i=1
     ok=1
-    t0=$(date +%s)
+    fail_rc=0
+    t0=$(now_ms)
     while [ "$i" -le "$repeat" ]; do
-        if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/lv$lv.log" 2>&1 &&
-           has_marker "$marker" "$LOGDIR/lv$lv.log"; then
+        fail_rc=0
+        timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/lv$lv.log" 2>&1 || fail_rc=$?
+        if [ "$fail_rc" -eq 0 ] && has_marker "$marker" "$LOGDIR/lv$lv.log"; then
             :
         else
+            [ "$fail_rc" -eq 124 ] && printf '\n[verify] timeout 120s (rc=124)\n' >>"$LOGDIR/lv$lv.log"
             ok=0
             break
         fi
         i=$((i + 1))
     done
-    printf 'Lv%s\t%s\n' "$lv" "$(( $(date +%s) - t0 ))" >> "$LOGDIR/timings.tsv"
+    dt_ms=$(( $(now_ms) - t0 ))
+    [ "$dt_ms" -lt 0 ] && dt_ms=0
+    printf 'Lv%s\t%d.%03d\n' "$lv" "$((dt_ms / 1000))" "$((dt_ms % 1000))" >> "$LOGDIR/timings.tsv"
     if [ "$ok" -eq 1 ]; then
         if [ "$repeat" -gt 1 ]; then
             printf 'Lv%s PASS (%s 回とも)\n' "$lv" "$repeat"
@@ -131,7 +176,11 @@ for lv in $(seq 1 23); do
             printf 'Lv%s PASS\n' "$lv"
         fi
     else
-        printf 'Lv%s FAIL  (%s 回目, %s)\n' "$lv" "$i" "$LOGDIR/lv$lv.log"
+        if [ "$fail_rc" -eq 124 ]; then
+            printf 'Lv%s FAIL  (%s 回目, timeout 120s, %s)\n' "$lv" "$i" "$LOGDIR/lv$lv.log"
+        else
+            printf 'Lv%s FAIL  (%s 回目, %s)\n' "$lv" "$i" "$LOGDIR/lv$lv.log"
+        fi
         tail -15 "$LOGDIR/lv$lv.log" | sed 's/^/    /'
         fail=1
     fi
@@ -170,11 +219,13 @@ for lv in $_flaky; do
     while [ "$i" -lt 10 ]; do
         # 10回集計も本判定と同じ条件（rc と marker）で数える。rc だけだと、何も出力しない
         # 退行（判定を返すが marker を出さない）が 10/10 になってしまう。
-        if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/r${lv}_$i.log" 2>&1 &&
-           has_marker "$marker" "$LOGDIR/r${lv}_$i.log"; then
+        run_rc=0
+        timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/r${lv}_$i.log" 2>&1 || run_rc=$?
+        if [ "$run_rc" -eq 0 ] && has_marker "$marker" "$LOGDIR/r${lv}_$i.log"; then
             ok=$((ok + 1))
             rm -f "$LOGDIR/r${lv}_$i.log"   # 成功分は捨てる（残すのは失敗だけ）
         else
+            [ "$run_rc" -eq 124 ] && printf '\n[verify] timeout 120s (rc=124)\n' >>"$LOGDIR/r${lv}_$i.log"
             # 失敗した回のログを名前で残す（次の回で上書きされない）。T49。
             mv "$LOGDIR/r${lv}_$i.log" "$LOGDIR/r${lv}_fail_$(date +%H%M%S)_$i.log"
         fi
@@ -183,6 +234,11 @@ for lv in $_flaky; do
     printf 'Lv%s 成功率 %s/10\n' "$lv" "$ok"
     if [ "$ok" -lt "$MIN_OK" ]; then
         echo "   失敗した回のログは $LOGDIR/r${lv}_fail_*.log に残してある"
+        for f in "$LOGDIR/r${lv}_fail_"*; do
+            [ -e "$f" ] || continue
+            echo "    --- $(basename "$f") の末尾:"
+            tail -5 "$f" | sed 's/^/    /'
+        done
         fail=1
     fi
 done
@@ -193,8 +249,16 @@ fi
 if [ "$assert_skips" -eq 1 ] && [ -n "$SKIP_LEVELS" ]; then
     echo "== SKIP の根拠を確認（通ったら SKIP を外す） =="
     for lv in $SKIP_LEVELS; do
-        if timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/skip$lv.log" 2>&1; then
+        bin=$("$PY" -c "from levels_aarch64 import LEVELS; print(LEVELS.get('Lv$lv', {}).get('binary', ''))" 2>/dev/null)
+        if [ -z "$bin" ] || [ ! -x "$bin" ]; then
+            printf 'Lv%s FAIL: 対象バイナリ (%s) が無い → SKIP の根拠にならない\n' "$lv" "${bin:-不明}"
+            fail=1
+        elif timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/skip$lv.log" 2>&1; then
             printf 'Lv%s は SKIP 指定なのに通った → SKIP を外せる（理由: %s）\n' "$lv" "$SKIP_REASON"
+            fail=1
+        elif grep -qE 'Traceback|FileNotFoundError|No such file|ModuleNotFoundError|SyntaxError|checksec で確認できない|ビルドオプションが README とずれている' "$LOGDIR/skip$lv.log"; then
+            printf 'Lv%s FAIL: 環境制約以外のエラーで落ちた（%s）\n' "$lv" "$LOGDIR/skip$lv.log"
+            tail -10 "$LOGDIR/skip$lv.log" | sed 's/^/    /'
             fail=1
         else
             printf 'Lv%s は期待どおり失敗（SKIP の根拠）\n' "$lv"
@@ -209,6 +273,8 @@ if ! "$PY" tools/readme_facts.py; then
     echo "README の数値がバイナリとずれている（tools/readme_facts.py）"
     fail=1
 fi
+
+"$PY" tools/report_timings.py "$LOGDIR/timings.tsv" --warn-sec 60 || true
 
 echo "== 結果 =="
 # **SKIP は SKIP_LEVELS で宣言したものだけ。** 宣言と実際が食い違えば FAIL にする

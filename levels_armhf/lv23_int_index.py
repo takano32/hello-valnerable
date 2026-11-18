@@ -16,11 +16,11 @@ qemu の読み込み方が変わっても黙って壊れない）。
 そのまま使える。canary はリターンアドレスしか守らず、NX はコード再利用を止めず、
 PIE は相対書き込みを止めない。**範囲検査の欠如を止めるのは呼び出し側の検査だけ**。
 """
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from pwn import ELF
 
-from armhfqemu import guest_base, read_guest, read_guest_when
+from armhfqemu import guest_base, read_guest_when
 
 from . import marker as stage_marker
 

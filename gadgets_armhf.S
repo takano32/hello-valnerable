@@ -17,10 +17,10 @@ armhf_jump_sp:
 	bx	sp
 	.size armhf_jump_sp, .-armhf_jump_sp
 
-@ ---- Lv9（静的リンクで syscall を ROP で叩く）用 --------------------------------
+@ ---- Lv20（静的リンクで syscall を ROP で叩く）用 -------------------------------
 @ `pop {r0, r1, r2, r7, pc}` … syscall の引数と番号をまとめて積める。
 @ レジスタ番号とpc の組み合わせが空白バイト（0x09-0x0d, 0x20）を作らないかは
-@ ビルド後に levels_armhf/lv09_static_syscall.py が検算する。
+@ ビルド後に levels_armhf/lv20_static_syscall.py が検算する。
 	.global armhf_pop_syscall
 	.type armhf_pop_syscall, %function
 	.p2align 2
@@ -38,7 +38,7 @@ armhf_svc_continue:
 	pop	{r0, r7, pc}
 	.size armhf_svc_continue, .-armhf_svc_continue
 
-@ ---- Lv16（mprotect で NX を外す）用 -------------------------------------------
+@ ---- Lv17（mprotect で NX を外す）用 -------------------------------------------
 @ `pop {r1, r2, r7, pc}` … r0 を保ったまま、mprotect の残りの引数と番号を積む。
 @ `pop {r0, r1, r2, r7, pc}` だと r0（ページアドレス）を潰してしまうので分けてある。
 	.global armhf_pop_r1r2r7
@@ -48,7 +48,7 @@ armhf_pop_r1r2r7:
 	pop	{r1, r2, r7, pc}
 	.size armhf_pop_r1r2r7, .-armhf_pop_r1r2r7
 
-@ `mov r0, sp ; bic r0, r0, #0xfff` … いま自分が載っているページを r0 に入れる。
+@ `mov r0, sp ; bic r0, r0, #0xfff` … 現在の sp が属するページ先頭（4KB 切り下げ）を r0 に入れる。
 @ これがあるので、スタックのアドレスをリークしなくても mprotect を呼べる
 @ （qemu のゲストスタックは /proc/<pid>/maps に出ないので、リーク手段が無い）。
 	.global armhf_sp_page
@@ -63,7 +63,7 @@ armhf_sp_page:
 	pop	{pc}
 	.size armhf_sp_page, .-armhf_sp_page
 
-@ ---- Lv17（フレームを壊してピボット）用 --------------------------------------
+@ ---- Lv16（フレームを壊してピボット）用 --------------------------------------
 @ `pop {r0, pc}` … ピボット先（.bss の stage）を受け取る。
 	.global armhf_pop_r0
 	.type armhf_pop_r0, %function
@@ -90,7 +90,3 @@ armhf_msg_lv20:
 	.global armhf_msg_lv11
 armhf_msg_lv11:
 	.asciz "PWNED_ARMHF_LV11"
-
-	.global armhf_msg_lv9
-armhf_msg_lv9:
-	.asciz "PWNED_ARMHF_LV9"

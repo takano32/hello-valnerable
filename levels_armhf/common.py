@@ -4,20 +4,41 @@
 ISA が違うので定数もシェルコードも別物。
 """
 import json
+import os
 import re
+import shutil
 import subprocess
-
 import time
 
-from pwn import asm, context, flat, log, p32
+from pwn import ELF, asm, context, flat, log, p32, version as PWN_VERSION
+
+from armhfqemu import (
+    LIBC_PATH,
+    binary,
+    guest_base,
+    libc_base,
+    libc_elf,
+    process,
+    read_guest,
+    read_guest_when,
+    spawn,
+)
+from qemu_common import (
+    WS,
+    check_pwntools_version,
+    checksec_preflight,
+    clean_addr as _clean_addr_common,
+    clean_bytes as clean,
+    disable_core_dumps,
+    send_and_collect,
+)
 
 # **グローバルの arch は書き換えない。** ここで `context.clear(arch="arm")` すると、
 # 同じプロセスで levels_x64 / levels_aarch64 を import したときにアセンブラが入れ替わり、
 # import 順で `no such instruction: 'svc'` になる（テストの実行順で実際に踏んだ）。
 # アセンブルする側が `with context.local(arch=…)` で囲む。
 context.log_level = "info"
-
-from armhfqemu import binary, process, spawn  # noqa: E402,F401
+check_pwntools_version(PWN_VERSION, logger=log)
 
 # ---- 題材の形（実測）--------------------------------------------------------
 # `hello.c` の main は buf[256] を sp に取り、保存 lr は buf+260 にある。
@@ -93,15 +114,16 @@ def shellcode() -> bytes:
 
 def gadget_address(name: str = "hello_armhf") -> int:
     """ビルド済みバイナリから `armhf_jump_sp` のアドレスを読む（食い違いの検出用）。"""
+    env = {**os.environ, "LC_ALL": "C"}
     out = subprocess.run(
         ["arm-linux-gnueabihf-nm", binary(name)],
-        capture_output=True, text=True, check=True, timeout=20,
+        env=env, capture_output=True, text=True, check=True, timeout=20,
     ).stdout
     for line in out.splitlines():
         parts = line.split()
         if len(parts) == 3 and parts[2] == "armhf_jump_sp":
             return int(parts[0], 16)
-    raise RuntimeError(f"armhf_jump_sp が {name} に無い（make armhf した？）")
+    raise RuntimeError(f"armhf_jump_sp が {name} に無い（make armhf で作り直すこと）")
 
 
 def elf_facts(name: str) -> dict:
@@ -112,16 +134,19 @@ def elf_facts(name: str) -> dict:
     ネイティブ・アーキ以外を扱えない版があるため、ここは readelf で自前に判定する。
     """
     path = binary(name)
+    readelf = shutil.which("arm-linux-gnueabihf-readelf") or shutil.which("readelf") or "arm-linux-gnueabihf-readelf"
+    env = {**os.environ, "LC_ALL": "C"}
 
     def run(*args) -> str:
-        return subprocess.run(["arm-linux-gnueabihf-readelf", *args, path],
-                              capture_output=True, text=True, check=True, timeout=20).stdout
+        return subprocess.run([readelf, *args, path],
+                              env=env, capture_output=True, text=True, check=True, timeout=20).stdout
 
     hdr = run("-hW")
     pie = "yes" if re.search(r"Type:\s+DYN", hdr) else "no"
 
     # FORTIFY_SOURCE は `-O1` 以上でないと効かない。効いていれば printf が
-    # `__printf_chk` に置き換わり、動的シンボルに現れる（ARM32 の checksec 代替として自前で見る）。
+    # `__printf_chk` に置き換わる。静的リンク版は libc.a 由来の `__memcpy_chk` 等を
+    # 含むため `*_chk` の部分一致では誤判定（yes）する。`__printf_chk` に固定する（T411）。
     fortify = "yes" if "__printf_chk" in run("-sW") else "no"
 
     phdr = run("-lW")
@@ -145,7 +170,7 @@ def checksec(name: str) -> dict:
         cp = subprocess.run(["checksec", "--file=" + binary(name), "--output=json"],
                             capture_output=True, text=True, timeout=20)
         if cp.returncode == 0 and cp.stdout.strip().startswith("{"):
-            return list(json.loads(cp.stdout).values())[0]
+            return next(iter(json.loads(cp.stdout).values()))
         log.warning(f"checksec が {name} を読めない（rc={cp.returncode}）。readelf で代替する")
     except FileNotFoundError:
         log.warning("checksec が無い。readelf で代替する")
@@ -154,22 +179,13 @@ def checksec(name: str) -> dict:
     return elf_facts(name)
 
 
-def preflight(name: str, expect: dict) -> bool:
-    """段階を実行する前に、ビルドの緩和策が台帳の期待値と一致するか見る。"""
-    try:
-        got = checksec(name)
-    except Exception as e:                    # noqa: BLE001
-        log.failure(f"checksec が読めない: {e}（make armhf した？）")
-        return False
-    ok = True
-    for key, want in expect.items():
-        have = got.get(key)
-        if str(have) != str(want):
-            log.failure(f"{name}: {key} が {have!r}（期待 {want!r}）")
-            ok = False
-    if ok:
-        log.info(f"{name}: " + " ".join(f"{k}={got.get(k)}" for k in expect))
-    return ok
+def preflight(binary_name: str, expect) -> bool:
+    """段階を実行する前に、ビルドの緩和策が台帳の期待値と一致するか見る（`expect` が空なら True）。"""
+    if not expect:
+        return True
+    return checksec_preflight(
+        binary(binary_name), binary_name, expect, "make armhf", log, facts_fn=checksec
+    )
 
 
 def make_payload() -> bytes:
@@ -182,25 +198,21 @@ def runs_code(name: str) -> bool:
 
     stdin を閉じて main を戻すのが要点（題材は EOF でしか return しない）。
     """
-    io = spawn(name)
-    io.sendline(make_payload())
-    io.shutdown("send")
-    io.recvall(timeout=8)
-    rc = io.poll()
-    io.close()
+    out, rc = send_and_collect(spawn(name), make_payload(), timeout=8, decode=False, block=False)
+    if rc is None:
+        log.failure(f"{name}: 8 秒以内に終了せずタイムアウト（out={len(out)}B）")
+        return False
     if rc != EXIT_CODE:
         log.info(f"{name}: rc={rc}（{EXIT_CODE} でない＝コードまで届いていない）")
         return False
     return True
 
 
-
 # ---- libc（ret2libc 用）-----------------------------------------------------
 # 題材は No PIE でも libc のベースは qemu が固定する（実測 0x40860000）。
 # ただし値を焼き込むと環境が変わったときに黙って壊れるので、起動中プロセスの
 # /proc/<pid>/maps から取る。
-# 実体は armhfqemu 側に置く（3アーキで同じ入口にするため。二重定義をやめた）
-from armhfqemu import LIBC_PATH, guest_base, libc_base, libc_elf  # noqa: F401,E402
+# 実体は armhfqemu 側に置く（3アーキで同じ入口にするため。冒頭で import 済み）。
 
 
 def find_gadget(pattern: bytes, lo: int = 0x1000) -> int:
@@ -213,24 +225,52 @@ def find_gadget(pattern: bytes, lo: int = 0x1000) -> int:
     return off
 
 
-def clean_addr(addr: int) -> bool:
-    """scanf("%s") が切らない4バイトか（0x09-0x0d と 0x20 を含まない）。"""
-    return not any(b in (9, 10, 11, 12, 13, 32) for b in addr.to_bytes(4, "little"))
+def clean_addr(addr: int, size: int = 4) -> bool:
+    """scanf("%s") が切らないアドレス（既定 4 バイト LE、0x09-0x0d と 0x20 を含まない）か。"""
+    return _clean_addr_common(addr, size)
+
 
 __all__ = [
-    "OFF_PC", "OFF_PC_READ", "OFF_SHELLCODE", "GADGET_JUMP_SP", "EXIT_CODE",
-    "shellcode", "gadget_address", "elf_facts", "checksec", "preflight",
-    "make_payload", "runs_code",
-    "LIBC_PATH", "libc_base", "libc_elf", "find_gadget", "clean_addr",
-    "binary", "process", "spawn", "asm", "flat", "flat_arch", "p32", "log", "time",
+    "ELF",
+    "EXIT_CODE",
+    "GADGET_JUMP_SP",
+    "LIBC_PATH",
+    "OFF_PC",
+    "OFF_PC_READ",
+    "OFF_SHELLCODE",
+    "WS",
+    "asm",
+    "binary",
+    "checksec",
+    "clean",
+    "clean_addr",
+    "context",
+    "elf_facts",
+    "find_gadget",
+    "flat",
+    "flat_arch",
+    "gadget_address",
+    "guest_base",
+    "libc_base",
+    "libc_elf",
+    "log",
+    "make_payload",
+    "p32",
+    "preflight",
+    "process",
+    "read_guest",
+    "read_guest_when",
+    "runs_code",
+    "send_and_collect",
+    "shellcode",
+    "spawn",
+    "subprocess",
+    "time",
+    "use_arch",
 ]
 
 
 # 段階は「落ちること」が期待の場面が多い（SIGSEGV / abort を意図的に起こす）。core を残すと
 # 1本あたり 11MB が積み上がる（実測: 782 本 ＝ 7.3GB、`verify*.sh` の ulimit だけでは
 # `make lv` のような単発実行が漏れる）。ここでプロセス自身の上限を下げておく。
-try:
-    import resource
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-except Exception:          # 環境によっては下げられない
-    pass
+disable_core_dumps()

@@ -17,5 +17,14 @@ fi
 # 警告以上で落とす（info/style は出さない）。
 shellcheck -S warning verify.sh verify_x64.sh verify_armhf.sh tools/*.sh
 
+# `#!/bin/sh` のスクリプトは POSIX sh として構文・シェル方言も確認する（T150）。
+for sh_script in verify.sh tools/check_shell.sh; do
+    sh -n "$sh_script"
+    shellcheck -s sh -S warning "$sh_script"
+    if command -v dash >/dev/null 2>&1; then
+        dash -n "$sh_script"
+    fi
+done
+
 # 契約行: 「検査が実際に走って 0 件だった」ことを出力に残す（版つき）。
 echo "shellcheck: 0 件（$(shellcheck --version | awk '/^version:/{print $2}')）"

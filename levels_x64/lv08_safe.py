@@ -7,7 +7,7 @@
 **実測**: 300 バイト → 255 + 45 の 2 行。4096 バイト → 17 行、最長 255 文字、exit 0。
 対照として同じ 300 バイトを `hello`（幅指定なし）に流すと `*** stack smashing detected ***` で abort。
 """
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 

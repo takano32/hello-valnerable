@@ -4,7 +4,7 @@
 `aslr` と `expect` は起動前の `preflight()`（checksec 照合）に使う。
 `marker` は stdout に出る判定マーカー（`verify.sh` が段階ごとに一意な文字列として要求する）。
 段階が内部で照合する文字列もこの値を使う（2026-10-31 に段階ごとへ分割。`tests/test_markers_unique.py`）。
-`marker` が None の段階は「落ちないこと」「溢れないこと」を見る段階。
+各段階（確認・対照段階を含む）が非空の一意 `marker` を持つ。
 """
 
 LEVELS = {
@@ -88,7 +88,7 @@ LEVELS = {
         "mod": "lv15_got_overwrite", "binary": "hello_aarch64_fmt_lazy", "aslr": True,
         "flaky": 10,
         "expect": {"relro": "partial", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": 'uid=', "desc": '部分 RELRO の printf@got を system に差し替える',
+        "marker": 'PWNED_AARCH64_LV15', "desc": '部分 RELRO の printf@got を system に差し替える',
     },
     "Lv16": {
         "mod": "lv16_pivot", "binary": "hello_aarch64_pivot", "aslr": True,
@@ -102,7 +102,7 @@ LEVELS = {
         "marker": 'PWNED_MPROTECT_AARCH64', "desc": 'mprotect で NX を外してスタックを実行する',
     },
     "Lv18": {
-        "mod": "lv18_pie_partial", "binary": "hello_aarch64_piebrute", "aslr": False,
+        "mod": "lv18_pie_partial", "binary": "hello_aarch64_piebrute", "aslr": True,
         "expect": {"relro": "full", "canary": "no", "nx": "yes", "pie": "yes"},
         "marker": 'PWNED_PIE_AARCH64', "desc": 'PIE の下位2バイト書き換え（fork サーバで同一ベースのまま）',
     },
@@ -126,7 +126,7 @@ LEVELS = {
         "mod": "lv22_fortify", "binary": "hello_aarch64_fmt_fortify", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes",
                    "fortify_source": "yes"},
-        "marker": 'FORTIFY_WRITE_BLOCKED',
+        "marker": 'FORTIFY_WRITE_BLOCKED_AARCH64',
         "desc": "FORTIFY_SOURCE: 素の %p 連打は通るが、位置指定 %N$ と %hn の書き込みは abort",
     },
     "Lv23": {

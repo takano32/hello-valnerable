@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """主要なファイルが README のどこかで説明されているかを見る。
 
 `exploit_armhf.py` が README に一行も出てこないまま 16 段階ぶん育てていた、という
@@ -25,14 +24,27 @@ TARGETS = (
 )
 
 
-def _names():
+def _rel_paths():
+    """`TARGETS` に一致するリポジトリ相対パスを重複なく昇順で返す。"""
     out = []
     for pat in TARGETS:
-        out += [os.path.basename(p) for p in glob.glob(os.path.join(ROOT, pat))]
+        for p in sorted(glob.glob(os.path.join(ROOT, pat))):
+            out.append(os.path.relpath(p, ROOT).replace(os.sep, "/"))
     return sorted(set(out))
 
 
 def test_every_entrypoint_is_documented():
-    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    missing = [n for n in _names() if n not in readme]
-    assert not missing, f"README に出てこないファイル: {missing}"
+    """各ファイルが単なる文字列片ではなく、コード片やリンクとして説明されていること（T399）。"""
+    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fp:
+        readme = fp.read()
+    missing = []
+    for rel in _rel_paths():
+        base = os.path.basename(rel)
+        if (
+            f"`{base}`" not in readme
+            and f"`{rel}`" not in readme
+            and f"/{base})" not in readme
+            and f"`./{base}`" not in readme
+        ):
+            missing.append(rel)
+    assert not missing, f"README にコード/リンクとして出てこないファイル: {missing}"

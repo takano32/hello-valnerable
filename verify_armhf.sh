@@ -25,6 +25,25 @@ has_marker_str() {                # has_marker_str <marker>   （stdin を探す
     grep -aoE "$MARKER_RE" | grep -qxF -- "$1"
 }
 
+now_ms() {
+    local ms
+    ms=$(date +%s%3N 2>/dev/null || true)
+    case "$ms" in
+    ''|*[!0-9]*) echo "$(($(date +%s) * 1000))" ;;
+    *) echo "$ms" ;;
+    esac
+}
+
+run_locked_build() {
+    local lock="/tmp/hello-build-$1.lock"
+    shift
+    if command -v flock >/dev/null 2>&1; then
+        flock "$lock" "$@"
+    else
+        "$@"
+    fi
+}
+
 cd "$(dirname "$0")" || exit 1
 
 # 段階は「落ちること」が期待の場面が多い（SIGSEGV を意図的に起こす）。core を残すと
@@ -32,29 +51,56 @@ cd "$(dirname "$0")" || exit 1
 ulimit -c 0
 
 PY=/usr/bin/python3
+quick=0
+assert_skips=0
+repeat=1
+usage_msg="usage: $0 [--quick] [--assert-skips] [--repeat N]（N は 1 以上の整数）"
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+    --quick) quick=1 ;;
+    --assert-skips) assert_skips=1 ;;
+    --repeat)
+        if [ "$#" -lt 2 ]; then
+            echo "$usage_msg" >&2
+            exit 2
+        fi
+        shift
+        repeat="$1"
+        case "$repeat" in
+        ''|*[!0-9]*|0) echo "$usage_msg" >&2; exit 2 ;;
+        esac
+        ;;
+    *)
+        echo "未知の引数: $1" >&2
+        echo "$usage_msg" >&2
+        exit 2
+        ;;
+    esac
+    shift
+done
+[ "${QUICK:-0}" = "1" ] && quick=1
 # 失敗時に artifact として拾えるよう、段階の出力を固定パスに残す。
 LOGDIR=${LOGDIR:-/tmp/hello-verify-armhf}
+case "$LOGDIR" in
+""|/|"${HOME:-}"|.) echo "不正な LOGDIR: $LOGDIR" >&2; exit 2 ;;
+esac
+if [ -L "$LOGDIR" ]; then
+    echo "危険な symlink の LOGDIR は拒否: $LOGDIR" >&2
+    exit 2
+fi
 # **同時実行の隔離。** ログ先は既定で固定（CI の artifact が `/tmp/hello-verify-*` を見るため）。
 # ただし別の verify が同じ場所を使っていたら PID 付きの場所に逃げる。同じディレクトリを
 # 取り合うと、片方のログを読んで偽 PASS / 偽 FAIL になる（実測で `make test` と verify の
 # 並行実行時に起きた。T54）。
-if [ -e "$LOGDIR/.owner" ] && kill -0 "$(cat "$LOGDIR/.owner" 2>/dev/null)" 2>/dev/null; then
+if [ -e "$LOGDIR/.owner" ] && [ ! -L "$LOGDIR/.owner" ] && kill -0 "$(cat "$LOGDIR/.owner" 2>/dev/null)" 2>/dev/null; then
     echo "注意: $LOGDIR は別の verify が使用中。$LOGDIR-$$ に逃げる"
     LOGDIR="$LOGDIR-$$"
+    [ -L "$LOGDIR" ] && { echo "危険な symlink の LOGDIR は拒否: $LOGDIR" >&2; exit 2; }
 fi
 mkdir -p "$LOGDIR"
+[ -L "$LOGDIR/.owner" ] && { echo "危険な symlink の .owner は拒否" >&2; exit 2; }
 echo $$ > "$LOGDIR/.owner"
-quick=0
-repeat=1
-prev=""
-for a in "$@"; do
-    [ "$a" = "--quick" ] && quick=1
-    [ "$prev" = "--repeat" ] && repeat="$a"
-    prev="$a"
-done
-case "$repeat" in
-    ''|*[!0-9]*|0) echo "usage: $0 [--quick] [--repeat N]（N は 1 以上の整数）" >&2; exit 2 ;;
-esac
+rm -f "$LOGDIR"/timings.tsv 2>/dev/null || true
 [ "$repeat" -gt 1 ] && echo "[repeat] 全段階を $repeat 回ずつ回す"
 [ "$quick" -eq 1 ] && echo "[quick] 10回の再現性は省略"
 
@@ -63,7 +109,7 @@ echo "== ビルド =="
 # （実測 `make -p -n hello_armhf`。T56）ので、`-z execstack` や `-O1` を変えて Makefile を
 # 書き換えても古いバイナリのまま検証が回る。aarch64 は glob 削除、x64 は `-newer` で回避
 # 済み（T15/T37）。ここで `make clean armhf` と1回やって消しておく。
-if ! make clean armhf; then
+if ! run_locked_build armhf make clean armhf; then
     echo "ビルドに失敗した（arm-linux-gnueabihf-gcc は入っている？）"
     exit 1
 fi
@@ -103,10 +149,12 @@ for lv in $LEVELS; do
     esac
     i=1
     ok=1
+    t0=$(now_ms)
     while [ "$i" -le "$repeat" ]; do
-        out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1)
-        rc=$?
+        rc=0
+        out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1) || rc=$?
         printf '%s\n' "$out" > "$LOGDIR/Lv$lv.log"
+        [ "$rc" -eq 124 ] && printf '\n[verify] timeout 120s (rc=124)\n' >> "$LOGDIR/Lv$lv.log"
         if [ "$need_skip" -eq 1 ]; then
             # 実演できない段階: `RESULT: LvN SKIP` が出ていること
             if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qE "RESULT: Lv$lv SKIP"; then
@@ -127,6 +175,9 @@ for lv in $LEVELS; do
         fi
         i=$((i + 1))
     done
+    dt_ms=$(( $(now_ms) - t0 ))
+    [ "$dt_ms" -lt 0 ] && dt_ms=0
+    printf 'Lv%s\t%d.%03d\n' "$lv" "$((dt_ms / 1000))" "$((dt_ms % 1000))" >> "$LOGDIR/timings.tsv"
     if [ "$ok" -eq 1 ]; then
         if printf '%s' "$out" | grep -q "RESULT: Lv$lv SKIP"; then
             printf 'SKIP Lv%s  %s\n' "$lv" "$(printf '%s' "$out" | grep -o 'SKIP  (.*)' | head -1)"
@@ -172,19 +223,28 @@ if [ "$quick" -eq 0 ]; then
         n=0
         for _ in $(seq 1 10); do
             n=$((n + 1))
-            out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1); rc=$?
+            rc=0
+            out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1) || rc=$?
+            printf '%s\n' "$out" > "$LOGDIR/Lv${lv}_$n.log"
             # 本判定と同じ条件（rc と marker）。/dev/null に捨てていた頃は
             # marker を出さない退行でも 10/10 になっていた。
             if [ "$rc" -eq 0 ] && printf '%s' "$out" | has_marker_str "$marker"; then
                 ok=$((ok + 1))
+                rm -f "$LOGDIR/Lv${lv}_$n.log"
             else
+                [ "$rc" -eq 124 ] && printf '\n[verify] timeout 120s (rc=124)\n' >> "$LOGDIR/Lv${lv}_$n.log"
                 # 失敗した回のログを残す（T49。次の回で上書きされないように名前を分ける）
-                printf '%s\n' "$out" > "$LOGDIR/Lv${lv}_fail_$(date +%H%M%S)_$n.log"
+                mv "$LOGDIR/Lv${lv}_$n.log" "$LOGDIR/Lv${lv}_fail_$(date +%H%M%S)_$n.log"
             fi
         done
         printf 'Lv%s 10回: %d/10\n' "$lv" "$ok"
         if [ "$ok" -lt "${MIN_OK:-9}" ]; then
             echo "   失敗した回のログは $LOGDIR/Lv${lv}_fail_*.log に残してある"
+            for f in "$LOGDIR/Lv${lv}_fail_"*; do
+                [ -e "$f" ] || continue
+                echo "    --- $(basename "$f") の末尾:"
+                tail -5 "$f" | sed 's/^/    /'
+            done
             fail=$((fail + 1))
         fi
     done
@@ -228,6 +288,34 @@ for _lv in $skipped; do
        fail=$((fail + 1)) ;;
     esac
 done
+
+if [ "$assert_skips" -eq 1 ]; then
+    echo "== SKIP の根拠を確認（EXPECTED_SKIPS: $EXPECTED_SKIPS） =="
+    for _lv in $EXPECTED_SKIPS; do
+        bin=$("$PY" -c "from levels_armhf import LEVELS; print(LEVELS.get('Lv$_lv', {}).get('binary', ''))" 2>/dev/null)
+        if [ -z "$bin" ] || [ ! -x "$bin" ]; then
+            echo "FAIL Lv$_lv: 対象バイナリ (${bin:-不明}) が無い → SKIP の根拠にならない"
+            fail=$((fail + 1))
+            continue
+        fi
+        case " $skipped " in
+        *" $_lv "*)
+            if grep -qE 'Traceback|FileNotFoundError|No such file|ModuleNotFoundError|SyntaxError|checksec で確認できない|ビルドオプションが README とずれている' "$LOGDIR/Lv$_lv.log" 2>/dev/null; then
+                echo "FAIL Lv$_lv: 環境制約以外のエラーで落ちた ($LOGDIR/Lv$_lv.log)"
+                fail=$((fail + 1))
+            else
+                printf 'Lv%s は実測で SKIP の根拠を確認済み\n' "$_lv"
+            fi
+            ;;
+        *)
+            echo "FAIL: Lv$_lv は EXPECTED_SKIPS なのに SKIP として確認できなかった"
+            fail=$((fail + 1))
+            ;;
+        esac
+    done
+fi
+
+"$PY" tools/report_timings.py "$LOGDIR/timings.tsv" --warn-sec 60 || true
 
 echo "PASS=$pass FAIL=$fail SKIP=$skip"
 exit "$fail"

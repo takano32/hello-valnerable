@@ -9,12 +9,6 @@
  * 代わりに題材が自分で見ている `g_flag` を `%hn` で "NO" → "YES" に変えると `win()` に届く。
  */
 
-/*
- * この題材は「書式文字列をそのまま渡す」のが目的なので、
- * コンパイラの警告（Wformat-security）はここで抑制する。挙動は変えない。
- */
-#pragma GCC diagnostic ignored "-Wformat-security"
-
 /* `g_flag` を 0x30010 に置くための詰め物。0x30008 のままだと下位バイトが 0x08（空白）で、
  * `scanf("%s")` に書き込み先のアドレスを渡すときに切れてしまう（実測で踏んだ）。 */
 __attribute__((used)) static char g_pad[8] = "PAD";   /* .data 側に置く（0x30008 の 0x08 を避ける） */
@@ -33,7 +27,14 @@ int main(void)
 
     setvbuf(stdout, NULL, _IONBF, 0);
     while (scanf("%s", buf) == 1) {
+        /*
+         * この題材は「書式文字列をそのまま渡す」のが目的なので、
+         * `-Wformat-security` の警告は printf(buf) の箇所にだけ限定して抑える（T250）。
+         */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-security"
         printf(buf);
+#pragma GCC diagnostic pop
         if (strcmp(g_flag, "YES") == 0) {
             win();
         }

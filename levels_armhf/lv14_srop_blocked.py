@@ -12,9 +12,10 @@ SIGSEGV で落ちる。ネイティブの ARM32 なら通るはずだが、こ�
 """
 import subprocess
 
-from pwn import ELF, p32, flat
+from armhfqemu import LIB, QEMU
+from pwn import ELF, p32
 
-from .common import *  # noqa: F401,F403
+from .common import *
 
 REASON = "qemu-arm が rt_sigreturn を自分で処理し、積んだ rt_sigframe を読まない（errno=513 → SIGSEGV）"
 SIGRET = 173
@@ -26,8 +27,13 @@ def run() -> bool:
     payload = flat_arch(b"A" * 264,
                    p32(s["armhf_pop_syscall"]), p32(0), p32(0), p32(0), p32(SIGRET),
                    p32(s["armhf_svc_continue"]))
-    cmd = ["qemu-arm", "-strace", "-L", "/usr/arm-linux-gnueabihf", binary("hello_armhf_win")]
-    cp = subprocess.run(cmd, input=payload, capture_output=True, timeout=30)
+    # armhfqemu と同じ QEMU / sysroot / env={} を共有する（PATH 依存と二重管理を無くす。T430）。
+    cmd = [QEMU, "-strace", "-L", LIB, binary("hello_armhf_win")]
+    try:
+        cp = subprocess.run(cmd, input=payload, capture_output=True, timeout=30, env={})
+    except subprocess.TimeoutExpired:
+        log.failure("qemu-arm -strace が 30 秒でタイムアウトした")
+        return False
     err = cp.stderr.decode(errors="replace")
 
     hit = "errno=513" in err

@@ -1,5 +1,3 @@
-#!/usr/bin/python3
-# -*- coding: utf-8 -*-
 """README の出力例が「今のマーカー名」を使っているかを見張る。
 
 マーカーは段階ごとに固有（`tests/test_markers_unique.py`）だが、README の出力例は
@@ -15,8 +13,6 @@
 import re
 import sys
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -36,6 +32,7 @@ ALLOW = {
 
 
 def _markers():
+    """3 アーキすべての registry から非空 marker を集める。"""
     from levels_aarch64 import LEVELS as A
     from levels_armhf import LEVELS as H
     from levels_x64 import LEVELS as X
@@ -45,14 +42,17 @@ def _markers():
 
 
 def _tokens(text):
+    """本文中の 5 文字以上の大文字スネークケース識別子を抽出する。"""
     return set(re.findall(r"\b[A-Z][A-Z0-9_]{4,}\b", text))
 
 
 def test_markers_are_collectable():
+    """3 アーキ合計 60 件以上のマーカーを収集できること。"""
     assert len(_markers()) >= 60, "マーカーを集められていない"
 
 
 def test_readme_does_not_use_stale_short_markers():
+    """README 本文に既存 marker の短縮版（旧名残骸）が残っていないこと。"""
     real = _markers()
     stale = []
     for tok in sorted(_tokens(README.read_text(encoding="utf-8"))):

@@ -5,24 +5,54 @@
 pty を使う段階（書式文字列・`read` リーク）の対話補助と、`/proc/<pid>/maps` から
 実行ファイルのベースを取る関数もここに置く（3本のスクリプトに写経されていた）。
 """
-import argparse      # noqa: F401  （段階によっては --leak などのフラグを自前で持つ）
-import json
 import os
 import pty
 import select
-import subprocess  # noqa: F401  （段階によっては subprocess.Popen を直接使う）
-import sys            # noqa: F401
+import subprocess
+import sys
 import termios
 import time
-import tty            # noqa: F401
+import tty
 
-import fmtpayload      # noqa: F401  （%hn ラダー。x64 の Lv15 が使う）
+import fmtpayload
 
-from pwn import *      # noqa: F401,F403  （ELF/ROP/flat/p16/p64/context/log など）
-from pwn import context
+from pwn import (
+    ELF,
+    ROP,
+    Ret2dlresolvePayload,
+    asm,
+    context,
+    flat,
+    log,
+    p16,
+    p64,
+    shellcraft,
+    u64,
+    version as PWN_VERSION,
+)
 
-from x64qemu import (LIBC_PATH, argv, binary, guest_base, libc_base, libc_elf,  # noqa: F401
-                     libc_for, libc_ret_offset, spawn)
+from qemu_common import (
+    PTY_BAD,
+    WS,
+    check_pwntools_version,
+    checksec_preflight,
+    clean_addr as _clean_addr_common,
+    clean_bytes as clean,
+    disable_core_dumps,
+    proc_maps_base,
+    send_and_collect,
+)
+from x64qemu import (
+    LIBC_PATH,
+    argv,
+    binary,
+    guest_base,
+    libc_base,
+    libc_elf,
+    libc_for,
+    libc_ret_offset,
+    spawn,
+)
 
 # 段階の出力は pwntools の log.* を使っているものと print を使っているものが混在して
 # いるので、info にしておく（error にすると log 側の出力＝判定マーカーが消える）。
@@ -31,8 +61,15 @@ from x64qemu import (LIBC_PATH, argv, binary, guest_base, libc_base, libc_elf,  
 # import 順で `no such instruction: 'svc'` になる（テストの実行順で実際に踏んだ）。
 # アセンブルする側が `with context.local(arch=…)` で囲む。
 context.log_level = "info"
+check_pwntools_version(PWN_VERSION, logger=log)
+
+OFFSET = 264  # buf[256] + 保存 RBP[8] = 戻りアドレスまでのオフセット
+OUT_TAIL = 200  # ログ末尾の抜粋文字数/バイト数を段階横断で揃える
 
 
+def clean_addr(addr: int, size: int = 8) -> bool:
+    """`scanf("%s")` が切らないアドレス（既定 8 バイト LE）か。"""
+    return _clean_addr_common(addr, size)
 
 
 def use_arch() -> None:
@@ -45,6 +82,7 @@ def use_arch() -> None:
     """
     context.clear(arch="amd64", os="linux")
     context.log_level = "info"
+check_pwntools_version(PWN_VERSION, logger=log)
 
 def flat_arch(*args, **kw):
     """このアーキの `context` で `flat()` する（グローバルを汚さない）。
@@ -55,15 +93,6 @@ def flat_arch(*args, **kw):
     """
     with context.local(arch="amd64", os="linux"):
         return flat(*args, **kw)
-
-def set_tty(fd):
-    """pty の子側を raw にする（改行の書き換えを止める）。"""
-    iflag, oflag, cflag, lflag, isp, osp, cc = termios.tcgetattr(fd)
-    iflag &= ~(termios.IXON | termios.IXOFF | termios.ICRNL)
-    oflag &= ~termios.OPOST
-    lflag &= ~(termios.ECHO | termios.ICANON | termios.ISIG)
-    termios.tcsetattr(fd, termios.TCSANOW, [iflag, oflag, cflag, lflag, isp, osp, cc])
-
 
 def set_tty_canonical(fd):
     """^D（VEOF）を「read の EOF」として使いたい段階用の pty 設定。
@@ -103,7 +132,7 @@ def reap(p, timeout: float = 5.0) -> None:
     try:
         p.kill()
         p.wait(timeout=timeout)
-    except Exception:            # noqa: BLE001  すでに死んでいる / 待てない は無視してよい
+    except (OSError, subprocess.SubprocessError):  # すでに死んでいる / 待てない は無視してよい
         pass
 
 
@@ -126,61 +155,72 @@ def read_for(fd, t=0.4):
     return out
 
 
-def base_of(pid, name, tries=50):
+def base_of(pid, name, tries=150):
     """実行ファイルのマッピング先頭。qemu 越しでも引けるようベース名で照合する。"""
     want = os.path.basename(name)
-    for _ in range(tries):
-        try:
-            with open(f"/proc/{pid}/maps") as f:
-                for line in f:
-                    parts = line.split()
-                    if len(parts) >= 6 and os.path.basename(parts[-1]) == want:
-                        return int(parts[0].split("-")[0], 16)
-        except OSError:
-            # 起動直後は /proc/<pid>/maps がまだ無いことがある。即 None にすると
-            # 一時的な失敗が「取れない」として固定される（armhf 側はリトライしていた）。
-            time.sleep(0.02)
-            continue
-        time.sleep(0.02)
-    return None
+    addr = proc_maps_base(pid, want, mode="basename", tries=tries, interval=0.02)
+    if addr is None:
+        log.warning(f"base_of: 取得失敗 ({want} が /proc/{pid}/maps に現れない)")
+    return addr
 
 
 def preflight(binary_name: str, expect) -> bool:
-    """checksec で実際の緩和策を確認する（aarch64 側と同じ。`expect` が None なら何もしない）。
-
-    `expect` は registry.py の値で、`x64/` のビルド済みバイナリを checksec で実測したもの。
-    checksec が無い環境では確認をスキップする。
-    """
+    """checksec で実際の緩和策を確認する（aarch64 側と同じ。`expect` が None なら何もしない）。"""
     if not expect:
         return True
     path = binary(binary_name)
-    try:
-        out = subprocess.run(["checksec", "--file=" + path, "--output=json"],
-                             capture_output=True, text=True, timeout=20).stdout
-        got = json.loads(out)[path]
-    except Exception as e:                     # checksec が無い / 出力が読めない
-        # **fail-open にしない。** ここで True を返すと、checksec が無い環境では台帳の
-        # `expect`（3アーキ × 21段階 × 5キー）が丸ごと無検査のまま「PASS」になる。
-        # 「確認できない」は「確認できた」ではない（T65）。
-        log.failure(f"checksec で確認できない（{e}）。緩和策の突き合わせができないので FAIL にする"
-                    "（apt install checksec）")
-        return False
+    return checksec_preflight(
+        path, binary_name, expect, "make x64", log, runner=subprocess.run
+    )
 
-    bad = {k: (expect[k], got[k]) for k in expect if got[k] != expect[k]}
-    if bad:
-        for k, (want, have) in bad.items():
-            log.failure(f"{binary_name}: {k} は {want} のはずが {have}")
-        log.failure("ビルドオプションが README とずれている。make x64 で作り直すこと")
-        return False
-    log.info(f"{binary_name}: " + " ".join(f"{k}={got[k]}" for k in expect))
-    return True
+
+__all__ = [
+    "ELF",
+    "LIBC_PATH",
+    "OFFSET",
+    "OUT_TAIL",
+    "PTY_BAD",
+    "ROP",
+    "WS",
+    "Ret2dlresolvePayload",
+    "argv",
+    "asm",
+    "base_of",
+    "binary",
+    "clean",
+    "clean_addr",
+    "context",
+    "flat",
+    "flat_arch",
+    "fmtpayload",
+    "guest_base",
+    "libc_base",
+    "libc_elf",
+    "libc_for",
+    "libc_ret_offset",
+    "log",
+    "os",
+    "p16",
+    "p64",
+    "preflight",
+    "pty",
+    "read_for",
+    "reap",
+    "send_and_collect",
+    "set_tty_canonical",
+    "shellcraft",
+    "spawn",
+    "subprocess",
+    "sys",
+    "termios",
+    "time",
+    "tty",
+    "u64",
+    "use_arch",
+]
 
 
 # 段階は「落ちること」が期待の場面が多い（SIGSEGV / abort を意図的に起こす）。core を残すと
 # 1本あたり 11MB が積み上がる（実測: 782 本 ＝ 7.3GB、`verify*.sh` の ulimit だけでは
 # `make lv` のような単発実行が漏れる）。ここでプロセス自身の上限を下げておく。
-try:
-    import resource
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-except Exception:          # 環境によっては下げられない
-    pass
+disable_core_dumps()

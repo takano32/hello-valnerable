@@ -14,7 +14,7 @@ FORTIFY は **-O1 以上でしか効かない**（-O0 では `printf` が `_chk`
 41 番目の `%p`）。ずれるのはビルド差で、こちらは -O1 なのでフレームが 1 スロット
 動く（-O0 の `hello_aarch64_fmt` は 41 番目、-O1 の FORTIFY 版は 40 番目）。
 """
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 
@@ -27,13 +27,15 @@ ABORT_N = b"*** %n in writable segments detected ***"
 
 def attempt(spec):
     """1行送って、（終了コード, 出力）を返す。EOF を送って題材のループを抜ける。"""
-    io = process("./" + BIN)
-    io.sendline(spec)
-    io.shutdown("send")
-    out = io.recvall(timeout=5)
-    rc = io.poll()
-    io.close()
-    return rc, out
+    io = process(binary(BIN))
+    try:
+        io.sendline(spec)
+        io.shutdown("send")
+        out = io.recvall(timeout=5)
+        rc = io.poll(block=True)
+        return rc, out
+    finally:
+        io.close()
 
 
 def run() -> bool:

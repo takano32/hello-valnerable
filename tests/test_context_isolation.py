@@ -1,5 +1,3 @@
-#!/usr/bin/python3
-# -*- coding: utf-8 -*-
 """`levels_*.common` の import が pwntools のグローバル `context` を書き換えないこと。
 
 以前は `levels_x64/common.py` が import 時に `context.clear(arch="amd64")` を、
@@ -12,13 +10,11 @@ import 順によって `no such instruction: 'svc'` になる（テストの実�
 ことを固定する。
 """
 import importlib
-import sys
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
 
 pytest.importorskip("pwn")
 from pwn import context  # noqa: E402
@@ -35,6 +31,7 @@ def _restore_context():
 @pytest.mark.parametrize("mod", ["levels_x64.common", "levels_aarch64.common",
                                  "levels_armhf.common"])
 def test_import_does_not_change_global_arch(mod):
+    """common の import 前後で pwntools グローバル context.arch が変わらないこと。"""
     before = context.arch
     importlib.import_module(mod)
     assert context.arch == before, f"{mod} の import がグローバルの arch を書き換えている"
@@ -55,9 +52,9 @@ def test_arm_shellcode_after_other_arch_imports():
 
 
 def test_global_arch_still_clean_after_all_imports():
+    """3 アーキすべての common を import しても context.arch が不変であること。"""
     for mod in ("levels_x64.common", "levels_aarch64.common", "levels_armhf.common"):
         importlib.import_module(mod)
-    assert context.arch != "arm" or True   # 汚れていないことを下で見る
     before = context.arch
     importlib.import_module("levels_armhf.common")
     assert context.arch == before
@@ -76,13 +73,30 @@ def test_run_level_fixes_arch_before_running(pkg, arch, monkeypatch):
     seen = {}
 
     class Fake:
+        """run() 呼び出し時の context.arch を記録するダミー段階。"""
+
         def run(self):
+            """実行時点の context.arch を保存して True を返す。"""
             seen["arch"] = context.arch
             return True
 
     monkeypatch.setattr(mod, "load", lambda level: Fake())
     assert mod.run_level("Lv1") is True
     assert seen["arch"] == arch, f"{pkg}: 走らせる直前の arch が {seen['arch']}"
+
+
+def _fake_runner(seen: dict):
+    """run() 実行時の context.arch を `seen` に記録するダミー段階を返す。"""
+
+    class Fake:
+        """context.arch 観測用の最小スタブ。"""
+
+        def run(self):
+            """実行時点の context.arch を記録して True を返す。"""
+            seen["arch"] = context.arch
+            return True
+
+    return Fake()
 
 
 def test_arch_alternates_correctly_in_one_process(monkeypatch):
@@ -92,12 +106,6 @@ def test_arch_alternates_correctly_in_one_process(monkeypatch):
     for pkg, arch in seq:
         mod = importlib.import_module(pkg)
         seen = {}
-
-        class Fake:
-            def run(self):
-                seen["arch"] = context.arch
-                return True
-
-        monkeypatch.setattr(mod, "load", lambda level: Fake())
+        monkeypatch.setattr(mod, "load", lambda level, _seen=seen: _fake_runner(_seen))
         mod.run_level("Lv1")
         assert seen["arch"] == arch, f"{pkg}: {seen['arch']} != {arch}"

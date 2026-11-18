@@ -1,5 +1,3 @@
-#!/usr/bin/python3
-# -*- coding: utf-8 -*-
 """README に書いた「引き算の例」が実際に合っているかを機械で見張る。
 
 `libc_base = 0x... − 0x... = 0x...` のような例は、値を作り直したときに片方だけ
@@ -24,6 +22,7 @@ PAT = re.compile(
 
 
 def _cases():
+    """README から `lhs = a - b = c` の 16 進数演算例をすべて抽出する。"""
     text = README.read_text(encoding="utf-8")
     return [(m.group("lhs"), int(m.group("a"), 16), int(m.group("b"), 16), int(m.group("c"), 16))
             for m in PAT.finditer(text)]
@@ -36,6 +35,7 @@ def test_readme_has_some_arithmetic_examples():
 
 @pytest.mark.parametrize("lhs,a,b,c", _cases() or [("", 0, 0, 0)])
 def test_subtraction_is_correct(lhs, a, b, c):
+    """抽出された各 16 進引き算例の値 `a - b == c` が正しいこと。"""
     assert a - b == c, f"{lhs} = {a:#x} − {b:#x} = {c:#x} だが実際は {a - b:#x}"
 
 

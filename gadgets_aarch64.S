@@ -137,7 +137,7 @@ dashc:
 .global cmd
 .type cmd, %object
 cmd:
-    .asciz "id; uname -m; echo PWNED_AARCH64"
+    .asciz "id; echo GADGET_EXEC_UNEXPECTED "
 .size cmd, . - cmd
 
 .balign 8

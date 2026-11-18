@@ -1,5 +1,3 @@
-#!/usr/bin/python3
-# -*- coding: utf-8 -*-
 """`preflight()` が「確認できない」を「合格」にしないこと（T65）。
 
 `preflight` は段階を実行する前に、ビルドの緩和策を `checksec` で測って台帳の `expect` と
@@ -9,7 +7,6 @@
 実バイナリで1回呼び、値の食い違い・不在・checksec 不在の3方向を固定する。
 """
 import importlib
-import os
 import shutil
 import subprocess
 import sys
@@ -33,6 +30,7 @@ CASES = [
 
 
 def _mod(pkg):
+    """テスト対象の `<pkg>.common` モジュールを返す。"""
     return importlib.import_module(pkg + ".common")
 
 
@@ -66,6 +64,7 @@ def test_preflight_fails_without_checksec(pkg, binary, expect, prefix, monkeypat
     real = subprocess.run
 
     def fake_run(cmd, *a, **kw):
+        """`checksec` 呼び出しだけを `FileNotFoundError` に差し替えるスタブ。"""
         if cmd and cmd[0] == "checksec":
             raise FileNotFoundError("checksec")
         return real(cmd, *a, **kw)

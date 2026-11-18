@@ -1,5 +1,3 @@
-#!/usr/bin/python3
-# -*- coding: utf-8 -*-
 """armhf（32bit ARM・hard-float）を qemu-arm 越しに起動するラッパ。
 
 この箱の CPU は AArch32 を実行できないので、armhf はネイティブでは動かない
@@ -13,16 +11,34 @@
 """
 import os
 
-from pwn import context, ELF, process as _process
+from pwn import ELF, process as _process
 
-QEMU = "/usr/bin/qemu-arm"
-LIB = "/usr/arm-linux-gnueabihf"
-LIBC_PATH = os.path.join(LIB, "lib", "libc.so.6")
+from qemu_common import (
+    find_libc,
+    find_qemu,
+    find_sysroot,
+    proc_maps_base,
+    read_guest,  # noqa: F401
+    read_guest_when,  # noqa: F401
+    validate_binary_name,
+)
+
+QEMU = find_qemu(("qemu-arm", "qemu-arm-static"), "HELLO_QEMU_ARMHF")
+_LIBC_CANDIDATES = (
+    "/usr/arm-linux-gnueabihf/lib/libc.so.6",
+    "/usr/lib/arm-linux-gnueabihf/libc.so.6",
+    "/lib/arm-linux-gnueabihf/libc.so.6",
+)
+
+# HELLO_LIBC / HELLO_ARMHF_LIB で別ディストロや別配置を差し替え可能にする（T142 / T149 / T264）。
+LIBC_PATH = find_libc(_LIBC_CANDIDATES)
+LIB = find_sysroot(("/usr/arm-linux-gnueabihf",), "HELLO_ARMHF_LIB", LIBC_PATH)
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
 
 def binary(name: str) -> str:
-    return os.path.join(ROOT, name)
+    """リポジトリ直下にビルドされる armhf バイナリのパス。"""
+    return validate_binary_name(ROOT, name)
 
 
 def process(path=None, *args, **kwargs):
@@ -51,81 +67,8 @@ def guest_base(name: str, pid: int, tries: int = 50):
     qemu-arm はゲストのバイナリを自分の maps にファイル名付きで写す。PIE のベースは
     環境によって動くので（実測では 0x10000）、焼き込まずにここで読む。
     """
-    import time
+    return proc_maps_base(pid, os.path.realpath(binary(name)), mode="realpath", tries=tries, interval=0.1)
 
-    want = os.path.realpath(binary(name))
-    for _ in range(tries):
-        try:
-            with open(f"/proc/{pid}/maps") as fp:
-                for line in fp:
-                    parts = line.split()
-                    if len(parts) < 6:
-                        continue
-                    try:
-                        if os.path.realpath(parts[-1]) != want:
-                            continue
-                    except OSError:
-                        continue
-                    return int(parts[0].split("-")[0], 16)
-        except FileNotFoundError:
-            pass
-        time.sleep(0.1)
-    return None
-
-
-def read_guest(pid: int, addr: int, n: int, tries: int = 20):
-    """ゲストのメモリを `/proc/<pid>/mem` から読む。
-
-    ローダが GOT を書き込んでいる最中の値を掴むことがある（実測: armhf で
-    `0x508` と `0x400508` が交互に出た）。**2 回続けて同じ値**になるまで待ってから返す。
-    取れなければ None。
-    """
-    import time
-
-    for _ in range(tries):
-        try:
-            fd = os.open(f"/proc/{pid}/mem", os.O_RDONLY)
-            try:
-                first = os.pread(fd, n, addr)
-                time.sleep(0.05)
-                second = os.pread(fd, n, addr)
-            finally:
-                os.close(fd)
-        except OSError:
-            time.sleep(0.05)
-            continue
-        if first == second and first.strip(b"\x00"):
-            return first
-        time.sleep(0.05)
-    return None
-
-
-
-def read_guest_when(pid: int, addr: int, n: int, ok, tries: int = 100):
-    """`ok(value)` が成り立つまで `/proc/<pid>/mem` を読み直す（取れなければ None）。
-
-    `read_guest()` は「2 回続けて同じ値」で*安定*を待つが、**ローダがまだ GOT を
-    書き換えていない瞬間**はリンク時の値を安定して返してしまう。実測: x64 の
-    `fflush@got` は書き換え前 `0x1070`、後 `0x555555557070`（= base + PLT スタブ）。
-    負荷の高いとき（verify の並走中）に、この偽の値を掴んで Lv23 が FAIL した。
-    ここでは「リロケート済み」のような**条件**が成り立つまで待つ。
-    """
-    import time
-
-    for _ in range(tries):
-        try:
-            fd = os.open(f"/proc/{pid}/mem", os.O_RDONLY)
-            try:
-                raw = os.pread(fd, n, addr)
-            finally:
-                os.close(fd)
-        except OSError:
-            time.sleep(0.02)
-            continue
-        if raw and ok(int.from_bytes(raw, "little")):
-            return raw
-        time.sleep(0.02)
-    return None
 
 def libc_base(pid: int, tries: int = 50):
     """`/proc/<pid>/maps` からゲスト libc のベースを取る。
@@ -134,17 +77,4 @@ def libc_base(pid: int, tries: int = 50):
     cross の libc がそのまま見える。プロセスが立ち上がった直後は maps がまだ
     揃っていないことがあるので、少し待つ。
     """
-    import time
-
-    want = os.path.basename(LIBC_PATH)
-    for _ in range(tries):
-        try:
-            with open(f"/proc/{pid}/maps") as fp:
-                for line in fp:
-                    parts = line.split()
-                    if len(parts) >= 6 and os.path.basename(parts[-1]) == want:
-                        return int(parts[0].split("-")[0], 16)
-        except FileNotFoundError:
-            pass
-        time.sleep(0.02)
-    raise RuntimeError("libc のベースが取れない（maps を読めていない）")
+    return proc_maps_base(pid, os.path.basename(LIBC_PATH), mode="basename", tries=tries, interval=0.02)

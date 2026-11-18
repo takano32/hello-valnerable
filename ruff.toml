@@ -1,0 +1,11 @@
+[lint]
+select = [
+    "E4", "E7", "E9", "F",
+    "B", "BLE", "C408", "PIE808",
+    "RUF015", "RUF022", "RUF059", "RUF100",
+    "SIM102", "SIM115", "SIM222",
+]
+ignore = ["E701", "E702", "E731", "E741", "B905"]
+
+[lint.per-file-ignores]
+"levels_*/*.py" = ["F403", "F405"]

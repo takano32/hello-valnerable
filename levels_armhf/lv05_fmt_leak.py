@@ -11,7 +11,7 @@ canary 有効 / PIE / NX / full RELRO。aarch64 の Lv5 と同じ流れ:
 **scanf("%s") の空白制約**: canary の4バイトに 0x09-0x0d / 0x20 が入ると入力が切れる。
 canary は毎回変わるので、切れる値が出たらプロセスごとやり直す（実測では 1〜3 回で当たる）。
 """
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 
@@ -24,7 +24,7 @@ RET_OFF = 0x7A3          # 戻り先の PIE オフセット（実測）
 def run() -> bool:
     from pwn import ELF
 
-    elf = ELF("./hello_armhf_fmt", checksec=False)
+    elf = ELF(binary("hello_armhf_fmt"), checksec=False)
     win_off = elf.symbols["win"]
 
     for attempt in range(1, 31):

@@ -33,7 +33,7 @@ __attribute__((noinline)) static void vuln(void)
 }
 
 /* vuln の溢れでこの関数の保存 x29 が壊れる。middle 自身は普通の epilogue なので
- * x29 レジスタに偽の値が載ったまま outer に戻り、outer の `mov sp, x29` で爆発する。 */
+ * x29 レジスタに偽の値が設定されたまま outer に戻り、outer の `mov sp, x29` で sp が偽スタックへ移る。 */
 __attribute__((noinline)) static void middle(void)
 {
     vuln();

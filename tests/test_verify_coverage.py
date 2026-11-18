@@ -3,27 +3,26 @@
 段階を台帳に足して verify 側を忘れると、その段階は一度も実行されないまま `PASS=20` のような
 数字だけが出る（合計の期待値も検査していなかった）。台帳とシェルの実行リストを機械で突き合わせる。
 """
-import pathlib
 import importlib
+import pathlib
 import re
-import sys
 
 import pytest
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+from levels_aarch64 import LEVELS as AARCH64
+from levels_armhf import LEVELS as ARMHF
+from levels_x64 import LEVELS as X64
 
-from levels_aarch64 import LEVELS as AARCH64  # noqa: E402
-from levels_armhf import LEVELS as ARMHF  # noqa: E402
-from levels_x64 import LEVELS as X64  # noqa: E402
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 def _read(name):
+    """リポジトリ直下のファイルを UTF-8 テキストとして読む。"""
     return (ROOT / name).read_text(encoding="utf-8")
 
 
 def _aarch64_names():
+    """`verify.sh` のループ範囲から aarch64 段階キー集合を抽出する。"""
     # for lv in $(seq 1 22)
     m = re.search(r"for lv in \$\(seq 1 (\d+)\)", _read("verify.sh"))
     assert m, "verify.sh の段階ループが見つからない"
@@ -31,12 +30,14 @@ def _aarch64_names():
 
 
 def _x64_names():
+    """`verify_x64.sh` が実行する x64 段階キー集合を抽出する。"""
     names = set(re.findall(r'run "(Lv\d+)"', _read("verify_x64.sh")))
     names.add("Lv1")          # Lv1 は特別扱い（execstack の SKIP 判定）
     return names
 
 
 def _armhf_names():
+    """`verify_armhf.sh` の `LEVELS` 変数から armhf 段階キー集合を抽出する。"""
     # LEVELS="1 2 3 ..."
     m = re.search(r'^LEVELS="([^"]+)"', _read("verify_armhf.sh"), re.M)
     assert m, "verify_armhf.sh の LEVELS が見つからない"
@@ -50,6 +51,7 @@ def _armhf_names():
     ids=["aarch64", "x64", "armhf"],
 )
 def test_verify_runs_every_stage_in_the_registry(names, registry, name):
+    """各アーキの verify スクリプトが台帳の全段階を漏れなく実行すること。"""
     ran = names()
     missing = sorted(set(registry) - ran, key=lambda k: int(k[2:]))
     extra = sorted(ran - set(registry), key=lambda k: int(k[2:]))
@@ -65,6 +67,7 @@ def test_verify_runs_every_stage_in_the_registry(names, registry, name):
 
 
 def _registry_flaky(registry: dict, want: int | None = None) -> set:
+    """台帳で `flaky` 回数が設定されている段階キー集合を返す。"""
     return {k for k, v in registry.items()
             if v.get("flaky") is not None and (want is None or v["flaky"] == want)}
 

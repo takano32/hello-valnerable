@@ -1,10 +1,4 @@
-"""exploit_default.py の段階。"""
-from .common import *  # noqa: F401,F403
-
-from . import marker as stage_marker
-# -*- coding: utf-8 -*-
-"""
-デフォルトの防御機構が全部有効な `hello`(= make で作る通常ビルド)に対する探索。
+"""デフォルトの防御機構が全部有効な `hello`(= make で作る通常ビルド)に対する探索（exploit_default.py の段階）。
 
   cc -Wall -o hello hello.c
   → Full RELRO / Stack Canary / NX / PIE、加えて ASLR(=2) も有効。
@@ -25,6 +19,9 @@ from . import marker as stage_marker
 
 学習・検証目的のみ。
 """
+from .common import *
+
+from . import marker as stage_marker
 
 
 BIN = "hello"
@@ -38,36 +35,37 @@ def demo_canary_aborts():
     p = subprocess.run(argv(BIN), input=b"A" * 400 + b"\n",
                        capture_output=True)
     sig = -p.returncode if p.returncode < 0 else None
-    print("[1] 400 バイト入力の結果:")
-    print("    stderr :", p.stderr.decode(errors="replace").strip() or "(なし)")
-    print("    終了    :", f"signal {sig} (6=SIGABRT)" if sig else f"exit {p.returncode}")
-    print("    → canary がオーバーフローを検知して abort\n")
+    stderr_s = p.stderr.decode(errors="replace").strip() or "(なし)"
+    status_s = f"signal {sig} (6=SIGABRT)" if sig else f"exit {p.returncode}"
+    log.info(f"[証拠 1] 400B 入力: stderr={stderr_s} / 終了={status_s}")
+    if sig == 6:
+        log.success("canary がオーバーフローを検知して abort した")
     return sig == 6
 
 
 def demo_no_leak():
     """(2) canary LSB を上書きしても上位バイトが漏れないことを PTY で確認。"""
-    m, s = pty.openpty()
-    a = termios.tcgetattr(s)
-    a[1] &= ~termios.OPOST      # \n→\r\n 変換を無効化
-    a[3] &= ~termios.ECHO       # 端末エコーを無効化
-    termios.tcsetattr(s, termios.TCSANOW, a)
-    p = subprocess.Popen(argv(BIN), stdin=s, stdout=s, stderr=s, close_fds=True)
-    os.close(s)
+    master_fd, slave_fd = pty.openpty()
+    set_tty_canonical(slave_fd)
+    p = subprocess.Popen(argv(BIN), stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, close_fds=True)
+    os.close(slave_fd)
 
     payload = b"A" * OFFSET_TO_CANARY + b"B"   # 末尾 B が canary の LSB を上書き
-    os.write(m, payload + b"\n")               # 改行でトークン終端 → puts が echo
-    time.sleep(0.2)
-    body = read_for(m).split(b"\n")[0].rstrip(b"\r")
-    reap(p); os.close(m)
+    try:
+        os.write(master_fd, payload + b"\n")   # 改行でトークン終端 → puts が echo
+        time.sleep(0.2)
+        body = read_for(master_fd).split(b"\n")[0].rstrip(b"\r")
+    finally:
+        reap(p)
+        os.close(master_fd)
 
     leaked = len(body) - len(payload)
-    print("[2] canary LSB 上書き後の echo:")
-    print("    送った本体長:", len(payload))
-    print("    echo 本体長 :", len(body))
-    print("    漏れた canary 上位バイト数:", leaked)
-    print("    echo 末尾   :", body[-8:].hex())
-    print("    → scanf の null 終端により 0 バイト = canary は漏れない\n")
+    log.info(
+        f"[証拠 2] canary LSB 上書き echo: 送信={len(payload)}B echo={len(body)}B "
+        f"漏出={leaked}B 末尾={body[-8:].hex()}"
+    )
+    if leaked == 0:
+        log.success("scanf の NUL 終端により 0 バイト = canary は漏れない")
     return leaked == 0
 
 
@@ -77,13 +75,12 @@ def main() -> bool:
     以前は結論の文を無条件に print していたので、題材が変わって防御が外れていても PASS した
     （verify は marker の文字列を見るだけなので、無条件の print は判定にならない）。
     """
-    print("=== デフォルト防御(Full RELRO/Canary/NX/PIE/ASLR)下の hello 探索 ===\n")
+    log.info("=== デフォルト防御（Full RELRO/Canary/NX/PIE/ASLR）下の hello 探索 ===")
     aborted = demo_canary_aborts()
     no_leak = demo_no_leak()
     ok = aborted and no_leak
-    print("結論: バグは本物だが、リークの口が無くシェルには到達できない。")
-    print("      (real な leak 口 = printf(buf) や read() があれば話は別。README 参照)")
     if ok:
+        log.info("[結論] バグは本物だが、リーク口が無くシェルには到達できない（真のリーク口 = printf(buf) や read() があれば別）")
         print(stage_marker(4))
     else:
         log.failure(f"期待と違う（canary abort={aborted} / leak 無し={no_leak}）")

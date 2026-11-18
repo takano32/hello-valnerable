@@ -19,9 +19,9 @@
     **下方向に**作業領域を使い、`0x2fffc`（未マップ）を踏んで SIGSEGV。4KB にして
     チェーンを `g_stage + 0xF00` に置いたら通った
 """
-from pwn import ELF, p32, flat
+from pwn import ELF, p32
 
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 

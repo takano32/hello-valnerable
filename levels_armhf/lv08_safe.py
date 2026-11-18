@@ -6,7 +6,7 @@
 
 「幅指定を1つ足すだけで止まる」ことを、同じ大きさの入力を食わせて確かめる。
 """
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 

@@ -16,9 +16,9 @@ aarch64 版と同じ題材（`hello_idx.c`）だが、**PIE のベースの扱�
 canary はリターンアドレスしか守らず、NX はコード再利用を止めず、PIE は相対書き込みを
 止めない。**範囲検査の欠如を止めるのは呼び出し側の検査だけ**。
 """
-from .common import *  # noqa: F401,F403
+from .common import *
 
-from x64qemu import read_guest, read_guest_when
+from x64qemu import read_guest_when
 
 from . import marker as stage_marker
 
@@ -32,16 +32,16 @@ def run() -> bool:
     elf = ELF(binary(name), checksec=False)
     win, grid, got = elf.sym["win"], elf.sym["grid"], elf.got["fflush"]
 
-    m, s = pty.openpty()
-    set_tty_canonical(s)   # ^D を EOF として使う
-    p = subprocess.Popen(argv(name), stdin=s, stdout=s, stderr=s, close_fds=True)
-    os.close(s)            # 親は slave を持たない（持ち続けると子の死が master に届かない）
+    master_fd, slave_fd = pty.openpty()
+    set_tty_canonical(slave_fd)   # ^D を EOF として使う
+    p = subprocess.Popen(argv(name), stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, close_fds=True)
+    os.close(slave_fd)            # 親は slave を持たない（持ち続けると子の死が master に届かない）
 
     base = guest_base(name, p.pid)
     if base is None:
         log.failure("ゲストのベースを maps から取れない")
         reap(p)
-        os.close(m)
+        os.close(master_fd)
         return False
     # リロケート済みの値（>= base）が来るまで待つ。read_guest は「安定」しか見ないので、
     # ローダが書く前のリンク時の値（実測 x64: 0x1070）を掴むと偽の FAIL になる。
@@ -49,7 +49,7 @@ def run() -> bool:
     if raw is None:
         log.failure("未解決 GOT を /proc/<pid>/mem から読めない")
         reap(p)
-        os.close(m)
+        os.close(master_fd)
         return False
     orig = int.from_bytes(raw, "little")
     target = base + win
@@ -57,7 +57,7 @@ def run() -> bool:
     if orig == 0 or orig < base:
         log.failure("未解決 GOT の値が想定外（すでに解決済み？ -z lazy でビルドした？）")
         reap(p)
-        os.close(m)
+        os.close(master_fd)
         return False
 
     wrote = []
@@ -65,26 +65,26 @@ def run() -> bool:
         if (orig >> (8 * k)) & 0xFF == (target >> (8 * k)) & 0xFF:
             continue
         idx, val = got + k - grid, (target >> (8 * k)) & 0xFF
-        os.write(m, f"{idx}\n{val}\n".encode())
+        os.write(master_fd, f"{idx}\n{val}\n".encode())
         wrote.append(f"byte{k}={val:#04x}@grid[{idx}]")
         time.sleep(0.05)
     log.info("書き換えたのは下位 " + ", ".join(wrote))
 
     time.sleep(0.1)
-    os.write(m, b"\x04")   # EOF → ループ脱出 → fflush(stdout) → win()
+    os.write(master_fd, b"\x04")  # EOF → ループ脱出 → fflush(stdout) → win()
     # 出力を読みながら終了を待つ。pty 越しの qemu は終了の観測が数秒ずれることがある
     # （実測: 同じ手順で poll() が 0 を返す回と None のままの回が混ざった）ので、
     # 判定は台帳のマーカーで行い、終了コードはログに残すだけにする。
     chunks = []
     for _ in range(25):
-        chunks.append(read_for(m, 0.2))
+        chunks.append(read_for(master_fd, 0.2))
         if p.poll() is not None:
             break
     rc = p.poll()
-    chunks.append(read_for(m, 0.2))
+    chunks.append(read_for(master_fd, 0.2))
     out = b"".join(chunks).decode(errors="replace")
     reap(p)
-    os.close(m)
-    print(out[-300:])
+    os.close(master_fd)
+    print(out[-OUT_TAIL:])
     log.info(f"exit status = {rc}")
     return stage_marker(23) in out

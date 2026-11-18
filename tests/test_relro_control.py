@@ -7,19 +7,22 @@ readelf で確かめる。バイナリが無い環境では skip する（`make 
 """
 import pathlib
 import re
+import shutil
 import subprocess
 
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-READELF = "arm-linux-gnueabihf-readelf"
+READELF = shutil.which("arm-linux-gnueabihf-readelf") or shutil.which("readelf") or "arm-linux-gnueabihf-readelf"
 
 
 def _run(*args):
+    """readelf を呼び出して標準出力を返す。"""
     return subprocess.run([READELF, *args], capture_output=True, text=True, check=True).stdout
 
 
 def _relro_range(binary):
+    """ELF の PT_GNU_RELRO セグメント範囲 `(start, end)` を返す。"""
     out = _run("-lW", str(binary))
     for line in out.splitlines():
         if line.strip().startswith("GNU_RELRO"):
@@ -30,6 +33,7 @@ def _relro_range(binary):
 
 
 def _got_range(binary):
+    """ELF の `.got` セクション範囲 `(start, end)` を返す。"""
     out = _run("-SW", str(binary))
     m = re.search(r"\[\s*\d+\]\s+\.got\s+\S+\s+([0-9a-f]+)\s+[0-9a-f]+\s+([0-9a-f]+)", out)
     assert m, ".got セクションが見つからない"
@@ -38,6 +42,7 @@ def _got_range(binary):
 
 
 def _check(name, covered: bool):
+    """`.got` が `PT_GNU_RELRO` に覆われているかを `covered` 期待値と照合する。"""
     binary = ROOT / name
     if not binary.exists():
         pytest.skip(f"{name} が無い（make armhf で作る）")

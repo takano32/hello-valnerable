@@ -1,17 +1,21 @@
-CC = cc
-CFLAGS = -Wall
+.SUFFIXES:
+CC ?= cc
+CFLAGS ?= -Wall
+
+# `clean` と他ターゲットの同時指定で `-j` 競合を起こさない（make -j clean aarch64 等、T168）。
+ifneq ($(filter clean,$(MAKECMDGOALS)),)
+.NOTPARALLEL:
+endif
 
 # `make` だけで `./hello` が出来るようにする。既定のゴールは最初のターゲットなので、
 # これが無いと `make` は armhf のビルドになる（README の手順と食い違っていた）。
 .DEFAULT_GOAL := hello
 
-# x64 をビルドするコンパイラ。aarch64 ホストでは cross の gcc を使うが、
-# x86_64 ホスト（CI の ubuntu-26.04 など）ではホストの cc をそのまま使える。
+# x64 をビルドするコンパイラ。x86_64/amd64 ホストならホストの cc、それ以外は cross gcc（AARCH64_CC と対称）。
 #   make x64 X64CC=cc
-X64CC ?= x86_64-linux-gnu-gcc
-# aarch64 をビルドするコンパイラ。x86_64 ホストでは cross の gcc を入れる
-#   AARCH64_CC=aarch64-linux-gnu-gcc make aarch64
-AARCH64_CC ?= cc
+X64CC ?= $(if $(filter x86_64 amd64,$(shell uname -m)),cc,x86_64-linux-gnu-gcc)
+# aarch64 をビルドするコンパイラ。ホストが aarch64/arm64 なら cc、それ以外は cross gcc（T143）。
+AARCH64_CC ?= $(if $(filter aarch64 arm64,$(shell uname -m)),cc,aarch64-linux-gnu-gcc)
 # armhf（32bit ARM・hard-float）。この箱の CPU は AArch32 を実行できないので実行は qemu-arm 越し。
 ARMHF_CC ?= arm-linux-gnueabihf-gcc
 ARMHF_BINS = hello_armhf hello_armhf_aslr hello_armhf_nx hello_armhf_read \
@@ -30,8 +34,8 @@ TARGET = hello
 
 # 検証用: 各種緩和策を外した「脆弱バイナリ」
 #   -fno-stack-protector : スタックカナリア無効
-#   -no-pie              : 位置独立を無効化(アドレス固定)
-#   -z execstack         : 実行可能スタック(NX 無効)
+#   -no-pie              : 位置独立を無効化（アドレス固定）
+#   -z execstack         : 実行可能スタック（NX 無効）
 #   -O0 -g               : 最適化なし・デバッグ情報あり
 VULN = hello_vuln
 VULN_CFLAGS = -fno-stack-protector -no-pie -z execstack -O0 -g
@@ -43,7 +47,7 @@ VULN_ASLR = hello_vuln_aslr
 VULN_NX = hello_vuln_nx
 VULN_NX_CFLAGS = -fno-stack-protector -no-pie -O0 -g
 
-# 書式文字列バグ版。デフォルト防御フル(Canary/NX/PIE/Full RELRO)のままビルドする。
+# 書式文字列バグ版。デフォルト防御フル（Canary/NX/PIE/Full RELRO）のままビルドする。
 FMT = hello_fmt
 # Lv15 相当: 部分 RELRO（.got.plt が書ける）。Ubuntu/Debian の gcc は既定で -z now を
 # 渡すので、-z lazy を明示して初めて遅延解決スロットが書き込み可能なまま残る
@@ -56,7 +60,7 @@ FORTIFY = hello_fmt_fortify
 # x64 の Lv12: 書式文字列の書き込み側（Full RELRO なので GOT ではなく戻り先を壊す）。
 FMT_WRITE = hello_fmt_write
 
-# 入力 API 違い: read(2) は NUL 終端しない → 安全な echo でも leak が起きる(デフォルト防御フル)
+# 入力 API 違い: read(2) は NUL 終端しない → 安全な echo でも leak が起きる（デフォルト防御フル）
 READ = hello_read
 # 正しい書き方: scanf("%255s") で溢れない
 SAFE = hello_safe
@@ -189,148 +193,157 @@ variants: $(VARIANTS)
 
 # x86_64 版を `x64/` にクロスビルドする（ホストの aarch64 版を壊さないように別ディレクトリ）。
 # aarch64 ホストでは qemu-x86_64 -L /usr/x86_64-linux-gnu で実行する。verify_x64.sh 参照。
-X64BINS = hello hello_vuln hello_vuln_aslr hello_vuln_nx hello_mprotect hello_srop hello_static \
-          hello_pivot hello_dl hello_fork hello_pie hello_fmt hello_fmt_lazy hello_fmt_fortify hello_fmt_write \
-          hello_read hello_safe hello_win hello_global hello_idx
+X64BINS = $(TARGET) $(VARIANTS)
 
 x64:
-	rm -rf .x64build && mkdir -p .x64build x64
-	cp *.c *.S Makefile .x64build/
-	$(MAKE) -C .x64build CC=$(X64CC) variants
-	$(MAKE) -C .x64build CC=$(X64CC) hello
-	for f in $(X64BINS); do cp .x64build/$$f x64/$$f; done
-	rm -rf .x64build
+	@set -e; d=$$(mktemp -d .x64build.XXXXXX); trap 'rm -rf "$$d"' EXIT; \
+	mkdir -p x64; \
+	cp *.c *.S Makefile "$$d/"; \
+	$(MAKE) -C "$$d" CC="$(X64CC)" variants hello; \
+	for f in $(X64BINS); do cp -f "$$d/$$f" "x64/$$f.tmp" && mv -f "x64/$$f.tmp" "x64/$$f"; done
 	@echo "built: $$(ls x64 | tr '\n' ' ')"
 
-.PHONY: x64 verify-all verify-native stress test lint facts lv x64lv armhflv tools list list-by-arch clone-check
+.PHONY: x64 verify-all verify-native stress test lint facts lv x64lv armhflv tools tools-native list list-by-arch clone-check clean-verify
 
-$(TARGET): hello.c
+$(TARGET): hello.c Makefile
 	$(CC) $(CFLAGS) -o $@ $<
 
-$(VULN): hello.c
+$(VULN): hello.c Makefile
 	$(CC) $(VULN_CFLAGS) -o $@ $<
 
-$(VULN_ASLR): hello.c gadgets.S
+$(VULN_ASLR): hello.c gadgets.S Makefile
 	$(CC) $(VULN_CFLAGS) -o $@ hello.c gadgets.S
 
-$(SROP): hello_srop.c gadgets.S
+$(SROP): hello_srop.c gadgets.S Makefile
 	$(CC) $(SROP_CFLAGS) -o $@ hello_srop.c gadgets.S
 
-$(STATIC): hello_static.c gadgets.S
+$(STATIC): hello_static.c gadgets.S Makefile
 	$(CC) $(STATIC_CFLAGS) -o $@ hello_static.c gadgets.S
 
-$(PIVOT): hello_pivot.c gadgets.S
+$(PIVOT): hello_pivot.c gadgets.S Makefile
 	$(CC) $(PIVOT_CFLAGS) -o $@ hello_pivot.c gadgets.S
 
-$(DL): hello_dl.c gadgets.S
+$(DL): hello_dl.c gadgets.S Makefile
 	$(CC) $(DL_CFLAGS) -o $@ hello_dl.c gadgets.S
 
-$(FORK): hello_fork.c
+$(FORK): hello_fork.c Makefile
 	$(CC) $(CFLAGS) -O0 -g -o $@ hello_fork.c
 
-$(PIE): hello_pie.c
+$(PIE): hello_pie.c Makefile
 	$(CC) $(CFLAGS) $(PIE_CFLAGS) -o $@ hello_pie.c
 
-$(MPROTECT): hello_mprotect.c gadgets.S
+$(MPROTECT): hello_mprotect.c gadgets.S Makefile
 	$(CC) $(MPROTECT_CFLAGS) -o $@ hello_mprotect.c gadgets.S
 
-$(VULN_NX): hello.c gadgets.S
+$(VULN_NX): hello.c gadgets.S Makefile
 	$(CC) $(VULN_NX_CFLAGS) -o $@ hello.c gadgets.S
 
-$(FMT): hello_fmt.c
+$(FMT): hello_fmt.c Makefile
 	$(CC) $(CFLAGS) -o $@ $<
 
-$(FMT_LAZY): hello_fmt.c
+$(FMT_LAZY): hello_fmt.c Makefile
 	$(CC) $(CFLAGS) -Wl,-z,relro,-z,lazy -o $@ $<
 
-$(FORTIFY): hello_fmt.c
+$(FORTIFY): hello_fmt.c Makefile
 	$(CC) $(CFLAGS) -O1 -D_FORTIFY_SOURCE=2 -o $@ $<
 
-$(FMT_WRITE): hello_fmt_write.c
+$(FMT_WRITE): hello_fmt_write.c Makefile
 	$(CC) $(CFLAGS) -o $@ $<
 
-$(READ): hello_read.c
+$(READ): hello_read.c Makefile
 	$(CC) $(CFLAGS) -o $@ $<
 
-$(SAFE): hello_safe.c
+$(SAFE): hello_safe.c Makefile
 	$(CC) $(CFLAGS) -o $@ $<
 
-$(WIN): hello_win.c
+$(WIN): hello_win.c Makefile
 	$(CC) $(WIN_CFLAGS) -o $@ $<
 
 # Lv23: 範囲検査の無い添字（CWE-129）。canary/NX/PIE 有効。未解決 GOT を書くので -z lazy。
 # 3 アーキで hello_idx.c を共有し、マーカーだけ -DMARKER で差し替える。
-$(IDX): hello_idx.c
+$(IDX): hello_idx.c Makefile
 	$(CC) -Wall -fstack-protector-all -fPIE -pie -z lazy -O0 -g -DMARKER='"PWNED_IDX_X64_LV23"' -o $@ $<
 
-$(AARCH64_IDX): hello_idx.c
+$(AARCH64_IDX): hello_idx.c Makefile
 	$(AARCH64_CC) -Wall -fstack-protector-all -fPIE -pie -z lazy -O0 -g -DMARKER='"PWNED_IDX_AARCH64_LV23"' -o $@ $<
 
 hello_armhf_idx: hello_idx.c Makefile
 	$(ARMHF_CC) -Wall -marm -fstack-protector-all -fPIE -pie -z lazy -O0 -g -DMARKER='"PWNED_IDX_ARMHF_LV23"' -o $@ $<
 
-$(GLOBAL): hello_global.c
+$(GLOBAL): hello_global.c Makefile
 	$(CC) $(CFLAGS) -o $@ $<
 
-clean:
+clean-verify:
+	@for d in /tmp/hello-verify-*; do \
+	  [ -d "$$d" ] || continue; \
+	  [ -L "$$d" ] && continue; \
+	  pid=$$(cat "$$d/.owner" 2>/dev/null || true); \
+	  if [ -n "$$pid" ] && kill -0 "$$pid" 2>/dev/null; then continue; fi; \
+	  rm -rf -- "$$d"; \
+	done
+
+clean: clean-verify
 	rm -f $(TARGET) $(VARIANTS) $(AARCH64_BINS) $(ARMHF_BINS)
 	rm -rf $(TOOLDIR)
-	rm -rf x64
-	rm -rf .verify-all .pytest_cache __pycache__ tests/__pycache__ tools/__pycache__
-	rm -f *.core
-	@find levels_aarch64 levels_x64 levels_armhf -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null || true
+	rm -rf x64 .x64build .x64build.*
+	rm -rf .verify-all .pytest_cache .ruff_cache __pycache__ tests/__pycache__ tools/__pycache__
+	rm -f core *.core
+	@find levels_aarch64 levels_x64 levels_armhf -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
 
-$(AARCH64): hello_aarch64.c gadgets_aarch64.S
+$(AARCH64): hello_aarch64.c gadgets_aarch64.S Makefile
 	$(AARCH64_CC) $(VULN_CFLAGS) -o $@ hello_aarch64.c gadgets_aarch64.S
 
-$(AARCH64_NX): hello_aarch64.c gadgets_aarch64.S
+$(AARCH64_NX): hello_aarch64.c gadgets_aarch64.S Makefile
 	$(AARCH64_CC) $(VULN_NX_CFLAGS) -o $@ hello_aarch64.c gadgets_aarch64.S
 
-$(AARCH64_PIE): hello_aarch64.c gadgets_aarch64.S
+$(AARCH64_PIE): hello_aarch64.c gadgets_aarch64.S Makefile
 	$(AARCH64_CC) -fno-stack-protector -z execstack -fPIE -pie -O0 -g -o $@ hello_aarch64.c gadgets_aarch64.S
 
-$(AARCH64_BIG): hello_aarch64_big.c gadgets_aarch64.S
-	$(AARCH64_CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_big.c gadgets_aarch64.S
+# 既定防御（Canary + PIE + NX + Full RELRO）は Ubuntu 既定任せにせず -fstack-protector-strong -fPIE -pie -Wl,-z,relro,-z,now を明示する（T248）。
+AARCH64_DEF_CFLAGS = $(CFLAGS) -fstack-protector-strong -fPIE -pie -O0 -g -Wl,-z,relro,-z,now
 
-$(AARCH64_FORK): hello_aarch64_fork.c
-	$(AARCH64_CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_fork.c
+$(AARCH64_BIG): hello_aarch64_big.c gadgets_aarch64.S Makefile
+	$(AARCH64_CC) $(AARCH64_DEF_CFLAGS) -o $@ hello_aarch64_big.c gadgets_aarch64.S
 
-$(AARCH64_PROT): hello_aarch64.c gadgets_aarch64.S
-	$(AARCH64_CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64.c gadgets_aarch64.S
+$(AARCH64_FORK): hello_aarch64_fork.c Makefile
+	$(AARCH64_CC) $(AARCH64_DEF_CFLAGS) -o $@ hello_aarch64_fork.c
 
-$(AARCH64_FMT): hello_aarch64_fmt.c gadgets_aarch64.S
-	$(AARCH64_CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_fmt.c gadgets_aarch64.S
+$(AARCH64_PROT): hello_aarch64.c gadgets_aarch64.S Makefile
+	$(AARCH64_CC) $(AARCH64_DEF_CFLAGS) -o $@ hello_aarch64.c gadgets_aarch64.S
 
-$(AARCH64_DL): hello_aarch64_dl.c gadgets_aarch64.S
+$(AARCH64_FMT): hello_aarch64_fmt.c gadgets_aarch64.S Makefile
+	$(AARCH64_CC) $(AARCH64_DEF_CFLAGS) -o $@ hello_aarch64_fmt.c gadgets_aarch64.S
+
+$(AARCH64_DL): hello_aarch64_dl.c gadgets_aarch64.S Makefile
 	$(AARCH64_CC) -Wall -fno-stack-protector -no-pie -O0 -g -Wl,-z,relro,-z,lazy -o $@ hello_aarch64_dl.c gadgets_aarch64.S
 
-$(AARCH64_STATIC): hello_aarch64_static.c gadgets_aarch64.S
+$(AARCH64_STATIC): hello_aarch64_static.c gadgets_aarch64.S Makefile
 	$(AARCH64_CC) -Wall -fno-stack-protector -no-pie -O0 -g -static -o $@ hello_aarch64_static.c gadgets_aarch64.S
 
-$(AARCH64_PIE_BRUTE): hello_aarch64_piebrute.c gadgets_aarch64.S
-	$(AARCH64_CC) -Wall -fno-stack-protector -O0 -g -o $@ hello_aarch64_piebrute.c gadgets_aarch64.S
+$(AARCH64_PIE_BRUTE): hello_aarch64_piebrute.c gadgets_aarch64.S Makefile
+	$(AARCH64_CC) -Wall -fno-stack-protector -fPIE -pie -O0 -g -o $@ hello_aarch64_piebrute.c gadgets_aarch64.S
 
-$(AARCH64_PIVOT): hello_aarch64_pivot.c gadgets_aarch64.S
+$(AARCH64_PIVOT): hello_aarch64_pivot.c gadgets_aarch64.S Makefile
 	$(AARCH64_CC) -Wall -fno-stack-protector -no-pie -O0 -g -o $@ hello_aarch64_pivot.c gadgets_aarch64.S
 
-$(AARCH64_FMT_LAZY): hello_aarch64_fmt.c gadgets_aarch64.S
-	$(AARCH64_CC) -Wall -O0 -g -Wl,-z,relro,-z,lazy -o $@ hello_aarch64_fmt.c gadgets_aarch64.S
+$(AARCH64_FMT_LAZY): hello_aarch64_fmt.c gadgets_aarch64.S Makefile
+	$(AARCH64_CC) $(AARCH64_DEF_CFLAGS) -Wl,-z,relro,-z,lazy -o $@ hello_aarch64_fmt.c gadgets_aarch64.S
 
 # FORTIFY は -O1 以上でしか効かない（-O0 では _chk 系に置き換わらない）ので -O1 にする
-$(AARCH64_FMT_FORTIFY): hello_aarch64_fmt.c gadgets_aarch64.S
-	$(AARCH64_CC) -Wall -O1 -g -D_FORTIFY_SOURCE=2 -o $@ hello_aarch64_fmt.c gadgets_aarch64.S
+$(AARCH64_FMT_FORTIFY): hello_aarch64_fmt.c gadgets_aarch64.S Makefile
+	$(AARCH64_CC) $(CFLAGS) -fstack-protector-strong -fPIE -pie -O1 -D_FORTIFY_SOURCE=2 -g -o $@ hello_aarch64_fmt.c gadgets_aarch64.S
 
-$(AARCH64_READ): hello_aarch64_read.c gadgets_aarch64.S
-	$(AARCH64_CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_read.c gadgets_aarch64.S
+$(AARCH64_READ): hello_aarch64_read.c gadgets_aarch64.S Makefile
+	$(AARCH64_CC) $(AARCH64_DEF_CFLAGS) -o $@ hello_aarch64_read.c gadgets_aarch64.S
 
-$(AARCH64_SAFE): hello_aarch64_safe.c
-	$(AARCH64_CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_safe.c
+$(AARCH64_SAFE): hello_aarch64_safe.c Makefile
+	$(AARCH64_CC) $(AARCH64_DEF_CFLAGS) -o $@ hello_aarch64_safe.c
 
-$(AARCH64_WIN): hello_aarch64_win.c
-	$(AARCH64_CC) -fno-stack-protector -no-pie -O0 -g -o $@ hello_aarch64_win.c
+$(AARCH64_WIN): hello_aarch64_win.c Makefile
+	$(AARCH64_CC) -Wall -fno-stack-protector -no-pie -O0 -g -o $@ hello_aarch64_win.c
 
-$(AARCH64_GLOBAL): hello_aarch64_global.c
-	$(AARCH64_CC) $(CFLAGS) -O0 -g -o $@ hello_aarch64_global.c
+$(AARCH64_GLOBAL): hello_aarch64_global.c Makefile
+	$(AARCH64_CC) $(CFLAGS) -fPIE -pie -O0 -g -o $@ hello_aarch64_global.c
 
 # aarch64 の生成物（clean が漏れないよう1か所にまとめる）
 AARCH64_BINS = $(AARCH64) $(AARCH64_NX) $(AARCH64_PIE) $(AARCH64_PROT) $(AARCH64_FMT) \
@@ -343,12 +356,15 @@ aarch64: $(AARCH64_BINS)
 
 # 単段階だけ回す。aarch64: make lv LV=12 / x64: make x64lv LV=Lv15
 lv:
-	/usr/bin/python3 exploit_aarch64.py --level $(LV)
+	@test -n "$(LV)" || { echo "LV= を指定すること（例: make lv LV=12）" >&2; exit 2; }
+	/usr/bin/python3 exploit_aarch64.py --level="$(LV)"
 
 x64lv:
+	@test -n "$(LV)" || { echo "LV= を指定すること（例: make x64lv LV=Lv15）" >&2; exit 2; }
 	/usr/bin/python3 exploit_x64.py --level="$(LV)"
 
 armhflv:
+	@test -n "$(LV)" || { echo "LV= を指定すること（例: make armhflv LV=Lv5）" >&2; exit 2; }
 	/usr/bin/python3 exploit_armhf.py --level="$(LV)"
 
 # 3アーキをビルドし直して、コンパイラの警告が 0 件であることを確かめる。
@@ -357,8 +373,8 @@ armhflv:
 # ビルドが落ちたときに「警告 0 件」と言わない。以前は出力を grep していただけなので、
 # コンパイル失敗（警告 0 件）で素通りしていた（実測: x86_64 ランナーの aarch64 がこれ）。
 warncheck:
-	@fail=0; for arch in aarch64 x64 armhf; do \
-	  out=$$($(MAKE) -B $$arch 2>&1); rc=$$?; \
+	@fail=0; for arch in aarch64 x64 armhf tools; do \
+	  out=$$($(MAKE) -j1 -B $$arch 2>&1); rc=$$?; \
 	  if [ "$$rc" -ne 0 ]; then \
 	    echo "$$arch: ビルド失敗 (exit $$rc)"; echo "$$out" | tail -20; fail=1; continue; \
 	  fi; \
@@ -375,6 +391,7 @@ lint:
 	/usr/bin/python3 -m compileall -q *.py tests/ tools/ levels_aarch64/ levels_x64/ levels_armhf/
 	/usr/bin/python3 tools/check_readme.py
 	/usr/bin/python3 tools/readme_facts.py
+	/usr/bin/python3 -c 'import importlib.util, pathlib; p = pathlib.Path(".github/workflows/verify.yaml"); assert p.is_file(); spec = importlib.util.find_spec("yaml"); spec and __import__("yaml").safe_load(p.read_text(encoding="utf-8"))'
 
 # README の実測値（.space / ガジェット / サイズ / svc）をバイナリと照合する。
 # ビルドが要るので lint とは別に持つ（verify.sh も clean build の直後に呼ぶ）。
@@ -418,8 +435,8 @@ verify-native:
 # まっさらな clone で「読者の初回体験」が通るか（git への入れ忘れを捕まえる）。
 # 手元の作業ツリーでは絶対に出ない事故なので、出す前に1回回す。
 clone-check:
-	@# プロファイル HOME は .home なので、実 HOME の agent ソケットを明示的に選ぶ
-	SSH_AUTH_SOCK=$$(ls -t /home/takano32/.ssh/agent/*.agent.* 2>/dev/null | head -1) ./tools/clone_check.sh
+	@# プロファイル HOME は .home なので、指定が無ければ実行ユーザの agent ソケットを探す（T144）
+	SSH_AUTH_SOCK=$${SSH_AUTH_SOCK:-$$(ls -t "$${HOME}/.ssh/agent/"*.agent.* 2>/dev/null | head -1)} ./tools/clone_check.sh
 
 # 3アーキの段階を1枚の表にして出す（README とは独立に registry から直に読む）。
 list:
@@ -437,24 +454,30 @@ SIGDUMP_X64 = $(TOOLDIR)/sigframe_dump_x64
 SIGDUMP_ARMHF = $(TOOLDIR)/sigframe_dump_armhf
 CETPROBE = $(TOOLDIR)/cet_probe
 
+$(TOOLDIR):
+	@mkdir -p $(TOOLDIR)
+
 tools: $(SIGDUMP_A64) $(SIGDUMP_X64) $(SIGDUMP_ARMHF) $(CETPROBE)
 	@echo "built: $(SIGDUMP_A64) $(SIGDUMP_X64) $(SIGDUMP_ARMHF) $(CETPROBE)"
 
-$(SIGDUMP_A64): sigframe_dump.c
-	@mkdir -p $(TOOLDIR)
+tools-native:
+	@case "$$(uname -m)" in \
+	  aarch64|arm64) $(MAKE) $(SIGDUMP_A64) ;; \
+	  x86_64|amd64) $(MAKE) $(SIGDUMP_X64) $(CETPROBE) X64CC=cc ;; \
+	  *) echo "未対応のアーキテクチャ: $$(uname -m)" >&2; exit 1 ;; \
+	esac
+
+$(SIGDUMP_A64): sigframe_dump.c Makefile | $(TOOLDIR)
 	$(AARCH64_CC) -Wall -O0 -o $@ $<
 
-$(SIGDUMP_X64): sigframe_dump_x64.c
-	@mkdir -p $(TOOLDIR)
+$(SIGDUMP_X64): sigframe_dump_x64.c Makefile | $(TOOLDIR)
 	$(X64CC) -Wall -O0 -o $@ $<
 
-$(SIGDUMP_ARMHF): sigframe_dump_armhf.c
-	@mkdir -p $(TOOLDIR)
+$(SIGDUMP_ARMHF): sigframe_dump_armhf.c Makefile | $(TOOLDIR)
 	$(ARMHF_CC) -Wall -O0 -o $@ $<
 
 # CET は x86_64 の CPU 機能なので、x86_64 向けにビルドする（動かすのは x64 ホスト上）。
-$(CETPROBE): cet_probe.c
-	@mkdir -p $(TOOLDIR)
+$(CETPROBE): cet_probe.c Makefile | $(TOOLDIR)
 	$(X64CC) -Wall -O0 -o $@ $<
 
 # 3アーキをまとめて回す。ビルドは先に済ませ、検証は tools/verify_all.sh が並列で走らせる

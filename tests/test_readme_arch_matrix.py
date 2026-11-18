@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """README の「3アーキの対応表」に出てくる段階名が、実在するかを見る。
 
 表は手で書いているので、段階を改名・削除したときに片方だけ古くなりやすい。
@@ -18,7 +17,8 @@ COLS = {"aarch64": A, "x86_64": X, "armhf": H}
 
 def _matrix_rows():
     """対応表のデータ行を (列名, セル) のリストとして返す。"""
-    lines = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read().splitlines()
+    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fp:
+        lines = fp.read().splitlines()
     try:
         head = next(i for i, l in enumerate(lines) if l.startswith("| 何を示す段階 |"))
     except StopIteration:
@@ -34,6 +34,7 @@ def _matrix_rows():
 
 
 def test_matrix_rows_exist():
+    """対応表に記載されたすべての段階名が該当アーキの registry に存在すること。"""
     rows = _matrix_rows()
     assert rows, "対応表が見つからない（見出しが変わった？）"
     bad = []

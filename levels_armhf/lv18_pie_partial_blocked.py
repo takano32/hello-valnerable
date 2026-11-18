@@ -7,15 +7,12 @@ aarch64 Lv18 / x64 Lv18 は「ベースが 64KB 境界でしか揃わないの�
 **実測（この段階が確かめること）**: `hello_armhf_fmt` の PIE 戻り先（`%71$p`）が
 3 回とも同じ値になる。
 """
-from pwn import ELF, context  # noqa: F401
-
-from .common import *  # noqa: F401,F403
+from .common import *
 
 REASON = "qemu-arm はゲストの PIE ベースを固定するので、下位2バイトの総当たりが成立しない"
 
 
 def run() -> bool:
-    elf = ELF(binary("hello_armhf_fmt"), checksec=False)
     seen = []
     for _ in range(3):
         io = spawn("hello_armhf_fmt")

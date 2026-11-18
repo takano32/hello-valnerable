@@ -1,7 +1,7 @@
 """段階 -> 題材・ASLR・期待する緩和策・判定マーカー・説明（x64）。
 
 `levels_aarch64/registry.py` と同じ項目・同じ並び。キーは表示名。
-`aslr` は段階の前提（ASLR を切って走らせるか）、`expect` は起動前の `preflight()`
+`aslr` は段階の前提（ASLR を有効にして走らせるか）、`expect` は起動前の `preflight()`
 （checksec 照合）が要求する緩和策。`expect` の値は `x64/` のビルド済みバイナリを
 `checksec` で実測したもの（`make x64` の後）。ビルドオプションが変わったらここも直す。
 
@@ -49,55 +49,6 @@ LEVELS = {
         "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": 'SHELL_VIA_RET2WIN', "desc": 'ret2win',
     },
-    "Lv17": {
-        "mod": "lv17_mprotect", "binary": "hello_mprotect", "aslr": True,
-        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": 'PWNED_MPROTECT_X64', "desc": 'mprotect で NX を外す（qemu でも見える Lv1 の代替）',
-    },
-    "Lv14": {
-        "mod": "lv14_srop", "binary": "hello_srop", "aslr": True,
-        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": 'SROP_EXIT_42', "desc": 'sigframe を復元して exit(42)',
-    },
-    "Lv13": {
-        "mod": "lv13_fork_canary", "binary": "hello_fork", "aslr": True,
-        "flaky": 10,
-        "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": 'FORK_CANARY_LV13', "desc": 'fork サーバの canary 総当たり',
-    },
-    "Lv15": {
-        "mod": "lv15_got_overwrite", "binary": "hello_fmt_lazy", "aslr": True,
-        "flaky": 10,
-        "expect": {"relro": "partial", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": 'GOT_OVERWRITE_LV15', "desc": '部分 RELRO の GOT 書き換え',
-    },
-    "Lv16": {
-        "mod": "lv16_pivot", "binary": "hello_pivot", "aslr": True,
-        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": 'PIVOT_LV16', "desc": 'leave; ret でピボット',
-    },
-    "Lv18": {
-        "mod": "lv18_pie_partial", "binary": "hello_pie", "aslr": True,
-        "flaky": 10,
-        "expect": {"relro": "full", "canary": "no", "nx": "yes", "pie": "yes"},
-        "marker": 'PIE_PARTIAL_LV18', "desc": 'PIE の下位2バイト書き換え（fork サーバ）',
-    },
-    "Lv19": {
-        "mod": "lv19_fmt_read", "binary": "hello_fmt", "aslr": True,
-        "flaky": 10,
-        "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": 'ARBITRARY_READ_LV19', "desc": '%s の任意読み出し',
-    },
-    "Lv20": {
-        "mod": "lv20_static_syscall", "binary": "hello_static", "aslr": True,
-        "expect": {"relro": "partial", "canary": "yes", "nx": "yes", "pie": "no"},
-        "marker": 'STATIC_SYSCALL_LV20', "desc": '静的リンク・syscall 直叩き',
-    },
-    "Lv21": {
-        "mod": "lv21_dlresolve", "binary": "hello_dl", "aslr": True,
-        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
-        "marker": "DLRESOLVE_LV21", "desc": "ret2dlresolve",
-    },
     "Lv8": {
         "mod": "lv08_safe", "binary": "hello_safe", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
@@ -126,12 +77,61 @@ LEVELS = {
         "marker": "FMT_WRITE_LV12",
         "desc": "書式文字列の書き込み側: Full RELRO で GOT は不可 → アプリのデータ(g_flag)を %hn で書く",
     },
+    "Lv13": {
+        "mod": "lv13_fork_canary", "binary": "hello_fork", "aslr": True,
+        "flaky": 10,
+        "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
+        "marker": 'FORK_CANARY_LV13', "desc": 'fork サーバの canary 総当たり',
+    },
+    "Lv14": {
+        "mod": "lv14_srop", "binary": "hello_srop", "aslr": True,
+        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
+        "marker": 'SROP_EXIT_42', "desc": 'sigframe を復元して exit(42)',
+    },
+    "Lv15": {
+        "mod": "lv15_got_overwrite", "binary": "hello_fmt_lazy", "aslr": True,
+        "flaky": 10,
+        "expect": {"relro": "partial", "canary": "yes", "nx": "yes", "pie": "yes"},
+        "marker": 'GOT_OVERWRITE_LV15', "desc": '部分 RELRO の GOT 書き換え',
+    },
+    "Lv16": {
+        "mod": "lv16_pivot", "binary": "hello_pivot", "aslr": True,
+        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
+        "marker": 'PIVOT_LV16', "desc": 'leave; ret でピボット',
+    },
+    "Lv17": {
+        "mod": "lv17_mprotect", "binary": "hello_mprotect", "aslr": True,
+        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
+        "marker": 'PWNED_MPROTECT_X64', "desc": 'mprotect で NX を外す（qemu でも見える Lv1 の代替）',
+    },
+    "Lv18": {
+        "mod": "lv18_pie_partial", "binary": "hello_pie", "aslr": True,
+        "flaky": 10,
+        "expect": {"relro": "full", "canary": "no", "nx": "yes", "pie": "yes"},
+        "marker": 'PIE_PARTIAL_LV18', "desc": 'PIE の下位2バイト書き換え（fork サーバ）',
+    },
+    "Lv19": {
+        "mod": "lv19_fmt_read", "binary": "hello_fmt", "aslr": True,
+        "flaky": 10,
+        "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
+        "marker": 'ARBITRARY_READ_LV19', "desc": '%s の任意読み出し',
+    },
+    "Lv20": {
+        "mod": "lv20_static_syscall", "binary": "hello_static", "aslr": True,
+        "expect": {"relro": "partial", "canary": "yes", "nx": "yes", "pie": "no"},
+        "marker": 'STATIC_SYSCALL_LV20', "desc": '静的リンク・syscall 直叩き',
+    },
+    "Lv21": {
+        "mod": "lv21_dlresolve", "binary": "hello_dl", "aslr": True,
+        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
+        "marker": "DLRESOLVE_LV21", "desc": "ret2dlresolve",
+    },
     "Lv22": {
         "mod": "lv22_fortify", "binary": "hello_fmt_fortify", "aslr": True,
         "flaky": 10,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes",
                    "fortify_source": "yes"},
-        "marker": "FORTIFY_WRITE_BLOCKED",
+        "marker": "FORTIFY_WRITE_BLOCKED_X64",
         "desc": "FORTIFY_SOURCE: 素の %p 連打は通るが、位置指定 %N$ と %hn の書き込みは abort",
     },
     "Lv23": {
@@ -142,7 +142,7 @@ LEVELS = {
     },
 }
 
-# 実行順。**講義番号順（Lv1…Lv22）で、verify_x64.sh の教育順とは違う**
+# 実行順。**講義番号順（Lv1…Lv23）で、verify_x64.sh の教育順とは違う**
 # （verify_x64.sh は Lv17→Lv14 のように前提の順で回す。`--all` は番号順）。
 # 並びは講義番号（lessons.py）の順。x64 は Lv10（ret2libc）と Lv11（ROP チェーン）を
 # 独立段階にせず、Lv3/Lv5（ret2libc）と Lv20（ROP で syscall）で兼ねている。

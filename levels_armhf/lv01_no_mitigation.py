@@ -12,7 +12,7 @@ aarch64 の Lv1 と目的は同じだが、ARM32 は `x29/x30` ではなく `lr`
 - 走らせるのは `exit(7)` するだけのコード。対話シェルにしないのは、題材が EOF で
   しか return しないため、シェルを起こす時点で stdin が閉じているから
 """
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 

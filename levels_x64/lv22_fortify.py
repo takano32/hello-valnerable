@@ -14,7 +14,7 @@ FORTIFY は **-O1 以上でしか効かない**（-O0 では `printf` が `_chk`
 素の `%p` 連打だけが残る。README が「位置指定の方が早い」と書いている場面は、
 FORTIFY が無効のときの話になる。
 """
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 
@@ -31,22 +31,24 @@ ABORT_N = b"*** %n in writable segments detected ***"
 def attempt(spec):
     """1行送って、（終了コード, 出力）を返す。EOF を送って題材のループを抜ける。"""
     io = spawn(BIN, no_aslr=False)
-    io.sendline(spec)
-    io.shutdown("send")
-    out = io.recvall(timeout=5)
-    rc = io.poll()
-    io.close()
-    return rc, out
+    try:
+        io.sendline(spec)
+        io.shutdown("send")
+        out = io.recvall(timeout=5)
+        rc = io.poll(block=True)
+        return rc, out
+    finally:
+        io.close()
 
 
 def main() -> int:
     ok_all = True
 
-    # 1) 素の %p 連打は通る: 39 番目（canary の場所）が「0x…00」で終わる
+    # 1) 素の %p 連打は通る: 38 番目（canary の場所）が「0x…00」で終わる
     rc, out = attempt(b"%p." * (CANARY_ARG - 1) + b"%p")
     toks = out.strip().split(b".")
     canary = toks[CANARY_ARG - 1] if len(toks) >= CANARY_ARG else b""
-    ok = rc is not None and rc in (0, None) and canary.startswith(b"0x") and canary.endswith(b"00")
+    ok = rc == 0 and canary.startswith(b"0x") and canary.endswith(b"00")
     print(f"1) 素の %p 連打: rc={rc} canary={canary!r} → {'通る' if ok else '落ちた'}")
     if ok:
         print("FORTIFY_LEAK_PLAIN_OK")

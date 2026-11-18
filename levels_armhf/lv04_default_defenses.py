@@ -12,7 +12,7 @@ aarch64 の Lv4 / x64 の Lv4 と対。題材 `hello_armhf_prot` は
 """
 from pwn import ELF
 
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 
@@ -29,13 +29,15 @@ def run() -> bool:
 
     # Lv1 と同じ形のペイロード。ただし PIE なので win の生アドレスは当たらない。
     io = spawn(BIN)
-    io.sendline(b"A" * 260 + p32(win & 0xFFFFFFFF))
-    io.shutdown("send")
-    out = io.recvall(timeout=6)
-    rc = io.poll()
-    io.close()
+    try:
+        io.sendline(b"A" * 260 + p32(win & 0xFFFFFFFF))
+        io.shutdown("send")
+        out = io.recvall(timeout=6)
+        rc = io.poll(block=True)
+    finally:
+        io.close()
 
-    smashed = b"stack smashing detected" in out
+    smashed = rc == -6 and b"stack smashing detected" in out
     won = WON_MARKER in out
     log.info(f"rc={rc} / stack smashing={smashed} / 勝てた={won}")
 

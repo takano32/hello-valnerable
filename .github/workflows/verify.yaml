@@ -33,7 +33,29 @@ concurrency:
   group: verify-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: false
 
+# 設計メモ:
+# - fail-fast: false（T221）: 一方アーキが落ちても反対アーキのネイティブ／qemu 証跡を最後まで回収するため。
+# - docs-only push でも全ジョブを回す（T220）: README 内の数値や構成は `readme_facts.py` で実バイナリと突き合わせるため。
+# - tools/verify_all.sh（T453）: CI は問題切り分けのため個別ステップで回すが、verify_all.sh の並列制御・
+#   失敗検出ロジックは `tests/test_verify_all.py`（`make test`）で毎回回帰検査している。
 jobs:
+  lint:
+    name: lint (static)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: shellcheck と YAML 依存を入れる
+        timeout-minutes: 10
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get install -y --no-install-recommends shellcheck python3-yaml python3-pytest
+      - name: 静的な自己点検（shellcheck・Python の構文・README のリンク）
+        timeout-minutes: 5
+        run: make lint
+
   verify:
     name: verify (${{ matrix.arch }} native)
     runs-on: ${{ matrix.os }}
@@ -41,7 +63,7 @@ jobs:
     # 30 分だと、**apt のダウンロードが遅い日**に「依存を入れる」で使い切って cancelled になる
     # （実測: run 42211392304 の x86_64 ジョブが 11:35:35 に始まり 12:05:51 に cancelled。
     #  cpp-15 12MB に 5 分、gcc-15-aarch64 26MB に 11 分かかっていた）。再実行では 2 分で通った。
-    # 段階の検証そのものは数分なので、遅い apt を吸収できる 45 分を上限にする。
+    # 段階の検証そのものは数分なので、遅い apt を吸収できる 60 分を上限にする。
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -49,28 +71,39 @@ jobs:
         include:
           - os: ubuntu-26.04
             arch: x86_64
+            cross_pkgs: >-
+              gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu
+              gcc-arm-linux-gnueabihf libc6-dev-armhf-cross binutils-arm-linux-gnueabihf
           - os: ubuntu-26.04-arm
             arch: aarch64
+            cross_pkgs: >-
+              gcc-x86-64-linux-gnu libc6-dev-amd64-cross binutils-x86-64-linux-gnu
+              gcc-arm-linux-gnueabihf libc6-dev-armhf-cross binutils-arm-linux-gnueabihf
     env:
       # push / PR は快速ゲート（各段階1回）。夜間（schedule）と、
       # workflow_dispatch で full=true を選んだときはフル（確率系10回＋--repeat 2）。
       QUICK: ${{ (github.event_name == 'schedule' || inputs.full) && '0' || '1' }}
-      # warncheck / lint / test も aarch64 の題材を組むので、ジョブ全体に渡す
-      # （x86_64 ランナーで cc のまま組もうとして build FAIL していた）。
+      # warncheck / lint / test も全アーキの題材・tools を組むので、ジョブ全体に渡す
+      # （自アーキのクロスコンパイラを apt で入れない代わりにホスト cc を使う。T214）。
       AARCH64_CC: ${{ matrix.arch == 'x86_64' && 'aarch64-linux-gnu-gcc' || 'cc' }}
+      X64CC: ${{ matrix.arch == 'x86_64' && 'cc' || 'x86_64-linux-gnu-gcc' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      # `.deb` をキャッシュする。ミラーが遅い日は 26MB の cross gcc に 11 分かかり、
-      # そのせいで「依存を入れる」だけでジョブの上限を使い切る（実測: run 42211392304 /
-      # 42215982267 が両方 cancelled）。2 回目以降はキャッシュから入るので待ち時間が消える。
+      # `.deb` をキャッシュする（ランナー OS + アーキで分離し、古い .deb との不整合や保存競合を防ぐ。T175 / T215）。
       - name: apt の .deb をキャッシュ
         uses: actions/cache@v4
         with:
           path: ~/aptcache
-          key: apt-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('.github/workflows/verify.yaml') }}
-          restore-keys: |
-            apt-${{ runner.os }}-${{ matrix.arch }}-
+          key: apt-${{ runner.os }}-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('.github/workflows/verify.yaml') }}
+
+      - name: pip をキャッシュ（pwntools フォールバック用）
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('.github/workflows/verify.yaml') }}
 
       - name: 依存を入れる
         timeout-minutes: 30
@@ -81,11 +114,9 @@ jobs:
           APT="-o Dir::Cache::archives=$HOME/aptcache -o Acquire::Retries=5 -o Acquire::http::Timeout=30"
           sudo apt-get $APT update
           sudo apt-get $APT install -y --no-install-recommends \
-            build-essential python3-pip python3-pytest python3-pwntools checksec qemu-user \
+            build-essential python3-pip python3-pytest python3-pwntools python3-yaml checksec qemu-user \
             shellcheck \
-            gcc-x86-64-linux-gnu libc6-dev-amd64-cross binutils-x86-64-linux-gnu \
-            gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu \
-            gcc-arm-linux-gnueabihf libc6-dev-armhf-cross binutils-arm-linux-gnueabihf
+            ${{ matrix.cross_pkgs }}
           # 保険: apt に pwntools が無いリリースでも動くようにする（通常は上の apt で入る）
           python3 -c 'import pwn' 2>/dev/null || pip install --break-system-packages pwntools
           python3 -c 'import pwn; print("pwntools", pwn.version)'
@@ -137,10 +168,9 @@ jobs:
           # 取りこぼし（実際に Lv21 が並列負荷で1回落ちた）を炙り出す。
           ./verify_x64.sh $([ "$QUICK" = "1" ] && echo --quick || echo "--repeat 2")
 
-      # armhf（32bit ARM）。ネイティブ実行は CPU が AArch32 非対応で不可なので、
-      # どちらのホストでも qemu-arm 越しになる（手元と同じ経路）。
+      # armhf（32bit ARM）。常に qemu-arm 越しなので aarch64 ランナー側のみで実行し二重実行を省く（T304）。
       - name: armhf（32bit ARM。qemu-arm 越し）
-        if: always()
+        if: always() && matrix.arch == 'aarch64'
         timeout-minutes: 15
         run: ./verify_armhf.sh $([ "$QUICK" = "1" ] && echo --quick || echo "--repeat 2")
 
@@ -149,7 +179,7 @@ jobs:
       # Lv2 はゲスト PIE のベースが固定なので「PIE なら届かない」という対照が成立しない。
       # Lv14 (SROP) は qemu 側の rt_sigreturn がホストカーネルと違う扱いをするらしく
       # 3/3 失敗（機構は未特定）。どちらも理由つきの SKIP。
-      # 実測（run 39451847475, ubuntu-26.04）: 19 段階 PASS + SKIP 2、確率系は各 10/10。
+      # 実測（run 39451847475, ubuntu-26.04, 導入当時21段階）: 19 PASS + SKIP 2（Lv23 追加後は Lv2 も通るようになり、22 PASS + SKIP 1=Lv14）。
       - name: 反対アーキ（aarch64 を qemu 越し）
         if: always() && matrix.arch == 'x86_64'
         timeout-minutes: 15
@@ -168,13 +198,21 @@ jobs:
         timeout-minutes: 5
         continue-on-error: true
         run: |
-          echo '--- cpuinfo'; grep -oE 'shstk|ibt' /proc/cpuinfo | sort -u || echo 'cpuinfo に無し'
-          gcc -Wall -O0 -o /tmp/cet_probe cet_probe.c
-          gcc -Wall -O0 -fcf-protection=full -o /tmp/cet_probe_full cet_probe.c
-          echo '--- 既定ビルド'; /tmp/cet_probe
-          echo '--- -fcf-protection=full'; /tmp/cet_probe_full
-          echo '--- GNU_PROPERTY'; readelf -n /tmp/cet_probe_full | grep -iA2 property || echo 'notes なし'
-          echo "--- endbr64 の数: $(objdump -d /tmp/cet_probe_full | grep -c endbr64 || true)"
+          {
+            echo '--- cpuinfo'; grep -oE 'shstk|ibt' /proc/cpuinfo | sort -u || echo 'cpuinfo に無し'
+            gcc -Wall -O0 -o /tmp/cet_probe cet_probe.c
+            gcc -Wall -O0 -fcf-protection=full -o /tmp/cet_probe_full cet_probe.c
+            echo '--- 既定ビルド'; /tmp/cet_probe
+            echo '--- -fcf-protection=full'; /tmp/cet_probe_full
+            echo '--- GNU_PROPERTY'; readelf -n /tmp/cet_probe_full | grep -iA2 property || echo 'notes なし'
+            echo "--- endbr64 の数: $(objdump -d /tmp/cet_probe_full | grep -c endbr64 || true)"
+          } | tee /tmp/cet-probe.txt
+
+      - name: timings を集計（遅い段階・timeout 接近を報告）
+        if: always()
+        timeout-minutes: 2
+        run: |
+          python3 tools/report_timings.py /tmp/hello-verify-*/timings.tsv --warn-sec 60 --summary-file "$GITHUB_STEP_SUMMARY" || true
 
       # 失敗時だけでなく毎回上げる。timings.tsv は成功時にこそ比較したいし、
       # cancelled / timeout では failure() が真にならないのでログが消える。
@@ -184,8 +222,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: verify-logs-${{ matrix.arch }}
+          retention-days: 14
           path: |
             /tmp/hello-verify-*/*.log
             /tmp/hello-verify-*/timings.tsv
-            /tmp/*.log
+            .verify-all/run-*/*.log
+            /tmp/cet-probe.txt
           if-no-files-found: ignore

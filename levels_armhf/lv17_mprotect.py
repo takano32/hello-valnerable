@@ -20,9 +20,9 @@ SIGSEGV になった）。0x3000 なら空白バイトが無い。
 `pop {r0, r1, r2, r7, pc}` は r0（ページアドレス）を潰すし、スタックのアドレスは
 qemu のゲストでは /proc/<pid>/maps に出ないので、`mov r0, sp` で自分で作るしかない。
 """
-from pwn import ELF, p32, flat
+from pwn import ELF, p32
 
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 

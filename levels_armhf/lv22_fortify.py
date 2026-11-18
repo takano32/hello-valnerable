@@ -13,7 +13,7 @@
 つまり FORTIFY は「書式文字列の読み出し」を止められず、「位置指定」と「書き込み」を止める。
 Lv7（GOT 書き換え）の手はここで消える、という対照。
 """
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 
@@ -25,12 +25,14 @@ ABORT_N = b"*** %n in writable segments detected ***"
 
 def _run(payload, timeout=8):
     io = spawn(BIN)
-    io.sendline(payload)
-    io.shutdown("send")
-    out = io.recvall(timeout=timeout)
-    rc = io.poll()
-    io.close()
-    return out, rc
+    try:
+        io.sendline(payload)
+        io.shutdown("send")
+        out = io.recvall(timeout=timeout)
+        rc = io.poll(block=True)
+        return out, rc
+    finally:
+        io.close()
 
 
 def run() -> bool:
@@ -42,7 +44,7 @@ def run() -> bool:
     vals = out.decode(errors="replace").strip().split(".") if rc == 0 else []
     canary = [v for v in vals if v.endswith("00") and v.startswith("0x") and v != "0x0"]
     log.info(f"素の %p 連打: rc={rc}、0x00 で終わる値 {len(canary)} 個（カナリアは漏れる）")
-    ok &= rc == 0 and len(vals) >= 60
+    ok &= rc == 0 and len(vals) >= 60 and len(canary) >= 1
 
     # 2) 位置指定は abort
     out, rc = _run(b"%69$p")

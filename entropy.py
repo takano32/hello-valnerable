@@ -1,8 +1,8 @@
-#!/usr/bin/env python3
 """ASLR（PIE ベース）と canary のエントロピーを実測する。
 
   python3 entropy.py --arch aarch64 [--n 200]
   python3 entropy.py --arch x64     [--n 200]
+  python3 entropy.py --arch armhf   [--n 200]
 
 - PIE ベースは /proc/<pid>/maps から読む（低位 12 ビットは必ず 0 = ページ境界）
 - canary は書式文字列のリークで読む。プロセスをまたいで何ビット動くかを見る
@@ -20,18 +20,32 @@ import sys
 
 from pwn import context
 
+from qemu_common import proc_maps_base
+
 # 段階ごとの題材と、canary が何番目の引数に出るか（アーキで違う）
 SPEC = {
     "aarch64": {
         "pie_bin": "hello_aarch64_read",
         "fmt_bin": "hello_aarch64_fmt",
         "canary_idx": 41,
+        "positional": True,
+        "word_bytes": 8,
         "spawn": None,          # 下で埋める（import を遅らせる）
     },
     "x64": {
         "pie_bin": "hello_pie",
         "fmt_bin": "hello_fmt",
         "canary_idx": 39,
+        "positional": True,
+        "word_bytes": 8,
+        "spawn": None,
+    },
+    "armhf": {
+        "pie_bin": "hello_armhf_fmt",
+        "fmt_bin": "hello_armhf_fmt",
+        "canary_idx": 69,
+        "positional": False,
+        "word_bytes": 4,
         "spawn": None,
     },
 }
@@ -39,60 +53,73 @@ SPEC = {
 
 def _mapping_base(pid, name):
     """実行ファイルのマッピング先頭。qemu 越しでもゲストのパスで引けるようベース名で照合。"""
-    for _ in range(50):
-        try:
-            with open(f"/proc/{pid}/maps") as f:
-                for line in f:
-                    parts = line.split()
-                    if len(parts) >= 6 and os.path.basename(parts[-1]) == name:
-                        return int(parts[0].split("-")[0], 16)
-        except OSError:
-            # 起動直後の一時的な失敗で諦めない（levels_x64/common.py と同じ扱い）。
-            import time
-            time.sleep(0.02)
-            continue
-        import time
-        time.sleep(0.02)
-    return None
+    return proc_maps_base(pid, name, mode="basename", tries=50, interval=0.02)
 
 
 def pie_bases(n, spec):
     bases = []
     for _ in range(n):
         io = spec["spawn"](spec["pie_bin"])
-        b = _mapping_base(io.pid, os.path.basename(spec["pie_bin"]))
-        io.close()
+        try:
+            b = _mapping_base(io.pid, os.path.basename(spec["pie_bin"]))
+        finally:
+            io.close()
         if b is not None:
             bases.append(b)
     return bases
 
 
+def _probe_canary(io, spec) -> str:
+    """位置指定（x64/aarch64）または `%p` 連打（armhf）で canary トークン文字列を読む。"""
+    idx = spec["canary_idx"]
+    if spec.get("positional", True):
+        io.sendline(f"%{idx}$p".encode())
+        return io.recvline(timeout=3).decode(errors="replace").strip()
+    io.sendline(b"%p." * 79 + b"%p")
+    toks = io.recvrepeat(0.4).decode(errors="replace").strip().split(".")
+    return toks[idx - 1] if len(toks) >= idx else ""
+
+
 def canaries(n, spec):
+    """書式文字列リークを `n` 回繰り返して canary サンプル一覧を返す。"""
     vals = []
+    fails = 0
     for _ in range(n):
         io = spec["spawn"](spec["fmt_bin"])
-        io.sendline(f"%{spec['canary_idx']}$p".encode())
-        line = io.recvline(timeout=3).decode(errors="replace").strip()
-        io.close()
+        try:
+            line = _probe_canary(io, spec)
+        finally:
+            io.close()
         try:
             vals.append(int(line, 16))
         except ValueError:
-            pass
+            fails += 1
+    if fails:
+        print(f"警告: canary 読み取り失敗 {fails}/{n} 回", file=sys.stderr)
     return vals
 
 
+def _spawn_with_aslr(arch: str):
+    """3 アーキ共通の `(name) -> process` ランチャ（armhf 以外は ASLR を有効化）。"""
+    if arch == "aarch64":
+        import aarch64qemu as q
+        return lambda b: q.spawn(b, no_aslr=False)
+    if arch == "x64":
+        import x64qemu as q
+        return lambda b: q.spawn(b, no_aslr=False)
+    import armhfqemu as q
+    return q.spawn
+
+
 def main(argv=None):
+    """指定アーキの PIE / canary エントロピーを計測して標準出力へ要約する。"""
     ap = argparse.ArgumentParser()
     ap.add_argument("--arch", choices=sorted(SPEC), default="aarch64")
     ap.add_argument("--n", type=int, default=200)
     args = ap.parse_args(argv)
 
     spec = dict(SPEC[args.arch])
-    if args.arch == "aarch64":
-        import aarch64qemu as q
-    else:
-        import x64qemu as q
-    spec["spawn"] = q.spawn if args.arch == "x64" else q.process
+    spec["spawn"] = _spawn_with_aslr(args.arch)
     context.log_level = "error"
 
     print(f"== {args.arch}（n={args.n}）==")
@@ -114,7 +141,7 @@ def main(argv=None):
     if cans:
         lsb_zero = sum(1 for c in cans if (c & 0xFF) == 0)
         print(f"     最下位バイトが 0x00 の割合={lsb_zero}/{len(cans)}")
-        for i in range(8):
+        for i in range(spec.get("word_bytes", 8)):
             col = [(c >> (8 * i)) & 0xFF for c in cans]
             print(f"     byte{i}: 種類={len(set(col))} 平均={statistics.mean(col):.1f}")
     return 0

@@ -2,7 +2,7 @@
 #include <unistd.h>
 
 /*
- * armhf 版 Lv4 の題材: 入力 API が read(2)。
+ * armhf 版 Lv10 / Lv11 の題材: 入力 API が read(2)。
  *
  * scanf("%s") は空白（0x09-0x0d, 0x20）で入力を切るので、libc のアドレスを
  * そのまま書けない（環境によっては 0x0a や 0x0c が入る。CI では実際に

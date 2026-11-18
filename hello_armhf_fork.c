@@ -6,7 +6,7 @@
 #include <sys/prctl.h>
 
 /*
- * armhf 版 Lv8: fork サーバ（canary 総当たりの題材）。
+ * armhf 版 Lv13: fork サーバ（canary 総当たりの題材）。
  *
  * 1 レコード読むたびに fork して、子でスタックバッファにコピーする（溢れる）。
  * カナリアは fork でコピーされるので、子ごとに同じ値になる。つまり

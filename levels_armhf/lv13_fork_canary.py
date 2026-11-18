@@ -12,7 +12,7 @@
 
 この段階は確率ではなく総当たりなので、必ず当たる（時間だけがコスト）。
 """
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 
@@ -23,6 +23,19 @@ BUF = 64
 # 置かないと、サーバ側が子を reap しないビルドに変わったときに pid を使い切り、
 # 「canary を確定できなかった」という原因と無関係な失敗になる（x64 は MAX_FORKS=4000）。
 MAX_FORKS = 4000
+
+
+def _recv_verdict(io) -> bytes | None:
+    """fork サーバから 1 行の判定（`child signal` / `child exit`）を読む。EOF/タイムアウトは None。"""
+    while True:
+        try:
+            line = io.recvline(timeout=15)
+        except EOFError:
+            return None
+        if not line:
+            return None
+        if line.startswith((b"child signal", b"child exit")):
+            return line.strip()
 
 
 def run() -> bool:
@@ -37,15 +50,7 @@ def run() -> bool:
             log.failure(f"fork が {MAX_FORKS} 回を超えた（サーバが子を reap していない？）")
             return None
         io.send(len(payload).to_bytes(2, "little") + payload)
-        while True:
-            try:
-                line = io.recvline(timeout=15)
-            except EOFError:
-                return None
-            if not line:
-                return None
-            if line.startswith((b"child signal", b"child exit")):
-                return line.strip()
+        return _recv_verdict(io)
 
     known = b"\x00"                      # canary の LSB は 0x00
     tries = []

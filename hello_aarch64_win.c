@@ -8,7 +8,7 @@
  * 固定アドレスにしたいので no-canary / no-pie でビルドする。
  */
 
-static void win(void)
+__attribute__((noinline, used)) static void win(void)
 {
     system("id; uname -m; echo PWNED_RET2WIN_AARCH64");
     _exit(0);   /* win から戻る先は無いので、ここで終わらせる */

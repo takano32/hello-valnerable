@@ -1,4 +1,3 @@
-#!/usr/bin/python3
 """`tools/readme_facts.py` が「ずれ」を実際に検出できることを確かめる。
 
 数値を照合する側が壊れると、README が古いまま緑になる。ここでは
@@ -9,7 +8,6 @@
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -23,6 +21,7 @@ BINARY = ROOT / "hello_aarch64"
 
 
 def run(readme: Path | None = None) -> subprocess.CompletedProcess[str]:
+    """`tools/readme_facts.py` を指定 README に対して実行し結果を返す。"""
     cmd = [sys.executable, str(TOOL)]
     if readme is not None:
         cmd += ["--readme", str(readme)]
@@ -36,6 +35,7 @@ needs_binary = pytest.mark.skipif(
 
 @needs_binary
 def test_current_readme_matches_binaries() -> None:
+    """実 README の実測値がビルド済みバイナリのシンボル・セクションと一致すること。"""
     r = run()
     assert r.returncode == 0, r.stderr
     assert "一致" in r.stdout
@@ -43,11 +43,11 @@ def test_current_readme_matches_binaries() -> None:
 
 @needs_binary
 def test_detects_wrong_value(tmp_path: Path) -> None:
+    """README 中の数値（5.21 stage アドレス）がずれると exit 1 で検出すること。"""
     copy = tmp_path / "README.md"
     text = README.read_text(encoding="utf-8")
     old = "stage = 0x4204c0"
-    if old not in text:
-        pytest.skip("照合対象の文字列が README に無い（記述を変えたらこのテストも直す）")
+    assert old in text, "照合対象の文字列が README に無い（記述を変えたらこのテストも直す）"
     copy.write_text(text.replace(old, "stage = 0xdeadbe"), encoding="utf-8")
     r = run(copy)
     assert r.returncode == 1
@@ -56,11 +56,11 @@ def test_detects_wrong_value(tmp_path: Path) -> None:
 
 @needs_binary
 def test_detects_missing_claim(tmp_path: Path) -> None:
+    """README から 5.16 ガジェット列の記載が消えると exit 1 で検出すること。"""
     copy = tmp_path / "README.md"
     text = README.read_text(encoding="utf-8")
     old = "ガジェット 0x400790 0x4007a0 0x4007a8 0x4007b0 0x4007b8"
-    if old not in text:
-        pytest.skip("照合対象の文字列が README に無い（記述を変えたらこのテストも直す）")
+    assert old in text, "照合対象の文字列が README に無い（記述を変えたらこのテストも直す）"
     copy.write_text(text.replace(old, "ガジェットは先頭から順に並ぶ"), encoding="utf-8")
     r = run(copy)
     assert r.returncode == 1

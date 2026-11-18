@@ -7,9 +7,9 @@ ELF のシンボルから取る（`-marm` なので Thumb ビットは付かな�
 `scanf("%s")` ではなく `read(2)` の題材にしてあるのは、`0x00010514` が必ず 0x00 を
 含むため、NUL で切れる scanf だと 4 バイト目が書けず「たまに動く」段階になるから。
 """
-from pwn import ELF, context, flat, p32
+from pwn import ELF, p32
 
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 

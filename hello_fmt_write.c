@@ -3,9 +3,9 @@
 #include <string.h>
 
 /*
- * x64 版 Lv12: 書式文字列の「書き込み」側。
+ * x64 版 Lv12: 書式文字列の「書き込み」側（CWE-134 / CWE-123: Write-what-where）。
  *
- * 読み出しだけの Lv19 に対して、こちらは書く段階。Full RELRO なので GOT は狙えない。
+ * 読み出しだけの Lv19（CWE-125）に対して、こちらは書く段階。Full RELRO なので GOT は狙えない。
  * そこで**アプリケーションのデータ**（`g_flag`）を書き換える: `%hn` で "NO" を "YES" に
  * 変えると `gadget_exec_cmd()` に到達する。
  *

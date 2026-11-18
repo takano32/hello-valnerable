@@ -13,7 +13,7 @@ canary 有効 / PIE / NX / full RELRO）。`scanf("%s")` は読み込んだト�
 
 canary は `0x00 | (漏れた3バイト << 8)` で組み立てる。
 """
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 

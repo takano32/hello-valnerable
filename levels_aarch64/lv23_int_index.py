@@ -15,9 +15,9 @@ canary はリターンアドレスしか守らず、NX はコード再利用を�
 止めない —— 範囲検査の欠如（CWE-129）を止めるのは呼び出し側の検査だけ、というのが
 この段階の結論。
 """
-from .common import *  # noqa: F401,F403
+from .common import *
 
-from aarch64qemu import guest_base, read_guest, read_guest_when
+from aarch64qemu import guest_base, read_guest_when
 
 from . import marker as stage_marker
 
@@ -28,12 +28,12 @@ def run() -> bool:
     from .registry import LEVELS
 
     e = LEVELS["Lv23"]
-    binary, use_aslr = e["binary"], e["aslr"]
-    elf = ELF(f"./{binary}", checksec=False)
+    bin_name, use_aslr = e["binary"], e["aslr"]
+    elf = ELF(binary(bin_name), checksec=False)
     win, grid, got = elf.sym["win"], elf.sym["grid"], elf.got["fflush"]
 
-    io = spawn(binary, no_aslr=not use_aslr)
-    base = guest_base(binary, io.pid)
+    io = spawn(bin_name, no_aslr=not use_aslr)
+    base = guest_base(bin_name, io.pid)
     if base is None:
         log.failure("ゲストのベースを maps から取れない")
         io.close()

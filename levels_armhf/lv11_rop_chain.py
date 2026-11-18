@@ -8,9 +8,9 @@ Lv10（ret2libc で `system`）との違いは、**引数を自分で組んで�
 `armhf_pop_syscall`（`pop {r0, r1, r2, r7, pc}`）で r0 にメッセージを積み、
 `puts@plt`（`0x10380`）へ移す。`write` はこの題材の PLT に無いので `puts` を使う。
 """
-from pwn import ELF, p32, flat
+from pwn import ELF, p32
 
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 

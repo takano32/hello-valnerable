@@ -1,30 +1,25 @@
-#!/usr/bin/python3
-# -*- coding: utf-8 -*-
 """`tools/check_readme.py` 自身のメタテスト。
 
 README をわざと壊したコピーを渡して、`main()` が **1 を返すこと**を固定する。
 以前はこの検査が無く、アンカーや目次を壊しても終了コードが 0 のまま（＝CI では
-検出できない）状態が残っていた。verify 側は `tests/test_verify_metatests.py` が
+検出できない）状態が残っていた。verify 側は `tests/test_verify_*.py` が
 同じ役割を負っているので、lint の入口もここで対にする。
 """
-import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
+import check_readme
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools"))
-
-import check_readme  # noqa: E402
 
 
 @pytest.fixture()
 def broken(tmp_path):
     """README のコピーを1枚作り、`break_it` で壊して `main()` を回す。"""
     def run(break_it=None):
+        """README の複製を書き換えて `check_readme.main()` の終了コードを返す。"""
         copy = tmp_path / "README.md"
         shutil.copyfile(ROOT / "README.md", copy)
         if break_it:
@@ -38,12 +33,14 @@ def broken(tmp_path):
 
 
 def test_healthy_readme_passes(broken):
+    """手を加えていない実 README が検査を通過すること。"""
     assert broken() == 0
 
 
 def test_dead_anchor_fails(broken):
     """目次の1本を存在しないアンカーに差し替える。"""
     def break_it(text):
+        """存在する章リンクを存在しないアンカーへ改変する。"""
         return text.replace("](#5-aarch64arm64版を攻略する)", "](#存在しないアンカー)", 1)
 
     assert broken(break_it) == 1
@@ -52,6 +49,7 @@ def test_dead_anchor_fails(broken):
 def test_missing_file_link_fails(broken):
     """ファイルリンクを存在しないパスに差し替える。"""
     def break_it(text):
+        """存在する `./Makefile` リンクを存在しないファイルパスへ改変する。"""
         return text.replace("](./Makefile)", "](./no-such-file-here)", 1)
 
     assert broken(break_it) == 1
@@ -60,6 +58,7 @@ def test_missing_file_link_fails(broken):
 def test_chapter_dropped_from_toc_fails(broken):
     """目次から章を1つ落とす（以前は警告だけで終了コードは 0 だった）。"""
     def break_it(text):
+        """目次セクションから最初の内部リンク行を 1 行削除する。"""
         lines = text.splitlines(keepends=True)
         start = next(i for i, line in enumerate(lines) if line.startswith("## 目次"))
         for i in range(start + 1, len(lines)):
@@ -76,6 +75,7 @@ def test_chapter_dropped_from_toc_fails(broken):
 def test_stage_count_mismatch_fails(broken):
     """段階数を1つずらす（registry と食い違わせる）。"""
     def break_it(text):
+        """記載されている aarch64 段階数を実際より 1 少なく改変する。"""
         return text.replace("Lv1〜Lv23 の23段階が ALL PASS", "Lv1〜Lv22 の22段階が ALL PASS", 1)
 
     assert broken(break_it) == 1
@@ -84,6 +84,7 @@ def test_stage_count_mismatch_fails(broken):
 def test_every_check_reports_where(broken, capsys):
     """壊した箇所が出力に出る（どの行を直すか分かる）。"""
     def break_it(text):
+        """目次リンクの 1 つを存在しないアンカーへ改変する。"""
         return text.replace("](#5-aarch64arm64版を攻略する)", "](#存在しないアンカー)", 1)
 
     broken(break_it)
@@ -94,6 +95,7 @@ def test_every_check_reports_where(broken, capsys):
 def test_missing_chapter_is_not_a_warning_only(broken, capsys):
     """目次の欠落が「（警告）」ではなく失敗として出る。"""
     def break_it(text):
+        """目次内の最初の章リンク行を削除して目次漏れ状態を作る。"""
         lines = text.splitlines(keepends=True)
         start = next(i for i, line in enumerate(lines) if line.startswith("## 目次"))
         for i in range(start + 1, len(lines)):
@@ -150,6 +152,7 @@ def test_every_heading_id_is_unique():
 
 # --- T380: フェンスの中の `#` を見出しと数えない
 def _write(tmp_path, body: str) -> str:
+    """テスト用一時 README.md を書き出しそのパス文字列を返す。"""
     path = tmp_path / "README.md"
     path.write_text(body, encoding="utf-8")
     return str(path)
@@ -175,6 +178,7 @@ $ echo hi
 
 
 def test_headings_of_skips_fences(tmp_path):
+    """コードフェンス（``` / ~~~）内の `#` 行が見出しとして数えられないこと。"""
     body = "# T\n\n```\n# not a heading\n```\n\n## real\n\n~~~\n## also not\n~~~\n"
     got = check_readme.headings_of(body)
     assert got == [(1, "T"), (2, "real")]
@@ -208,3 +212,14 @@ def test_lint_recipe_calls_the_script():
     lint = lint[:lint.index("\n\n")]
     assert "tools/check_shell.sh" in lint
     assert "スキップ" not in lint
+    assert "verify.yaml" in lint
+
+
+def test_warncheck_target_covers_all_arches():
+    """make warncheck が3アーキを -j1 -B でビルドし、失敗と warning を両方落とすこと（T456）。"""
+    src = (ROOT / "Makefile").read_text(encoding="utf-8")
+    wc = src[src.index("\nwarncheck:"):]
+    wc = wc[:wc.index("\n\n")]
+    for arch in ("aarch64", "x64", "armhf"):
+        assert arch in wc, f"warncheck に {arch} が無い"
+    assert "-j1" in wc and "-B" in wc and "warning:" in wc

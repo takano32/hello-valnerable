@@ -27,7 +27,7 @@
 成功の判定は終了コード 42。`exit(42)` が走ったこと自体が、フレームで全レジスタを
 復元できた証拠になる。
 """
-from .common import *  # noqa: F401,F403
+from .common import *
 
 from . import marker as stage_marker
 

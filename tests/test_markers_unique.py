@@ -14,6 +14,7 @@ from levels_x64 import LEVELS as LEVELS_X
 
 @pytest.mark.parametrize("name,levels", [("aarch64", LEVELS_A), ("x64", LEVELS_X), ("armhf", LEVELS_H)])
 def test_markers_are_unique(name, levels):
+    """各アーキの registry 内で空・重複した marker が無いこと。"""
     seen = {}
     dup = []
     for key, e in levels.items():
@@ -23,3 +24,17 @@ def test_markers_are_unique(name, levels):
             dup.append((m, seen[m], key))
         seen[m] = key
     assert dup == [], f"{name}: マーカーが重複している: {dup}"
+
+
+def test_markers_are_globally_unique_across_arches():
+    """アーキ間でもマーカー文字列を重複させない（T254）。"""
+    seen = {}
+    dup = []
+    for name, levels in [("aarch64", LEVELS_A), ("x64", LEVELS_X), ("armhf", LEVELS_H)]:
+        for key, e in levels.items():
+            m = (e.get("marker") or "").strip()
+            tag = f"{name}/{key}"
+            if m in seen:
+                dup.append((m, seen[m], tag))
+            seen[m] = tag
+    assert dup == [], f"アーキ間でマーカーが重複している: {dup}"

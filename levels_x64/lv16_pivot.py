@@ -1,9 +1,4 @@
-"""exploit_pivot.py の段階。"""
-from .common import *  # noqa: F401,F403
-
-from . import marker as stage_marker
-# -*- coding: utf-8 -*-
-"""保存 rbp を壊して leave; ret で .bss にピボットする（x64 / qemu 越し）。aarch64 の Lv16 と対。
+"""保存 rbp を壊して leave; ret で .bss にピボットする（x64 / qemu 越し）。aarch64 の Lv16 と対（exploit_pivot.py の段階）。
 
 題材は `hello_pivot`（`-fno-stack-protector -no-pie -O0`）。`vuln()` は `buf[64]` に
 72 バイトしか読まないので、**保存 RIP（buf+72）には届かない**。届くのは buf+64 の
@@ -22,6 +17,9 @@ aarch64 版は `ldp` で x29/x30 を同時に復元するので outer() の `mov
 判定はシェルの `id` 出力と `PIVOT_X64_OK`。`puts(buf)` がペイロードを echo するので、
 echo では判定しない。
 """
+from .common import *
+
+from . import marker as stage_marker
 
 
 
