@@ -10,6 +10,7 @@ CI で skip が出ないのは `warncheck`（`make -B`）が先に走ってい�
 ここでは「ビルド済みなら skip しない」ことだけを固定する（未ビルドのときは skip する。
 その場合は `make test-full` を使う）。
 """
+import os
 import re
 import subprocess
 import sys
@@ -29,8 +30,18 @@ ARTIFACT_TESTS = (
 BINARIES = ("hello_aarch64", "hello_armhf", "x64/hello")
 
 
+# 内側の `make test` からこのテストが再び走ると、`make test` → `pytest tests/` →
+# このテスト → `make test` … と指数的に増える（未ビルドのツリーで実際に fork bomb になった）。
+# 子プロセスにこの目印を渡し、内側では skip して再帰を1段で止める。
+INNER_MAKE_ENV = "HELLO_EXPLOIT_INNER_MAKE"
+
+
 def _built():
     return all((ROOT / b).exists() for b in BINARIES)
+
+
+def _inner_make():
+    return os.environ.get(INNER_MAKE_ENV) == "1"
 
 
 @pytest.mark.skipif(not _built(), reason="未ビルド（make aarch64 armhf x64 で有効）")
@@ -43,8 +54,10 @@ def test_no_skips_when_built():
     assert m is None, f"ビルド済みなのに skip している: {r.stdout.strip().splitlines()[-1]}"
 
 
-@pytest.mark.skipif(_built(), reason="ビルド済みなので未ビルド側の分岐は試せない")
+@pytest.mark.skipif(_built() or _inner_make(),
+                    reason="ビルド済み、または内側の make test から呼ばれた")
 def test_unbuilt_tree_is_reported():
     """未ビルドなら、`make test` が「成果物が無い」と名指しすること（黙って縮めない）。"""
-    r = subprocess.run(["make", "test"], cwd=ROOT, capture_output=True, text=True)
+    r = subprocess.run(["make", "test"], cwd=ROOT, capture_output=True, text=True,
+                       env={**os.environ, INNER_MAKE_ENV: "1"})
     assert "成果物が無いので一部のテストが skip する" in (r.stdout + r.stderr)
