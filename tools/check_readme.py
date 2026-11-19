@@ -18,9 +18,13 @@
 slug の作り方は GitHub 風（小文字化・記号除去・空白をハイフンに）。完全な再現では
 ないが、この README で使っている範囲（英数字・日本語・括弧・ピリオド）は合う。
 """
+import argparse
 import os
 import re
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
@@ -128,6 +132,44 @@ def headings_of(src: str) -> list[tuple[int, str]]:
     return out
 
 
+def explicit_anchors_of(src: str) -> set[str]:
+    """フェンス外の明示 HTML アンカー `<a id="...">` / `<a name="...">` を抽出する（T383）。"""
+    out: set[str] = set()
+    fence = None
+    for line in src.splitlines():
+        m = re.match(r"^\s*(```+|~~~+)", line)
+        if m:
+            token = m.group(1)[0]
+            fence = None if fence == token else (token if fence is None else fence)
+            continue
+        if fence:
+            continue
+        for am in re.finditer(r'<a\s+(?:id|name)=["\']([^"\']+)["\']', line):
+            out.add(am.group(1).strip())
+    return out
+
+
+def check_external_urls(src: str, live: bool = False, timeout: float = 10.0) -> list[str]:
+    """外部 http(s) リンクの構文（および `live=True` 時は HTTP 到達性）を検査する（T268）。"""
+    urls = sorted({m.group(1).strip() for m in re.finditer(r"\]\((https?://[^)\s]+)\)", src)})
+    bad: list[str] = []
+    for url in urls:
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc or "." not in parsed.netloc:
+            bad.append(f"不正な外部 URL 構文: {url}")
+            continue
+        if not live:
+            continue
+        req = urllib.request.Request(url, headers={"User-Agent": "hello-exploit-linkcheck/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                if resp.status >= 400:
+                    bad.append(f"HTTP {resp.status}: {url}")
+        except urllib.error.URLError as exc:
+            bad.append(f"接続失敗 ({exc}): {url}")
+    return bad
+
+
 def _check_file_links(src: str, root: str) -> list[str]:
     """本文中の相対パスリンクのうち、実在しないものを返す。"""
     missing_files = []
@@ -149,7 +191,7 @@ def _missing_toc_chapters(src: str, headings: list[tuple[int, str]]) -> list[str
     return [t for t in chapters if slug(t) not in toc_links]
 
 
-def main(readme: str | None = None, root: str | None = None) -> int:
+def main(readme: str | None = None, root: str | None = None, check_external: bool = False) -> int:
     """README を検査して、問題があれば 1 を返す。
 
     `readme` / `root` はテスト用に差し替えられる（メタテストが「わざと壊した
@@ -161,13 +203,14 @@ def main(readme: str | None = None, root: str | None = None) -> int:
         src = fp.read()
 
     headings = headings_of(src)
-    slugs = {slug(t) for _, t in headings}
+    slugs = {slug(t) for _, t in headings} | explicit_anchors_of(src)
 
-    # 1) 見出しアンカー / 2) 相対パスファイルリンク / 3) 目次
+    # 1) 見出しアンカー / 2) 相対パスファイルリンク / 3) 目次 / 4) 外部 URL 構文（--check-external 時は疎通も）
     bad = [m.group(1) for m in re.finditer(r"\]\(#([^)]+)\)", src)
            if m.group(1) not in slugs]
     missing_files = _check_file_links(src, root)
     missing = _missing_toc_chapters(src, headings)
+    ext_bad = check_external_urls(src, live=check_external)
 
     if bad:
         print(f"見出しアンカーの切れ {len(bad)} 件:")
@@ -182,6 +225,11 @@ def main(readme: str | None = None, root: str | None = None) -> int:
             print("  -", f)
     else:
         print("ファイルリンク: すべて実在")
+
+    if ext_bad:
+        print(f"外部リンクの異常 {len(ext_bad)} 件:")
+        for u in ext_bad:
+            print("  -", u)
 
     if missing:
         print(f"目次に無い章 {len(missing)} 件:")
@@ -200,8 +248,12 @@ def main(readme: str | None = None, root: str | None = None) -> int:
 
     # 目次の欠落も失敗にする（警告だけだと、章を1つ落としても終了コードは 0 のまま
     # になり、CI では検出できない。実測でそうなっていた）。
-    return 1 if (bad or missing_files or missing or stage_bad) else 0
+    return 1 if (bad or missing_files or missing or stage_bad or ext_bad) else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    ap = argparse.ArgumentParser(description="README の内部リンク・ファイルリンク・段階数を検証する")
+    ap.add_argument("--readme", default=None, help="検査対象の README.md パス")
+    ap.add_argument("--check-external", action="store_true", help="外部 http(s) URL に実際に接続して HTTP 到達性も確認する（T268）")
+    cli_args = ap.parse_args()
+    sys.exit(main(readme=cli_args.readme, check_external=cli_args.check_external))

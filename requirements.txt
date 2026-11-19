@@ -1,0 +1,7 @@
+# Python 依存定義（T224 / T270）
+# Ubuntu 26.04 では apt（python3-pwntools / python3-yaml / python3-pytest / python3-pytest-xdist）を優先し、
+# venv 利用時および apt パッケージ非提供環境での pip フォールバックとしてこのファイルを使う。
+pwntools>=4.11,<5
+PyYAML>=6.0,<7
+pytest>=8.0,<10
+pytest-xdist>=3.5,<4

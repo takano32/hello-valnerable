@@ -51,14 +51,19 @@ cd "$(dirname "$0")" || exit 1
 ulimit -c 0
 
 PY=/usr/bin/python3
+# 1段階あたりの wall-clock 上限（秒）。最遅段階に対して 4 倍以上の余裕度（既定 120s）を採り、
+# 以前は _flaky_small だけ根拠なく 180s だったものも STAGE_TIMEOUT に統一する（T414）。
+STAGE_TIMEOUT=${STAGE_TIMEOUT:-120}
 quick=0
 assert_skips=0
+clean_build=0
 repeat=1
-usage_msg="usage: $0 [--quick] [--assert-skips] [--repeat N]（N は 1 以上の整数）"
+usage_msg="usage: $0 [--quick] [--assert-skips] [--clean] [--repeat N]（N は 1 以上の整数）"
 while [ "$#" -gt 0 ]; do
     case "$1" in
     --quick) quick=1 ;;
     --assert-skips) assert_skips=1 ;;
+    --clean) clean_build=1 ;;
     --repeat)
         if [ "$#" -lt 2 ]; then
             echo "$usage_msg" >&2
@@ -100,16 +105,23 @@ fi
 mkdir -p "$LOGDIR"
 [ -L "$LOGDIR/.owner" ] && { echo "危険な symlink の .owner は拒否" >&2; exit 2; }
 echo $$ > "$LOGDIR/.owner"
-rm -f "$LOGDIR"/timings.tsv 2>/dev/null || true
+rm -f "$LOGDIR"/Lv*.log "$LOGDIR"/timings.tsv 2>/dev/null || true
 [ "$repeat" -gt 1 ] && echo "[repeat] 全段階を $repeat 回ずつ回す"
 [ "$quick" -eq 1 ] && echo "[quick] 10回の再現性は省略"
 
 echo "== ビルド =="
-# **ビルド前に clean。** armhf のレシピは `hello_armhf` に Makefile 自身を前提に入れていない
-# （実測 `make -p -n hello_armhf`。T56）ので、`-z execstack` や `-O1` を変えて Makefile を
-# 書き換えても古いバイナリのまま検証が回る。aarch64 は glob 削除、x64 は `-newer` で回避
-# 済み（T15/T37）。ここで `make clean armhf` と1回やって消しておく。
-if ! run_locked_build armhf make clean armhf; then
+# armhf の全 18 レシピは Makefile 自身も前提に含む（T56/T205）。
+# 以前は `make clean armhf` を呼んでいたが、`make clean` は aarch64 / x64 / `.verify-all` まで
+# 消すため `tools/verify_all.sh` の並列実行中に他アーキのバイナリとログを破壊する。
+# `--clean` 指定時のみ armhf の生成物だけを消して再ビルドする（verify.sh と同じ形）。
+if [ "$clean_build" -eq 1 ]; then
+    clean_bins=$("$PY" -c 'from levels_armhf import LEVELS; print(" ".join(sorted({e["binary"] for e in LEVELS.values()} | {"hello_armhf_fmt_full"})))')
+    # shellcheck disable=SC2086
+    if ! run_locked_build armhf sh -c 'rm -f "$@" && make armhf' sh $clean_bins; then
+        echo "ビルドに失敗した（arm-linux-gnueabihf-gcc は入っている？）"
+        exit 1
+    fi
+elif ! run_locked_build armhf make armhf; then
     echo "ビルドに失敗した（arm-linux-gnueabihf-gcc は入っている？）"
     exit 1
 fi
@@ -126,12 +138,23 @@ LEVELS="1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23"
 
 MARKER_RE=$(marker_re)
 [ -n "$MARKER_RE" ] || { echo "台帳から marker の集合を取れない" >&2; exit 1; }
+# 段階ごとの Python 起動を省くため、台帳の (段階, marker, binary, flaky) を1回で書き出す（T310）。
+"$PY" -c 'from levels_armhf import LEVELS; print("\n".join(f"{k}\t{v.get("marker") or ""}\t{v.get("binary") or ""}\t{v.get("flaky") or ""}" for k, v in LEVELS.items()))' > "$LOGDIR/.markers.tsv" 2>/dev/null || : > "$LOGDIR/.markers.tsv"
+marker_of() {
+    awk -F '\t' -v k="$1" '$1 == k { print $2; exit }' "$LOGDIR/.markers.tsv"
+}
+binary_of() {
+    awk -F '\t' -v k="$1" '$1 == k { print $3; exit }' "$LOGDIR/.markers.tsv"
+}
+flaky_of() {
+    awk -F '\t' -v k="$1" '$1 == k { print $4; exit }' "$LOGDIR/.markers.tsv"
+}
 
 for lv in $LEVELS; do
     # 判定マーカーは台帳（levels_armhf/registry.py）が正。`RESULT:` 行だけで判定すると、
     # 題材が入力を echo する段階で偽陽性になり得るので、台帳の marker も要求する。
     # SKIP_ で始まる marker は「実演できないことの確認」なので出力には出ない（要求しない）。
-    marker=$("$PY" -c "from levels_armhf import LEVELS; print(LEVELS['Lv$lv']['marker'] or '')" 2>/dev/null)
+    marker=$(marker_of "Lv$lv")
     # marker が空だと grep が常に偽になり、RESULT 行だけで判定したのと同じになる。
     # 台帳から何も取れないのは異常なので FAIL（SKIP_ の除外より先に見る）。
     if [ -z "$marker" ]; then
@@ -152,9 +175,9 @@ for lv in $LEVELS; do
     t0=$(now_ms)
     while [ "$i" -le "$repeat" ]; do
         rc=0
-        out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1) || rc=$?
+        out=$(timeout "$STAGE_TIMEOUT" "$PY" exploit_armhf.py --level="Lv$lv" 2>&1) || rc=$?
         printf '%s\n' "$out" > "$LOGDIR/Lv$lv.log"
-        [ "$rc" -eq 124 ] && printf '\n[verify] timeout 120s (rc=124)\n' >> "$LOGDIR/Lv$lv.log"
+        [ "$rc" -eq 124 ] && printf '\n[verify] timeout %ss (rc=124)\n' "$STAGE_TIMEOUT" >> "$LOGDIR/Lv$lv.log"
         if [ "$need_skip" -eq 1 ]; then
             # 実演できない段階: `RESULT: LvN SKIP` が出ていること
             if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qE "RESULT: Lv$lv SKIP"; then
@@ -213,7 +236,7 @@ if [ "$quick" -eq 0 ]; then
         fail=$((fail + 1))
     fi
     for lv in $_flaky10; do
-        marker=$("$PY" -c "from levels_armhf import LEVELS; print(LEVELS['Lv$lv']['marker'] or '')" 2>/dev/null)
+        marker=$(marker_of "Lv$lv")
         if [ -z "$marker" ]; then
             printf 'FAIL Lv%s (台帳から marker を取れない)\n' "$lv"
             fail=$((fail + 1))
@@ -224,7 +247,7 @@ if [ "$quick" -eq 0 ]; then
         for _ in $(seq 1 10); do
             n=$((n + 1))
             rc=0
-            out=$(timeout 120 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1) || rc=$?
+            out=$(timeout "$STAGE_TIMEOUT" "$PY" exploit_armhf.py --level="Lv$lv" 2>&1) || rc=$?
             printf '%s\n' "$out" > "$LOGDIR/Lv${lv}_$n.log"
             # 本判定と同じ条件（rc と marker）。/dev/null に捨てていた頃は
             # marker を出さない退行でも 10/10 になっていた。
@@ -232,7 +255,7 @@ if [ "$quick" -eq 0 ]; then
                 ok=$((ok + 1))
                 rm -f "$LOGDIR/Lv${lv}_$n.log"
             else
-                [ "$rc" -eq 124 ] && printf '\n[verify] timeout 120s (rc=124)\n' >> "$LOGDIR/Lv${lv}_$n.log"
+                [ "$rc" -eq 124 ] && printf '\n[verify] timeout %ss (rc=124)\n' "$STAGE_TIMEOUT" >> "$LOGDIR/Lv${lv}_$n.log"
                 # 失敗した回のログを残す（T49。次の回で上書きされないように名前を分ける）
                 mv "$LOGDIR/Lv${lv}_$n.log" "$LOGDIR/Lv${lv}_fail_$(date +%H%M%S)_$n.log"
             fi
@@ -256,16 +279,16 @@ if [ "$quick" -eq 0 ]; then
         fail=$((fail + 1))
     fi
     for lv in $_flaky_small; do
-        marker=$("$PY" -c "from levels_armhf import LEVELS; print(LEVELS['Lv$lv']['marker'] or '')" 2>/dev/null)
+        marker=$(marker_of "Lv$lv")
         if [ -z "$marker" ]; then
             printf 'FAIL Lv%s (台帳から marker を取れない)\n' "$lv"
             fail=$((fail + 1))
             continue
         fi
-        want=$("$PY" -c "from levels_armhf import LEVELS; print(LEVELS['Lv$lv']['flaky'])")
+        want=$(flaky_of "Lv$lv")
         ok=0
         for _ in $(seq 1 "$want"); do
-            out=$(timeout 180 "$PY" exploit_armhf.py --level="Lv$lv" 2>&1); rc=$?
+            out=$(timeout "$STAGE_TIMEOUT" "$PY" exploit_armhf.py --level="Lv$lv" 2>&1); rc=$?
             if [ "$rc" -eq 0 ] && printf '%s' "$out" | has_marker_str "$marker"; then
                 ok=$((ok + 1))
             fi
@@ -292,7 +315,7 @@ done
 if [ "$assert_skips" -eq 1 ]; then
     echo "== SKIP の根拠を確認（EXPECTED_SKIPS: $EXPECTED_SKIPS） =="
     for _lv in $EXPECTED_SKIPS; do
-        bin=$("$PY" -c "from levels_armhf import LEVELS; print(LEVELS.get('Lv$_lv', {}).get('binary', ''))" 2>/dev/null)
+        bin=$(binary_of "Lv$_lv")
         if [ -z "$bin" ] || [ ! -x "$bin" ]; then
             echo "FAIL Lv$_lv: 対象バイナリ (${bin:-不明}) が無い → SKIP の根拠にならない"
             fail=$((fail + 1))
@@ -313,6 +336,11 @@ if [ "$assert_skips" -eq 1 ]; then
             ;;
         esac
     done
+fi
+
+if ! "$PY" tools/readme_facts.py --arch armhf; then
+    echo "FAIL: README の数値がバイナリとずれている（tools/readme_facts.py --arch armhf）"
+    fail=$((fail + 1))
 fi
 
 "$PY" tools/report_timings.py "$LOGDIR/timings.tsv" --warn-sec 60 || true

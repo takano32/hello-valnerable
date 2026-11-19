@@ -37,21 +37,21 @@ def main():
 
     master_fd, slave_fd = pty.openpty()
     set_tty_canonical(slave_fd)   # ^D を EOF として使う（raw だと read が 0 を返さない）
-    p = subprocess.Popen(argv(BIN), stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, close_fds=True)
+    p = subprocess.Popen(argv(BIN), stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, close_fds=True, start_new_session=True)
     # 親は slave を持たない。持ち続けると子が死んでも master に EOF/EIO が来ず、
     # read_for が自分のタイムアウトまで待ってしまう（実測: 子の死後 180 秒 blocked）。
     os.close(slave_fd)
     try:
         os.write(master_fd, payload)
-        time.sleep(0.1)
+        time.sleep(0.05)
         os.write(master_fd, b"\x04")    # payload を scanf に渡す
-        time.sleep(0.1)
-        read_for(master_fd, 0.2)
+        time.sleep(0.05)
+        read_for(master_fd, 0.15)
         os.write(master_fd, b"\x04")    # EOF → main ret → ret → win()
-        time.sleep(0.3)
+        time.sleep(0.15)
         os.write(master_fd, f"id;hostname;echo${{IFS}}{stage_marker(7)}${{IFS}}OK\n".encode())
-        time.sleep(0.4)
-        out = read_for(master_fd, 0.6)
+        time.sleep(0.1)
+        out = read_for(master_fd, 0.6, stop_on=b" OK\n")
     finally:
         reap(p)
         os.close(master_fd)

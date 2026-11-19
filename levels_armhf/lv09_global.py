@@ -17,12 +17,9 @@ MARKER = stage_marker(9).encode()
 def run() -> bool:
     results = []
     for size in (300, 4096):
-        io = spawn("hello_armhf_global")
-        io.sendline(b"A" * size)
-        io.shutdown("send")
-        out = io.recvall(timeout=8)
-        rc = io.poll()
-        io.close()
+        out, rc = send_and_collect(
+            spawn("hello_armhf_global"), b"A" * size, timeout=8.0, decode=False, block=False
+        )
         ok = rc == 0 and f"len={size}".encode() in out
         log.info(f"{size} バイト → len={size} / exit {rc}（クラッシュしない: {ok}）")
         results.append(ok)
@@ -30,5 +27,14 @@ def run() -> bool:
     if not all(results):
         log.failure("グローバル変数の溢れで落ちてしまった（.bss の後ろを壊している）")
         return False
+
+    # 陰性対照: スタック配列＋canary の `hello_armhf_prot` に同じ 300 バイトを流すと SIGABRT (-6) になる（T353）。
+    ctrl_out, ctrl_rc = send_and_collect(spawn("hello_armhf_prot"), b"A" * 300, timeout=8, decode=False, block=True)
+    aborted = ctrl_rc == -6 and b"stack smashing" in ctrl_out
+    log.info(f"対照 hello_armhf_prot（スタック+canary）300 バイト → rc={ctrl_rc} stack smashing={aborted}")
+    if not aborted:
+        log.failure(f"対照の hello_armhf_prot が canary abort しなかった（rc={ctrl_rc}）")
+        return False
+
     print(MARKER.decode())
     return True

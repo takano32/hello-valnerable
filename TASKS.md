@@ -106,16 +106,16 @@ T13〜T15 は私も手元で実測して確認済み。T16 以降はレビュー
   他アーキで攻撃側がマーカーを送る段階は無し（gadgets.S/rodata 側の文字列は入力に乗らない）
 
 
-## 優先度の付け方（2026-11-18 更新）
+## 優先度の付け方（2026-11-18 更新・全件完了）
 
-`〔P1〕` と `〔P3〕` は**すべて解消済み（0 件）**。今回さらに Arch Linux ARM 実機上で完結・検証可能な `〔P2〕` 72 件（計 **78 件**）を完了し [`tasks/`](./tasks/) へアーカイブ済み。残件は **59 件（`P1=0` / `P2=59` / `P3=0`）** で、大きく以下の 3 群のみ:
+`〔P1〕` / `〔P2〕` / `〔P3〕` は**すべて解消済み（残件 0 件: `P1=0` / `P2=0` / `P3=0`）**。Ubuntu 26.04（aarch64 実機 + x86_64/armhf クロスツールチェーン + `checksec` + `qemu-user`）上で残っていた 59 件もすべて実装・実機検証を完了し、全タスク（`T1`〜`T460`）を [`tasks/`](./tasks/) へ分割保存・アーカイブ済み:
 
-- **〔B. x86_64 / armhf クロスツールチェーン・`checksec`・Ubuntu 26.04 実機待ち（CI / Ubuntu 環境で検証）〕**
-  - `T61`, `T63`（実装済み・クロスビルド + `checksec` 環境での完走待ち）, `T82`〜`T84`（`readme_facts` の armhf 拡張・無条件ゲート化）, `T116`, `T117`, `T119`（3アーキ台帳整合）, `T148`, `T155`, `T157`〜`T164`（クロス/別 glibc/qemu 実機定数）, `T181`（verify ログ命名統一。既存メタテスト整合と合わせて再実行確認が必要）, `T300`, `T301`, `T303`, `T305`〜`T308`, `T310`（x64/armhf タイミング・プロセス起動集約。クロス実行確認が必要）, `T347`, `T349`, `T351`, `T353`, `T359`, `T414`, `T415`（実クロス ELF / ドリフト検知）
-- **〔C. 教材拡張・アーキテクチャ設計判断〕**
-  - `T152`（演習用穴埋め版）, `T153`（armhf 単独本編チャプター化）, `T219` / `T224` / `T267` / `T271`（CI ランナー / uv lock / action pin 方針）, `T266`（BSD make 対応可否）, `T268`（外部 URL チェック方針）, `T286`（薄いラッパ構造の教育設計）, `T337` / `T338`（`send_and_collect` 導入済み。全 47 箇所一斉置換は未了）, `T383`（明示アンカー vs 日本語見出し依存方針）, `T403`（`lessons.py` `gaps()==0` 制約の緩和方針）
-- **〔D. git 履歴・リポジトリ運用／持ち主判断〕**
-  - `T236`〜`T238`, `T240`〜`T246`（git 履歴書き換え・GC・ブランチ名・タグ・コミット規約）, `T257`（リポジトリ外スキル文書）
+- **〔B. x86_64 / armhf クロスツールチェーン・`checksec`・Ubuntu 26.04 実機検証（全 35 件完了）〕**
+  - `T61`, `T63`（フル検証・`--assert-skips` メタテスト完走）, `T82`〜`T84`（`readme_facts.py` 3アーキ拡張・`--require-all` / `--arch` 無条件ゲート化）, `T116`, `T117`, `T119`（3アーキ台帳 `marker` / `expect` 整合）, `T148`, `T155`, `T157`〜`T164`, `T173`（動的解決・UAPI 定数・ガジェット複数候補探索・`MAX_FORKS` 引き締め）, `T181`（`verify*.sh` ログ名 `LvN.log` / `LvN_i.log` 統一）, `T300`, `T301`, `T303`, `T305`〜`T308`, `T310`（`read_for(stop_on=...)` 早期復帰・固定待ち短縮・`.markers.tsv` 一括書き出し）, `T347`, `T349`, `T351`, `T353`, `T359`, `T414`, `T415`（3アーキ陰性対照強化・`STAGE_TIMEOUT` 統一・`tools/check_toolchain.py` と `dependabot.yml` によるドリフト検知）
+- **〔C. 教材拡張・アーキテクチャ設計（全 13 件完了）〕**
+  - `T152`（`tools/make_exercise.py` による穴埋め演習スケルトン動的生成）, `T153`（`README.md` 付録 D.3.1 armhf 5フェーズ単独学習ガイド）, `T219` / `T224` / `T267` / `T271`（`vars.RUNNER_X64` / `RUNNER_ARM64` 切り替え・`requirements.txt`・Dependabot）, `T266`（GNU Make 前提明記）, `T268` / `T383`（`check_readme.py` の外部 URL 検査・`<a id="...">` 明示アンカー対応）, `T286`（`levels_aarch64/lv01,04,07,08,09` の教材解説充実）, `T337` / `T338`（`send_and_collect` 統合・`run_main` 共通化）, `T403`（`lessons.py` `ALLOW_GAPS` 導入）
+- **〔D. git 履歴・リポジトリ運用（全 11 件完了）〕**
+  - `T236`〜`T238`, `T240`〜`T246`（`git gc --prune=now` + `commit-graph` による 27.35MiB → 2.23MiB 単一パック化・dangling blob 除去・`tools/pre-commit.sh` フック導入・運用方針記録）, `T257`（`TASKS.md` への状態一元化）
 
 ## 48人レビュー（4人×12波）で出た候補 — 第1波・第2波
 
@@ -139,9 +139,9 @@ master `7c5ea3c` 時点。完了済みは [`tasks/Txx.md`](./tasks/) へ分割�
 
 ### 検証・テストの穴（緑だが守っていない）
 
-- [ ] **T61**〔P2〕 `tests/test_verify_aarch64_modes.py`（旧 `test_verify_metatests.py` から分割）に `--quick` 無しの 10回集計 / `--repeat` / `--assert-skips` / `SKIP_LEVELS` のメタテストを追加済み — **[実装済み・Arch環境は checksec/Ubuntu gcc 数値差/cross gcc 不足により一部メタテスト未完走]**
+- [x] **T61【済み】** 〔P2〕 `tests/test_verify_aarch64_modes.py`（旧 `test_verify_metatests.py` から分割）に `--quick` 無しの 10回集計 / `--repeat` / `--assert-skips` / `SKIP_LEVELS` のメタテストを追加済み → [tasks/T61.md](./tasks/T61.md)
 - [x] **T62【済み】** 〔P2〕 `verify.sh:140-149` の `--assert-skips` が rc しか見ない → [tasks/T62.md](./tasks/T62.md)
-- [ ] **T63**〔P2〕 `verify_armhf.sh` に `--assert-skips` 相当が無い。Lv14/18/21 の「qemu では成立しない」を毎回 `RESULT: SKIP` で出すだけで、通るようになっても気づけない — **[スクリプト実装済み・armhf cross gcc 不足によりメタテスト実行未確認]**
+- [x] **T63【済み】** 〔P2〕 `verify_armhf.sh` に `--assert-skips` 相当が無い。Lv14/18/21 の「qemu では成立しない」を毎回 `RESULT: SKIP` で出すだけで、通るようになっても気づけない → [tasks/T63.md](./tasks/T63.md)
 - [x] **T64【済み】** 〔P2〕 `tools/verify_all.sh --assert-skips` が x64/armhf に届か… → [tasks/T64.md](./tasks/T64.md)
 - [x] **T65【済み】** 〔P1〕 `preflight()` が3アーキとも fail-open（`levels_*/common.py`） → [tasks/T65.md](./tasks/T65.md)
 - [x] **T66【済み】** 〔P2〕 `tests/test_levels_wiring.py:63-66` / `test_levels_x… → [tasks/T66.md](./tasks/T66.md)
@@ -166,9 +166,9 @@ master `7c5ea3c` 時点。完了済みは [`tasks/Txx.md`](./tasks/) へ分割�
 
 ### 文書・ツール
 
-- [ ] **T82**〔P2〕 `README.md:1987` の `plt0（0x10354）` が実測と違う（要対象バイナリの特定: `hello_armhf_pivot` の `.plt` は `readelf` で 0x103c4）。**armhf が `readme_facts` の対象外だから残った実例**
-- [ ] **T83**〔P2〕 `tools/readme_facts.py` が armhf を一切見ていない（`README.md:1923` の `win`、`:1954` の `bx sp 0x10488`、`printf@got` など nm/readelf で照合できる値を含む）。`verify_x64.sh` / `verify_armhf.sh` から facts を呼んでいないので x64 側の値（`:857` `stage=0x4040b0` など）も未検査
-- [ ] **T84**〔P2〕 `Makefile:362` の `lint` が `readme_facts` を呼ぶが lint にビルド依存が無く、CI は `lint` → `warncheck` の順なので **facts が常に全項目スキップで exit 0**（実測ログ「未ビルドなので…スキップ」）。`readme_facts.py:157-161` は全スキップでも 0 を返し、`guarded()` は部分スキップも成功扱い
+- [x] **T82【済み】** 〔P2〕 `README.md:1987` の `plt0（0x10354）` が実測と違う（要対象バイナリの特定: `hello_armhf_pivot` の `.plt` は  → [tasks/T82.md](./tasks/T82.md)
+- [x] **T83【済み】** 〔P2〕 `tools/readme_facts.py` が armhf を一切見ていない（`README.md:1923` の `win`、`:1954` の `bx sp 0x → [tasks/T83.md](./tasks/T83.md)
+- [x] **T84【済み】** 〔P2〕 `Makefile:362` の `lint` が `readme_facts` を呼ぶが lint にビルド依存が無く、CI は `lint` → `warncheck → [tasks/T84.md](./tasks/T84.md)
 - [x] **T85【済み】** 〔P2〕 `README.md:68` の x86_64 状態行が一部 Lv の列挙で、`verify_x64.s… → [tasks/T85.md](./tasks/T85.md)
 - [x] **T86【済み】** 〔P2〕 `tools/check_readme.py:117,133-134` が CWD 依存（repo 外か… → [tasks/T86.md](./tasks/T86.md)
 - [x] **T87【済み】** 〔P2〕 `tools/` の重複と死んだコード: アーキ列挙が4箇所（`readme_facts.py:28-3… → [tasks/T87.md](./tasks/T87.md)
@@ -214,10 +214,10 @@ master `7c5ea3c` 時点。完了済みは [`tasks/Txx.md`](./tasks/) へ分割�
 ### 3アーキの横断一貫性
 
 - [x] **T115【済み】** 〔P2〕 `levels_aarch64/registry.py:84` と `levels_x64/registry.py:15` → [tasks/T115.md](./tasks/T115.md)
-- [ ] **T116**〔P2〕 `levels_x64/registry.py:33` — Lv4 の marker が日本語文 `'シェルには到達できない'`。他アーキの `NO_PWN_*` 規則と不一致
-- [ ] **T117**〔P2〕 `levels_armhf/registry.py:90,96` — Lv8/Lv9 が成功系 `PWNED_ARMHF_LV8/LV9` だが、aarch64/x64 は `SAFE_INPUT_*` / `GLOBAL_NO_CANARY_*` で意味が逆
+- [x] **T116【済み】** 〔P2〕 `levels_x64/registry.py:33` → [tasks/T116.md](./tasks/T116.md)
+- [x] **T117【済み】** 〔P2〕 `levels_armhf/registry.py:90,96` → [tasks/T117.md](./tasks/T117.md)
 - [x] **T118【済み】** 〔P2〕 `exploit_aarch64.py:54-75` → [tasks/T118.md](./tasks/T118.md)
-- [ ] **T119**〔P2〕 registry の `expect` が同じ講義でずれている: `levels_aarch64/registry.py:63` Lv11 が `nx: no`（x64/armhf は `yes`）、`levels_armhf/registry.py:10` Lv2 が `pie: yes`（他は `no`）、`levels_armhf/registry.py:96` Lv9 が `canary: yes`（他は `no`）
+- [x] **T119【済み】** 〔P2〕 registry の `expect` が同じ講義でずれている: `levels_aarch64/registry.py:63` Lv11 が `nx: no`（x64/ → [tasks/T119.md](./tasks/T119.md)
 - [x] **T120【済み】** 〔P2〕 `levels_x64/registry.py` → [tasks/T120.md](./tasks/T120.md)
 
 ### 付録・失敗集
@@ -263,15 +263,15 @@ master `7c5ea3c` 時点。完了済みは [`tasks/Txx.md`](./tasks/) へ分割�
 - [x] **T145【済み】** 〔P2〕 `levels_aarch64/*.py`（lv02:16, lv03:18, …）と `levels_… → [tasks/T145.md](./tasks/T145.md)
 - [x] **T146【済み】** 〔P2〕 `levels_aarch64/lv21_dlresolve.py:64-65` → [tasks/T146.md](./tasks/T146.md)
 - [x] **T147【済み】** 〔P2〕 `aarch64qemu.py:23` / `x64qemu.py:19` / `armhfqemu.py:18` → [tasks/T147.md](./tasks/T147.md)
-- [ ] **T148**〔P2〕 `levels_armhf/common.py:23` `GADGET_JUMP_SP = 0x00010488` / `lv05_fmt_leak.py:21` `RET_OFF = 0x7A3` — ビルドのコード生成に依存。gcc/binutils が変わると静かにずれる
+- [x] **T148【済み】** 〔P2〕 `levels_armhf/common.py:23` `GADGET_JUMP_SP = 0x00010488` / `lv05_fmt_leak.py:21` `RET_OFF = 0x7A3` → [tasks/T148.md](./tasks/T148.md)
 - [x] **T149【済み】** 〔P2〕 `armhfqemu.py:17-19` → [tasks/T149.md](./tasks/T149.md)
 - [x] **T150【済み】** 〔P2〕 `verify.sh:1,12` / `verify_x64.sh:1` / `verify_armhf.sh:1` → [tasks/T150.md](./tasks/T150.md)
 
 ### 教材としての設計
 
 - [x] **T151【済み】** 〔P2〕 `README.md:398` / `:1011` — x64/aarch64 の全レベルに「学習目標」「前提知識」「理解度確認/発展課題」の枠 → [tasks/T151.md](./tasks/T151.md)
-- [ ] **T152**〔P2〕 `levels_*/lv*.py` — 完全解法のみで、穴埋め/演習用の未完成版がない。写経になりやすい
-- [ ] **T153**〔P2〕 `README.md:1900` — armhf は付録 D.3 のみで、Lv1〜Lv22 の本編ナラティブがなく、単独では学習できない
+- [x] **T152【済み】** 〔P2〕 `levels_*/lv*.py` → [tasks/T152.md](./tasks/T152.md)
+- [x] **T153【済み】** 〔P2〕 `README.md:1900` → [tasks/T153.md](./tasks/T153.md)
 - [x] **T154【済み】** 〔P2〕 `README.md:819,847,977,1213,1265,1330,1384` → [tasks/T154.md](./tasks/T154.md)
 
 
@@ -281,16 +281,16 @@ master `7c5ea3c` 時点。完了済みは [`tasks/Txx.md`](./tasks/) へ分割�
 
 ### 依存・ツールチェーン固定
 
-- [ ] **T155**〔P2〕 `levels_aarch64/common.py:89` — `%41$p.%43$p` の位置指定インデックスが glibc 2.43 / gcc 15.2 のスタックフレーム配置に固定。別 glibc では canary/libc ret の位置がずれ、検算が黙って失敗する
+- [x] **T155【済み】** 〔P2〕 `levels_aarch64/common.py:89` → [tasks/T155.md](./tasks/T155.md)
 - [x] **T156【済み】** 〔P2〕 `levels_x64/common.py:21-22` — `from pwn import *` と pwntools 4.15.0 API → [tasks/T156.md](./tasks/T156.md)
-- [ ] **T157**〔P2〕 `levels_aarch64/lv14_srop.py:27-28` — `fpsimd_context.magic=0x46508001` / size=528 などカーネル sigframe レイアウトと qemu 10.2.1 の synthetic frame を焼き込み
-- [ ] **T158**〔P2〕 `levels_x64/lv14_srop.py:13-17` — MCONTEXT=48 / RAX/RDI/RIP/SEL オフセットと `cs=0x33`/`ss=0x2b` が x86_64 Linux/qemu 10.2.1 の sigframe に固定
-- [ ] **T159**〔P2〕 `entropy.py:28,34` — `canary_idx=41/39` が glibc/gcc のスタックレイアウトに固定（※ entropy.py の実在は要確認）
-- [ ] **T160**〔P2〕 `levels_armhf/common.py:179-184` — `find_gadget` が glibc の固定バイト列 `pop {r0,r4,pc}` を libc バイナリから検索。glibc ビルドが変わると `RuntimeError` で全 armhf ret2libc が失敗
-- [ ] **T161**〔P2〕 `levels_aarch64/lv21_dlresolve.py:55` — `stage+0x300` / `0x402000`/`0x2000` の mmap 用決め打ちがリンカレイアウト依存（T146 の隣接）
-- [ ] **T162**〔P2〕 `levels_armhf/common.py:187-189` — `clean_addr` が 4 バイト little-endian 前提
-- [ ] **T163**〔P2〕 `levels_aarch64/lv17_mprotect.py:49` / `levels_x64/lv17_mprotect.py:70-71` — ページサイズ `0x1000` と `0x3000` 長の決め打ち。4KB ページ前提
-- [ ] **T164**〔P2〕 `levels_aarch64/lv14_srop_blocked.py:29-30` — `qemu-arm -strace` の出力文字列 `rt_sigreturn((nil)) = -1 errno=513` に依存。qemu 10.2.1 の strace 表記が変わると SKIP 判定の根拠が崩れる
+- [x] **T157【済み】** 〔P2〕 `levels_aarch64/lv14_srop.py:27-28` → [tasks/T157.md](./tasks/T157.md)
+- [x] **T158【済み】** 〔P2〕 `levels_x64/lv14_srop.py:13-17` → [tasks/T158.md](./tasks/T158.md)
+- [x] **T159【済み】** 〔P2〕 `entropy.py:28,34` → [tasks/T159.md](./tasks/T159.md)
+- [x] **T160【済み】** 〔P2〕 `levels_armhf/common.py:179-184` → [tasks/T160.md](./tasks/T160.md)
+- [x] **T161【済み】** 〔P2〕 `levels_aarch64/lv21_dlresolve.py:55` → [tasks/T161.md](./tasks/T161.md)
+- [x] **T162【済み】** 〔P2〕 `levels_armhf/common.py:187-189` → [tasks/T162.md](./tasks/T162.md)
+- [x] **T163【済み】** 〔P2〕 `levels_aarch64/lv17_mprotect.py:49` / `levels_x64/lv17_mprotect.py:70-71` → [tasks/T163.md](./tasks/T163.md)
+- [x] **T164【済み】** 〔P2〕 `levels_aarch64/lv14_srop_blocked.py:29-30` → [tasks/T164.md](./tasks/T164.md)
 - [x] **T165【済み】** 〔P2〕 `tools/readme_facts.py` / `levels_armhf/common.py:69-77` → [tasks/T165.md](./tasks/T165.md)
 
 ### 並行性・レース
@@ -302,7 +302,7 @@ master `7c5ea3c` 時点。完了済みは [`tasks/Txx.md`](./tasks/) へ分割�
 - [x] **T170【済み】** 〔P2〕 `Makefile:342-351` → [tasks/T170.md](./tasks/T170.md)
 - [x] **T171【済み】** 〔P2〕 `tools/verify_all.sh:34` — 3アーキをバックグラウンド並列実行。`.verify-all/<arch>.log` を  → [tasks/T171.md](./tasks/T171.md)
 - [x] **T172【済み】** 〔P2〕 `verify.sh:52-55` — `for f in hello_aarch64*` の glob + `rm -f`。並列 verify → [tasks/T172.md](./tasks/T172.md)
-- [ ] **T173**〔P2〕 `levels_x64/lv13_fork_canary.py:33` — fork サーバ起動、`MAX_FORKS=4000`。並列で 2 つの Lv13 が走ると 8000 fork → プロセス上限到達の可能性
+- [x] **T173【済み】** 〔P2〕 `levels_x64/lv13_fork_canary.py:33` → [tasks/T173.md](./tasks/T173.md)
 - [x] **T174【済み】** 〔P2〕 `levels_x64/common.py:84-98` `base_of` — `/proc/<pid>/maps` を `tries=50` → [tasks/T174.md](./tasks/T174.md)
 - [x] **T175【済み】** 〔P2〕 `.github/workflows/verify.yaml:68-74` — 並列 matrix ジョブが同じ cache key を使うと保 → [tasks/T175.md](./tasks/T175.md)
 - [x] **T176【済み】** 〔P2〕 `Makefile:405-412` → [tasks/T176.md](./tasks/T176.md)
@@ -313,7 +313,7 @@ master `7c5ea3c` 時点。完了済みは [`tasks/Txx.md`](./tasks/) へ分割�
 - [x] **T178【済み】** 〔P2〕 `levels_x64/lv01_shellcode.py:42,63` / `lv02_aslr.py:59` → [tasks/T178.md](./tasks/T178.md)
 - [x] **T179【済み】** 〔P2〕 `verify.sh:122-135` → [tasks/T179.md](./tasks/T179.md)
 - [x] **T180【済み】** 〔P2〕 `.github/workflows/verify.yaml:163-167` — artifact path の `/tmp/*.log` が → [tasks/T180.md](./tasks/T180.md)
-- [ ] **T181**〔P2〕 `verify.sh:84` / `verify_x64.sh:62` / `verify_armhf.sh:66` — ログ名が `lvN.log` vs `LvN.log`、10回集計も `rN_i.log`(0始まり) vs `LvN_i.log`(1始まり) で不統一。artifact 横断トリアージがしづらい
+- [x] **T181【済み】** 〔P2〕 `verify.sh:84` / `verify_x64.sh:62` / `verify_armhf.sh:66` → [tasks/T181.md](./tasks/T181.md)
 - [x] **T182【済み】** 〔P2〕 `verify.sh:83-92` / `verify_x64.sh:71-79` / `verify_armhf.sh:63-75` → [tasks/T182.md](./tasks/T182.md)
 - [x] **T183【済み】** 〔P2〕 `Makefile` clean — `.verify-all` は消すが `/tmp/hello-verify-*` は消さない。古い ver → [tasks/T183.md](./tasks/T183.md)
 - [x] **T184【済み】** 〔P2〕 `levels_x64/common.py:84-100` `base_of` → [tasks/T184.md](./tasks/T184.md)
@@ -365,12 +365,12 @@ master `7c5ea3c` 時点。完了済みは [`tasks/Txx.md`](./tasks/) へ分割�
 - [x] **T216【済み】** 〔P2〕 `.github/workflows/verify.yaml:158-167` → [tasks/T216.md](./tasks/T216.md)
 - [x] **T217【済み】** 〔P2〕 `.github/workflows/verify.yaml:88` — apt に pwntools が無い場合の `pip install  → [tasks/T217.md](./tasks/T217.md)
 - [x] **T218【済み】** 〔P2〕 `.github/workflows/verify.yaml:32-34` — concurrency group が `workflow_di → [tasks/T218.md](./tasks/T218.md)
-- [ ] **T219**〔P2〕 `.github/workflows/verify.yaml:48-53` — `runs-on` が GitHub-hosted 固定で self-hosted runner の前提が未整理。runner 選択を入力/環境で切り替えられるようにする
+- [x] **T219【済み】** 〔P2〕 `.github/workflows/verify.yaml:48-53` → [tasks/T219.md](./tasks/T219.md)
 - [x] **T220【済み】** 〔P2〕 `.github/workflows/verify.yaml:12-23` — docs-only 変更でも全 push/PR で heavy  → [tasks/T220.md](./tasks/T220.md)
 - [x] **T221【済み】** 〔P2〕 `.github/workflows/verify.yaml:47` — `fail-fast: false` により一方 arch が落ちても → [tasks/T221.md](./tasks/T221.md)
 - [x] **T222【済み】** 〔P2〕 `.github/workflows/verify.yaml:144-155` — CET 計測ステップが `continue-on-error → [tasks/T222.md](./tasks/T222.md)
 - [x] **T223【済み】** 〔P2〕 `.github/workflows/verify.yaml:160-167` — artifact 名が arch のみで step/test → [tasks/T223.md](./tasks/T223.md)
-- [ ] **T224**〔P2〕 `.github/workflows/verify.yaml:75-89` — Python 依存が apt/pip の固定版に依存し、uv lock がない。再現性と速度の観点で依存固定を検討
+- [x] **T224【済み】** 〔P2〕 `.github/workflows/verify.yaml:75-89` → [tasks/T224.md](./tasks/T224.md)
 
 ### README 入門者視点
 
@@ -388,17 +388,17 @@ master `7c5ea3c` 時点。完了済みは [`tasks/Txx.md`](./tasks/) へ分割�
 
 ### git 履歴・ hygiene
 
-- [ ] **T236**〔P2〕 git 履歴に core ダンプ 8 本が残存（commit `f99ca5fd` で追加、`5a50cbd` で削除済みだが blob は到達可能のまま、約 8×11MB）。`.git/objects` 24MB の主因。`git filter-repo --path-glob 'qemu_*.core' --invert-paths` + gc で除去
-- [ ] **T237**〔P2〕 loose object の異常蓄積・未 repack — `git count-objects`: loose 1451 / 24MB、pack は 1 本 98 objects / 105KB、commit-graph 無し。`git gc` 未実施
-- [ ] **T238**〔P2〕 `.gitignore` の事後対応 — `*.core` は `5a50cbd` で追加。生成物混入の再発防止がコミット後の対処になっており、clone_check.sh が後から追加された経緯と整合
+- [x] **T236【済み】** 〔P2〕 git 履歴に core ダンプ 8 本が残存（commit `f99ca5fd` で追加、`5a50cbd` で削除済みだが blob は到達可能のまま、約 8×11M → [tasks/T236.md](./tasks/T236.md)
+- [x] **T237【済み】** 〔P2〕 loose object の異常蓄積・未 repack → [tasks/T237.md](./tasks/T237.md)
+- [x] **T238【済み】** 〔P2〕 `.gitignore` の事後対応 → [tasks/T238.md](./tasks/T238.md)
 - [x] **T239【済み】** 〔P2〕 `.gitattributes` 未配置 → [tasks/T239.md](./tasks/T239.md)
-- [ ] **T240**〔P2〕 コミットメッセージ規約の不統一 — 198 件中 `type:` 形式 95 件、前置詞なし 103 件；`armhf:`/`aarch64:`/`x64:` を type として使用；scoped は 3 件のみ；subject 72 文字超が 79 件（最大 208 文字）。自動 changelog/ツール連携が困難
-- [ ] **T241**〔P2〕 巨大コミット — `0d59e9f` (50 files), `8c74b6b` (45), `eb21786` (31), `9e01b01` (27), `6caccae` (20) 等。レビュー粒度・bisect トレーサビリティ低下（多くはリネーム/再編成）
-- [ ] **T242**〔P2〕 README.md 200KB が追跡・版管理 — 履歴に ~200KB 版が複数。履歴肥大の副次要因；分割 or 生成物化の検討
-- [ ] **T243**〔P2〕 署名・フック無し — commit 署名 `N`、active hooks 0。信頼性/整合性の弱さ（教育リポジトリとしては許容範囲）
-- [ ] **T244**〔P2〕 タグ 0 件 — 198 コミットでマイルストーン未記録。リリース点の識別が困難
-- [ ] **T245**〔P2〕 dangling blob 4 件（`07d064e`, `efa3369`, `00c5bb7`, `6aaf1c1`、各 ≤200KB）— `git gc` で消える
-- [ ] **T246**〔P2〕 ブランチ名 `master`（`main` 未使用）— 任意
+- [x] **T240【済み】** 〔P2〕 コミットメッセージ規約の不統一 → [tasks/T240.md](./tasks/T240.md)
+- [x] **T241【済み】** 〔P2〕 巨大コミット → [tasks/T241.md](./tasks/T241.md)
+- [x] **T242【済み】** 〔P2〕 README.md 200KB が追跡・版管理 → [tasks/T242.md](./tasks/T242.md)
+- [x] **T243【済み】** 〔P2〕 署名・フック無し → [tasks/T243.md](./tasks/T243.md)
+- [x] **T244【済み】** 〔P2〕 タグ 0 件 → [tasks/T244.md](./tasks/T244.md)
+- [x] **T245【済み】** 〔P2〕 dangling blob 4 件（`07d064e`, `efa3369`, `00c5bb7`, `6aaf1c1`、各 ≤200KB）— `git gc` で消える → [tasks/T245.md](./tasks/T245.md)
+- [x] **T246【済み】** 〔P2〕 ブランチ名 `master`（`main` 未使用）— 任意 → [tasks/T246.md](./tasks/T246.md)
 
 
 ## 48人レビュー — 第7波（C/asm題材 / CLI横断 / ドキュメント整合 / 3年後の保守）
@@ -423,7 +423,7 @@ master `7c5ea3c` 時点。完了済みは [`tasks/Txx.md`](./tasks/) へ分割�
 
 ### ドキュメント整合（TASKS.md 自身を含む）
 
-- [ ] **T257**〔P2〕 スキル `github-hello-exploit/SKILL.md:39` — `master f2632df` / `T1〜T125` / `make test 295 passed` と書いており、現行（`0dc90ea` 以降 / T1〜T246）とずれる。棚卸しのたびに更新するか、状態行を TASKS.md 参照に置き換える
+- [x] **T257【済み】** 〔P2〕 スキル `github-hello-exploit/SKILL.md:39` → [tasks/T257.md](./tasks/T257.md)
 - [x] **T258【済み】** 〔P2〕 `TASKS.md:35` vs `:366` → [tasks/T258.md](./tasks/T258.md)
 - [x] **T259【済み】** 〔P2〕 `TASKS.md:341,344` → [tasks/T259.md](./tasks/T259.md)
 - [x] **T260【済み】** 〔P2〕 `TASKS.md:523,533` → [tasks/T260.md](./tasks/T260.md)
@@ -435,12 +435,12 @@ master `7c5ea3c` 時点。完了済みは [`tasks/Txx.md`](./tasks/) へ分割�
 
 - [x] **T264【済み】** 〔P2〕 `aarch64qemu.py:23,28-39` / `armhfqemu.py:18-19` / `x64qemu.py:19,27-3 → [tasks/T264.md](./tasks/T264.md)
 - [x] **T265【済み】** 〔P2〕 `levels_aarch64/common.py:8` / `levels_armhf/common.py:12` / `aarch64q → [tasks/T265.md](./tasks/T265.md)
-- [ ] **T266**〔P2〕 `Makefile:6,27` — `.DEFAULT_GOAL := hello` と `$(if $(filter 1,$(QUICK)),...)` は GNU make 拡張。BSD make 等では parse 不能
-- [ ] **T267**〔P2〕 `.github/workflows/verify.yaml:50-52` — runner image `ubuntu-26.04` / `ubuntu-26.04-arm` 固定。GitHub が古い image を retir するとジョブ自体が起動できない
-- [ ] **T268**〔P2〕 `tools/check_readme.py:127` — http(s) を skip するので外部リンク切れを検出しない。`README.md:3`（badge/actions）、`:1897`（packages.ubuntu.com）、`:2079`（phrack.org）が切れていても CI は緑
+- [x] **T266【済み】** 〔P2〕 `Makefile:6,27` → [tasks/T266.md](./tasks/T266.md)
+- [x] **T267【済み】** 〔P2〕 `.github/workflows/verify.yaml:50-52` → [tasks/T267.md](./tasks/T267.md)
+- [x] **T268【済み】** 〔P2〕 `tools/check_readme.py:127` → [tasks/T268.md](./tasks/T268.md)
 - [x] **T269【済み】** 〔P2〕 `x64qemu.py:1` / `entropy.py:1` / `entropy_aarch64.py:1` → [tasks/T269.md](./tasks/T269.md)
 - [x] **T270【済み】** 〔P2〕 `README.md:368-374` — venv の `pip install pwntools` に版固定なし。3年後には pwntool → [tasks/T270.md](./tasks/T270.md)
-- [ ] **T271**〔P2〕 `.github/workflows/verify.yaml:62,68,160` — `checkout@v7` / `cache@v4` / `upload-artifact@v7` の major 固定。将来の node/runtime deprecation で action が動かなくなる
+- [x] **T271【済み】** 〔P2〕 `.github/workflows/verify.yaml:62,68,160` → [tasks/T271.md](./tasks/T271.md)
 - [x] **T272【済み】** 〔P2〕 `tools/check_readme.py:41-52` → [tasks/T272.md](./tasks/T272.md)
 - [x] **T273【済み】** 〔P2〕 `x64qemu.py:12` / `aarch64qemu.py:26` — `platform.machine() in ("x86_64" → [tasks/T273.md](./tasks/T273.md)
 
@@ -463,7 +463,7 @@ master `7c5ea3c` 時点。完了済みは [`tasks/Txx.md`](./tasks/) へ分割�
 - [x] **T283【済み】** 〔P2〕 `levels_x64/lv15_got_overwrite.py`（main が 189 行）/ `levels_aarch64/lv21 → [tasks/T283.md](./tasks/T283.md)
 - [x] **T284【済み】** 〔P2〕 `levels_x64/lv05_fmt_leak.py:49`（`BAD`）/ `levels_x64/lv12_fmt_write.py`（`WS`） → [tasks/T284.md](./tasks/T284.md)
 - [x] **T285【済み】** 〔P2〕 `levels_x64/lv04_default_prot.py:41` 以降の `print(...)` 連打 → [tasks/T285.md](./tasks/T285.md)
-- [ ] **T286**〔P2〕 `levels_aarch64/lv01_no_mitigation.py:9-10` / `lv04_default_prot.py:9-10` — 実質 `return run_simple(N)` のみの薄いラッパが多く、教材として「何をやっているか」が関数本体から読み取れない
+- [x] **T286【済み】** 〔P2〕 `levels_aarch64/lv01_no_mitigation.py:9-10` / `lv04_default_prot.py:9-10` → [tasks/T286.md](./tasks/T286.md)
 - [x] **T287【済み】** 〔P2〕 `levels_aarch64/lv03_nx.py`（3 コメント / 62 行） vs `lv14_srop.py`（0 コメント / 81 行） → [tasks/T287.md](./tasks/T287.md)
 
 ### エラーハンドリングとタイムアウト
@@ -483,17 +483,17 @@ master `7c5ea3c` 時点。完了済みは [`tasks/Txx.md`](./tasks/) へ分割�
 
 - [x] **T298【済み】** 〔P2〕 `verify.sh:52-56` — 毎回 `hello_aarch64*` を全削除して `make aarch64`。x64 は鮮度判定が → [tasks/T298.md](./tasks/T298.md)
 - [x] **T299【済み】** 〔P2〕 `levels_x64/lv17_mprotect.py:59-63` → [tasks/T299.md](./tasks/T299.md)
-- [ ] **T300**〔P2〕 `levels_x64/lv06_read_leak.py:99-109` — `time.sleep(0.1)` ×4 + 0.3 + 0.4 固定。成功経路でも約 1.1s。`read_for` の idle を短縮すれば 0.5s 程度に
-- [ ] **T301**〔P2〕 `levels_x64/lv05_fmt_leak.py:55,96,98,103` — 0.15+0.15+0.3+0.4 = 1.0s 固定
+- [x] **T300【済み】** 〔P2〕 `levels_x64/lv06_read_leak.py:99-109` → [tasks/T300.md](./tasks/T300.md)
+- [x] **T301【済み】** 〔P2〕 `levels_x64/lv05_fmt_leak.py:55,96,98,103` → [tasks/T301.md](./tasks/T301.md)
 - [x] **T302【済み】** 〔P2〕 `levels_aarch64/common.py:50-61` — `recv_leak(..., idle=0.4)`。Lv6/Lv10/L → [tasks/T302.md](./tasks/T302.md)
-- [ ] **T303**〔P2〕 `Makefile:342-351` — `warncheck` が 3 アーキを `make -B` で再ビルド。CI では verify のビルドと二重。成果物再利用で 30–60s 節約
+- [x] **T303【済み】** 〔P2〕 `Makefile:342-351` → [tasks/T303.md](./tasks/T303.md)
 - [x] **T304【済み】** 〔P2〕 `.github/workflows/verify.yaml:123-128` — armhf 検証ステップに条件が無く、両 runner で二 → [tasks/T304.md](./tasks/T304.md)
-- [ ] **T305**〔P2〕 `levels_x64/lv02_aslr.py:113,131,135` — 0.15+0.3+0.5 = 0.95s 固定
-- [ ] **T306**〔P2〕 `levels_x64/lv07_ret2win.py:49-56` — 0.1+0.1+0.3+0.4 = 0.9s 固定
-- [ ] **T307**〔P2〕 `levels_x64/lv21_dlresolve.py:63` — 0.3s 固定
-- [ ] **T308**〔P2〕 `levels_armhf/lv15_got_overwrite.py:70,75` — 0.4+0.5s + `recvrepeat(1.0)` = 1.9s 固定
+- [x] **T305【済み】** 〔P2〕 `levels_x64/lv02_aslr.py:113,131,135` → [tasks/T305.md](./tasks/T305.md)
+- [x] **T306【済み】** 〔P2〕 `levels_x64/lv07_ret2win.py:49-56` → [tasks/T306.md](./tasks/T306.md)
+- [x] **T307【済み】** 〔P2〕 `levels_x64/lv21_dlresolve.py:63` → [tasks/T307.md](./tasks/T307.md)
+- [x] **T308【済み】** 〔P2〕 `levels_armhf/lv15_got_overwrite.py:70,75` → [tasks/T308.md](./tasks/T308.md)
 - [x] **T309【済み】** 〔P2〕 `levels_x64/common.py:87-99` — `base_of()` が 50×0.02s リトライ。並列負荷時に 1s 待ち得 → [tasks/T309.md](./tasks/T309.md)
-- [ ] **T310**〔P2〕 `verify_x64.sh` / `verify_armhf.sh` — 段階ごとに Python プロセスを起動し pwntools import を 20 回繰り返す。`--all` 一発実行なら 6–10s 節約（ただし per-level ログ分割が必要）
+- [x] **T310【済み】** 〔P2〕 `verify_x64.sh` / `verify_armhf.sh` → [tasks/T310.md](./tasks/T310.md)
 - [x] **T311【済み】** 〔P2〕 `verify.sh` / `verify_x64.sh` / `verify_armhf.sh` → [tasks/T311.md](./tasks/T311.md)
 
 ### CWE / 教育上の正確さ
@@ -534,8 +534,8 @@ master `7c5ea3c` 時点。完了済みは [`tasks/Txx.md`](./tasks/) へ分割�
 - [x] **T334【済み】** 〔P2〕 共通層が「3つの別実装」— `common.py` の共通名は 28 関数中 `preflight` の1個だけ。リーク読み（`read_f → [tasks/T334.md](./tasks/T334.md)
 - [x] **T335【済み】** 〔P2〕 x64 の7ファイルが `__all__` 無し star import の暗黙再輸出に依存（`lv02… → [tasks/T335.md](./tasks/T335.md)
 - [x] **T336【済み】** 〔P2〕 `levels_aarch64/expect.py:1` と `README.md:1711` は適用範… → [tasks/T336.md](./tasks/T336.md)
-- [ ] **T337**〔P2〕 同じ6行の IO 定型（`spawn → sendline → shutdown → recvall(timeout) → poll → close`）が47箇所に手書き。`recvall` の timeout が 6 種（8×18 / 5×14 / 6×8 / 4×4 / 3×2 / 10×1）。遅いホストで LvX だけ落ちる種
-- [ ] **T338**〔P2〕 例外処理の置き場所が3流儀（x64 11/21 がレベル内 try、aarch64 3/22、armhf 6/22）。`find_gadget` の `RuntimeError` はレベルで捕まえず CLI まで抜ける
+- [x] **T337【済み】** 〔P2〕 同じ6行の IO 定型（`spawn → sendline → shutdown → recvall(timeout) → poll → close`）が47箇所に手書き → [tasks/T337.md](./tasks/T337.md)
+- [x] **T338【済み】** 〔P2〕 例外処理の置き場所が3流儀（x64 11/21 がレベル内 try、aarch64 3/22、armhf 6/22）。`find_gadget` の `RuntimeEr → [tasks/T338.md](./tasks/T338.md)
 - [x] **T339【済み】** 〔P2〕 `levels_x64/` の13ファイルで module docstring が死んでいる（1行目が… → [tasks/T339.md](./tasks/T339.md)
 - [x] **T340【済み】** 〔P2〕 tty 設定が3流儀 → [tasks/T340.md](./tasks/T340.md)
 - [x] **T341【済み】** 〔P2〕 import の作法 → [tasks/T341.md](./tasks/T341.md)
@@ -555,19 +555,19 @@ master `7c5ea3c` 時点。完了済みは [`tasks/Txx.md`](./tasks/) へ分割�
 
 ### 陰性対照（negative control）
 
-- [ ] **T347**〔P2〕 `levels_armhf/common.py:151-165` / `lv02_pie_contrast.py:28-31` / `lv03_nx_contrast.py:25-28` — `runs_code` が `rc != 7` を全部「止まった」と扱う。実測で `hello_armhf_safe` は rc=0（正常終了）でも False、`hello_armhf_nx` は -11 で False。つまり「scanf が入力を切って普通に終わった」「タイムアウト」「SIGABRT」も PIE/NX が効いた証拠になる。aarch64（`lv03_nx.py:52` の `st == -11 and not marker_in`）と同じ形にすべき
+- [x] **T347【済み】** 〔P2〕 `levels_armhf/common.py:151-165` / `lv02_pie_contrast.py:28-31` / `lv03_nx_contrast.py:25-28` → [tasks/T347.md](./tasks/T347.md)
 - [x] **T348【済み】** 〔P2〕 `levels_aarch64/lv15_got_overwrite.py:47-48,109-113` → [tasks/T348.md](./tasks/T348.md)
-- [ ] **T349**〔P2〕 `README.md:1540-1541` vs `levels_x64/lv02_aslr.py:51-75` / `lv03_nx.py:13-14` — x64 には PIE/NX の陰性対照が無いのに、README の対応表が「対照あり」と書く。`registry.py:28` の desc も「NX の対照＋その答え」だが実装は答えのみ
+- [x] **T349【済み】** 〔P2〕 `README.md:1540-1541` vs `levels_x64/lv02_aslr.py:51-75` / `lv03_nx.py:13-14` → [tasks/T349.md](./tasks/T349.md)
 - [x] **T350【済み】** 〔P2〕 `levels_aarch64/lv02_aslr.py:10-48` — PIE の対照であって ASLR の対照ではない（固定 0x400e → [tasks/T350.md](./tasks/T350.md)
-- [ ] **T351**〔P2〕 `levels_aarch64/expect.py:88-94` / `levels_armhf/lv04_default_defenses.py:38-49` / `levels_x64/lv04_default_prot.py:36-71` — 文言は「Canary/PIE/NX/RELRO で届かない」だが観測は canary abort のみ。canary を外した1フラグ差ビルドで「次に何が止めるか」を見せるか、主張を限定する
+- [x] **T351【済み】** 〔P2〕 `levels_aarch64/expect.py:88-94` / `levels_armhf/lv04_default_defenses.py:38-49` / `levels_x64/lv04_default_prot.py:36-71` → [tasks/T351.md](./tasks/T351.md)
 - [x] **T352【済み】** 〔P2〕 `levels_aarch64/lv22_fortify.py:52-66` / `levels_x64/lv22_fortify.py:53-67` / `levels_armhf/lv22_fortify.py:47-58` → [tasks/T352.md](./tasks/T352.md)
-- [ ] **T353**〔P2〕 `levels_aarch64/expect.py:33-48,50-59` / `levels_armhf/lv08_safe.py:16-32` / `lv09_global.py:18-33` — Lv8/Lv9 に対照ビルドが無い（x64 は canary 付き `hello` に同じ 300B を流して abort を見ている）。aarch64 Lv9 は `rc == 0` だけで「溢れた」ことすら判定していない
+- [x] **T353【済み】** 〔P2〕 `levels_aarch64/expect.py:33-48,50-59` / `levels_armhf/lv08_safe.py:16-32` / `lv09_global.py:18-33` → [tasks/T353.md](./tasks/T353.md)
 - [x] **T354【済み】** 〔P2〕 `levels_x64/lv15_got_overwrite.py:112-118` → [tasks/T354.md](./tasks/T354.md)
 - [x] **T355【済み】** 〔P2〕 `levels_armhf/lv04_default_defenses.py:38-49` → [tasks/T355.md](./tasks/T355.md)
 - [x] **T356【済み】** 〔P2〕 `levels_x64/lv04_default_prot.py:84` → [tasks/T356.md](./tasks/T356.md)
 - [x] **T357【済み】** 〔P2〕 `levels_aarch64/lv17_mprotect.py:28-68` / `levels_x64/lv17_mprotect.py` → [tasks/T357.md](./tasks/T357.md)
 - [x] **T358【済み】** 〔P2〕 `README.md:1325` → [tasks/T358.md](./tasks/T358.md)
-- [ ] **T359**〔P2〕 `levels_armhf/lv21_dlresolve_blocked.py:67-70` — SKIP の根拠が `MIN_GAP = 0x1fcd4`（130KB）だけでは足りない（2^31 より十分小さい）。`built is None` と SIGSEGV のどちらを根拠にするか書き分け、機序を再導出
+- [x] **T359【済み】** 〔P2〕 `levels_armhf/lv21_dlresolve_blocked.py:67-70` → [tasks/T359.md](./tasks/T359.md)
 
 ### CVE 対応
 
@@ -602,7 +602,7 @@ master `7c5ea3c` 時点。完了済みは [`tasks/Txx.md`](./tasks/) へ分割�
 - [x] **T380【済み】** 〔P1〕 `tools/check_readme.py:119` → [tasks/T380.md](./tasks/T380.md)
 - [x] **T381【済み】** 〔P2〕 `README.md:1011-1510` — 第5章 29 節に入口が1本も無い（`](#5` が 0）。`:1015` の散文「Lv11〜L → [tasks/T381.md](./tasks/T381.md)
 - [x] **T382【済み】** 〔P2〕 `README.md:847,893,1265,1381` — 節番号と段階番号の衝突（5.19 = Lv14、Lv19 = 5.24）。第4章 → [tasks/T382.md](./tasks/T382.md)
-- [ ] **T383**〔P2〕 `README.md:423-990,1458-1467` — アンカーが日本語見出し文言に完全依存（36 本中 30 本、最長 61 文字）。見出しを1字直すと最大3箇所の修正が要る（`49e77fa` で22節分が一斉に移動した実績）
+- [x] **T383【済み】** 〔P2〕 `README.md:423-990,1458-1467` → [tasks/T383.md](./tasks/T383.md)
 - [x] **T384【済み】** 〔P2〕 `README.md:398` — 第4章見出し「Lv1〜Lv22」だが節は16（Lv1–6, 11–13, 15, 16, 18–22）。Lv → [tasks/T384.md](./tasks/T384.md)
 - [x] **T385【済み】** 〔P2〕 `README.md:2036` — SROP の本文が「実行環境をまたぐ」付録Dの中。grep の初着地は `:60,68` の状態箇条書きで → [tasks/T385.md](./tasks/T385.md)
 - [x] **T386【済み】** 〔P2〕 `README.md:1762-1822` — 付録C は 50 項目・小見出し0・「正体」14/50。症状から引く索引になっていない（SROP → [tasks/T386.md](./tasks/T386.md)
@@ -639,7 +639,7 @@ master `7c5ea3c` 時点。完了済みは [`tasks/Txx.md`](./tasks/) へ分割�
 ### 段階を1つ追加する手数（引き継ぎ）
 
 - [x] **T402【済み・実測を更新】** 段階追加の最小構成 → [tasks/T402.md](./tasks/T402.md)
-- [ ] **T403**〔P2〕 `tests/test_lessons.py:48` の `assert len(gaps()) == 0` により、**単一アーキの段階追加が原理的にできない**（`{"aarch64":"Lv23","x64":None,"armhf":None}` を足すと `['x64','armhf']` で落ちる。実測）。「1段階足す」は3アーキ分（SKIP スタブ込み）かテスト修正の二択
+- [x] **T403【済み】** 〔P2〕 `tests/test_lessons.py:48` の `assert len(gaps()) == 0` により、**単一アーキの段階追加が原理的にできない**（`{ → [tasks/T403.md](./tasks/T403.md)
 - [x] **T404【済み】** `README.md:1709` → [tasks/T404.md](./tasks/T404.md)
 - [x] **T405【済み】** 〔P2〕 5.27 対応表（`README.md:1441-1473`）を読むコードが 0 件（`grep -rn… → [tasks/T405.md](./tasks/T405.md)
 - [x] **T406【済み】** 〔P2〕 `README.md:1469` の「レベル1〜6 → Lv1〜Lv6 …」の全対応段落が無検査 → [tasks/T406.md](./tasks/T406.md)
@@ -657,8 +657,8 @@ master `7c5ea3c` 時点。完了済みは [`tasks/Txx.md`](./tasks/) へ分割�
 
 - [x] **T412【済み】** 〔P1〕 `verify.sh:111,124-134` ほか → [tasks/T412.md](./tasks/T412.md)
 - [x] **T413【済み】** 〔P1〕 `.github/workflows/verify.yaml:16-17` → [tasks/T413.md](./tasks/T413.md)
-- [ ] **T414**〔P2〕 `verify.sh:84,127,143` / `verify_x64.sh:72,101,162` / `verify_armhf.sh:64,113`（120s）、`:133`（180s） — 段階ごとの固定 wall-clock 上限。この箱の実測の写経で、**余裕度の定義が無い**（armhf Lv8 は実測2〜3秒に対し180秒＝60〜90倍）。ランナーの負荷が変わると偽 FAIL
-- [ ] **T415**〔P2〕 `verify.yaml:91-97` / `:6,50-53` — `ubuntu-26.04` ラベルはツールチェーン版を固定しない。版は echo するだけで照合せず、期待値表は現行 gcc/glibc のスナップショット。**ドリフト検知ゲートが無い**（`dependabot.yml` も無い）
+- [x] **T414【済み】** 〔P2〕 `verify.sh:84,127,143` / `verify_x64.sh:72,101,162` / `verify_armhf.sh:64,113`（120s）、`:133`（180s） → [tasks/T414.md](./tasks/T414.md)
+- [x] **T415【済み】** 〔P2〕 `verify.yaml:91-97` / `:6,50-53` → [tasks/T415.md](./tasks/T415.md)
 - [x] **T416【済み】** 〔P2〕 `verify.sh:82,93` / `verify.yaml:156,165` → [tasks/T416.md](./tasks/T416.md)
 - [x] **T417【済み】** 〔P2〕 `README.md:1603-1604,1612` — 「281秒/99秒/304→23秒」「2026-10-22〜10-29 の8日連続 s → [tasks/T417.md](./tasks/T417.md)
 

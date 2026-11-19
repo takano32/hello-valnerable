@@ -50,7 +50,7 @@ print(m.get(f"Lv{lv}", ""))
     assert r.returncode != 0, f"Lv5 が 8/10 なのに PASS した:\n{r.stdout[-2000:]}"
     assert "Lv5 成功率 8/10" in r.stdout
     assert "FAIL あり" in r.stdout
-    assert len(list((work / "_logs").glob("r5_fail_*.log"))) == 2
+    assert len(list((work / "_logs").glob("Lv5_fail_*.log"))) == 2
 
 
 def test_aarch64_verify_repeat_catches_second_attempt_failure(tmp_path: Path) -> None:

@@ -22,24 +22,18 @@ def run() -> bool:
         # ASLR は切る。この題材は PIE なので、ASLR 有効だと .bss の位置が変わり、
         # 4096 バイトの溢れが未マップ域に届いて SIGSEGV になる（x86_64 ネイティブの CI で実測）。
         # 主張は「.bss だからカナリアが付かない」であって、ASLR 耐性ではない。
-        io = spawn("hello_global")
-        io.sendline(b"A" * size)
-        io.shutdown("send")
-        out = io.recvall(timeout=8)
-        rc = io.poll()
-        io.close()
+        out, rc = send_and_collect(
+            spawn("hello_global"), b"A" * size, timeout=8.0, decode=False, block=False
+        )
         echoed = out.count(b"A")
         log.info(f"{size} バイト → exit {rc}、echo された A は {echoed} 個")
         # 端数は scanf の読み方（最後の空白まで）で 1〜2 文字ずれるので許容する。
         # 大事なのは「256 をはるかに超えて書き、それでも落ちない」こと。
         ok &= rc == 0 and echoed >= size - 2
 
-    io = spawn("hello")
-    io.sendline(b"A" * 300)
-    io.shutdown("send")
-    out = io.recvall(timeout=8)
-    rc = io.poll()
-    io.close()
+    out, rc = send_and_collect(
+        spawn("hello"), b"A" * 300, timeout=8.0, decode=False, block=False
+    )
     aborted = rc == -6 and b"stack smashing" in out
     log.info(f"対照 hello（スタック + カナリア）300 バイト → exit {rc}、stack smashing={aborted}")
     ok &= aborted

@@ -22,10 +22,10 @@ def run() -> bool:
         return False
     log.info("execstack: スタック上のコードが走った")
 
-    if runs_code("hello_armhf_nx"):
-        log.failure("NX 版でも走ってしまった（スタックが実行可能？）")
+    if not crashes_with_segv("hello_armhf_nx"):
+        log.failure("NX 版が SIGSEGV (-11) で止まらなかった（スタックが実行可能？）")
         return False
-    log.info("NX: 同じペイロードはスタック実行で止まる")
+    log.info("NX: 同じペイロードはスタック実行で SIGSEGV (-11) になり止まる")
 
     print(MARKER.decode())
     return True

@@ -47,7 +47,7 @@ def demo_no_leak():
     """(2) canary LSB を上書きしても上位バイトが漏れないことを PTY で確認。"""
     master_fd, slave_fd = pty.openpty()
     set_tty_canonical(slave_fd)
-    p = subprocess.Popen(argv(BIN), stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, close_fds=True)
+    p = subprocess.Popen(argv(BIN), stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, close_fds=True, start_new_session=True)
     os.close(slave_fd)
 
     payload = b"A" * OFFSET_TO_CANARY + b"B"   # 末尾 B が canary の LSB を上書き
@@ -80,7 +80,12 @@ def main() -> bool:
     no_leak = demo_no_leak()
     ok = aborted and no_leak
     if ok:
-        log.info("[結論] バグは本物だが、リーク口が無くシェルには到達できない（真のリーク口 = printf(buf) や read() があれば別）")
+        # この段階で直接観測しているのは (1) Stack Canary による SIGABRT と (2) scanf の NUL 終端による
+        # 0 バイトリークの 2 点（PIE / NX 単体の阻止効果は Lv2 / Lv3 の対照実験で実証済み。T351）。
+        log.info(
+            "[結論] バグは本物だが、第1壁の canary abort と scanf の 0B リークで止まり、"
+            "リーク口無しではシェルには到達できない（PIE/NX 単体は Lv2/Lv3 で対照済み）"
+        )
         print(stage_marker(4))
     else:
         log.failure(f"期待と違う（canary abort={aborted} / leak 無し={no_leak}）")

@@ -23,7 +23,8 @@ BIN = "hello_fork"
 # buf を rbp-0x50 に置き、canary は rbp-0x8。あいだに 8 バイトの詰め物が入るので
 # 「buf から canary まで」は 72 バイト（objdump で確認）。64 ではない。
 BUF = 72
-MAX_FORKS = 4000
+# LSB (0x00) 以外の 7 バイト × 最大 256 通り = 1792 回が理論上限（T173）。
+MAX_FORKS = 7 * 256
 
 
 class Server:
@@ -100,19 +101,5 @@ def main():
 
 
 def run() -> bool:
-    """段階を実行して成否だけを返す（CLI が RESULT 行を出す）。
-
-    旧スクリプトの `main()` は「成功なら return 0 / 失敗なら return 1」のもの、
-    何も返さず print で終わるもの、`sys.exit(0/1)` で終わるものが混在しているので、
-    3つとも同じ意味に畳む（None は成功、SystemExit はそのコード）。
-    """
-    try:
-        rc = main()
-    except SystemExit as e:
-        rc = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
-    if rc is None:            # 判定を返していない main は失敗扱い（以前は成功にしていた）
-        log.failure("main() が成否を返していない（run() が判定できない）")
-        return False
-    if isinstance(rc, bool):  # True/False を返す段階（mprotect）
-        return rc
-    return rc == 0            # 0/1 を返す段階
+    """段階を実行して成否を返す（T338）。"""
+    return run_main(main)

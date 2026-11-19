@@ -34,39 +34,38 @@ def _run_simple(level: int) -> bool:
         # 番外: 溢れないことの確認。300 バイト流しても読み取りは 255 で切り詰められる。
         ok = True
         for size in (300, 4096):
-            io = spawn(bin_name, no_aslr=not use_aslr)
-            try:
-                io.sendline(b"A" * size)
-                io.shutdown("send")
-                out = io.recvall(timeout=5).decode(errors="replace")
-                st = io.poll()
-            finally:
-                io.close()
+            out, st = send_and_collect(spawn(bin_name, no_aslr=not use_aslr), b"A" * size, timeout=5.0)
             lens = [ln.split()[0] for ln in out.splitlines() if ln.startswith("len=")]
             hit = "len=255" in out and st == 0
             log.info(f"{size} バイト -> exit={st} 読み取り {lens} 切り詰め={'あり' if hit else 'なし'}")
             ok = ok and hit
-        log.info("Lv8: scanf(\"%255s\") は必ず 255 文字で止まる")
+        # 陰性対照: 幅指定の無い `hello_aarch64_prot` に同じ 300 バイトを流すと canary で SIGABRT (-6) になる（T353）。
+        ctrl_out, ctrl_st = send_and_collect(spawn("hello_aarch64_prot", no_aslr=False), b"A" * 300, timeout=5.0)
+        ctrl_aborted = ctrl_st == -6 and "stack smashing" in ctrl_out
+        log.info(f"対照 hello_aarch64_prot（幅指定なし）300B -> exit={ctrl_st} stack smashing={ctrl_aborted}")
+        ok = ok and ctrl_aborted
+        log.info("Lv8: scanf(\"%255s\") は必ず 255 文字で止まる（対照は SIGABRT）")
         return ok
 
     if level == 9:
-        # 番外: カナリアが付かないことの確認（T74: 300B と 4096B の両方を見る）。
-        # 300B は .bss 内に収まり exit 0、4096B は .bss 末尾を越えて未マップ域に当たり SIGSEGV(-11)。
+        # 番外: カナリアが付かないことの確認（T74/T353: 300B の全文 echo・4096B の SIGSEGV・スタック版対照を見る）。
         ok = True
         for size, want_st in ((300, 0), (4096, -11)):
-            io = spawn(bin_name, no_aslr=not use_aslr)
-            try:
-                io.sendline(b"A" * size)
-                io.shutdown("send")
-                out = io.recvall(timeout=3)
-                st = io.poll()
-            finally:
-                io.close()
+            out, st = send_and_collect(
+                spawn(bin_name, no_aslr=not use_aslr), b"A" * size, timeout=3.0, decode=False
+            )
             log.info(f"Lv9 ({size}B): exit status = {st}（期待値={want_st}）")
             if size == 300:
-                print(out[-OUT_TAIL:].decode(errors="replace"))
+                text = out.decode(errors="replace")
+                print(text[-OUT_TAIL:])
+                # 256B の .bss バッファを越えて 300 個の 'A' がそのまま echo されたことも確認する（T353）。
+                ok = ok and (out.count(b"A") >= 300)
             ok = ok and (st == want_st)
-        return ok
+        # 対照: スタック配列＋canary の `hello_aarch64_prot` は同じ 300B で SIGABRT (-6) になる（T353）。
+        ctrl_out, ctrl_st = send_and_collect(spawn("hello_aarch64_prot", no_aslr=False), b"A" * 300, timeout=5.0)
+        ctrl_aborted = ctrl_st == -6 and "stack smashing" in ctrl_out
+        log.info(f"対照 hello_aarch64_prot（スタック+canary）300B -> exit={ctrl_st} stack smashing={ctrl_aborted}")
+        return ok and ctrl_aborted
 
     if level == 7:
         win = elf.symbols["win"]
@@ -75,13 +74,7 @@ def _run_simple(level: int) -> bool:
         if not clean(raw):
             log.failure("win のアドレスに空白バイトが入っている")
             return False
-        io = spawn(bin_name, no_aslr=not use_aslr)
-        try:
-            io.sendline(b"A" * OFFSET + raw)
-            io.shutdown("send")
-            out = io.recvall(timeout=5).decode(errors="replace")
-        finally:
-            io.close()
+        out, _st = send_and_collect(spawn(bin_name, no_aslr=not use_aslr), b"A" * OFFSET + raw, timeout=5.0)
         print(out[-OUT_TAIL:])
         return stage_marker(7) in out
 
@@ -96,20 +89,15 @@ def _run_simple(level: int) -> bool:
     raw = p64(win)
     log.info(f"gadget_exec_cmd = {win:#x} (marker={mark})")
 
-    io = spawn(bin_name, no_aslr=not use_aslr)
-    try:
-        io.sendline(b"A" * OFFSET + raw)
-        io.shutdown("send")
-        out = io.recvall(timeout=5).decode(errors="replace")
-        st = io.poll()
-    finally:
-        io.close()
+    out, st = send_and_collect(spawn(bin_name, no_aslr=not use_aslr), b"A" * OFFSET + raw, timeout=5.0)
 
     if level == 4:
         print(out[-OUT_TAIL:])
         log.info(f"exit status = {st}")
         ok = st == -6 and "stack smashing" in out and "GADGET_EXEC_UNEXPECTED" not in out
-        log.info("Lv4: 乗っ取り不可（カナリアで abort）" if ok else "Lv4: 想定と違う結果")
+        # 既定防御フルのうち、この単発送信で最初に発火して止める壁は Stack Canary（SIGABRT, rc=-6）。
+        # PIE と NX 単体の阻止効果は Lv2 / Lv3 の 1 フラグ差対照で個別に確認済み（T351）。
+        log.info("Lv4: 既定防御の第1壁（カナリア）で abort し乗っ取り不可" if ok else "Lv4: 想定と違う結果")
         return ok
 
     if not clean(raw):

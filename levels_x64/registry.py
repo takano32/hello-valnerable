@@ -30,7 +30,7 @@ LEVELS = {
     "Lv4": {
         "mod": "lv04_default_prot", "binary": "hello", "aslr": True,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": 'シェルには到達できない', "desc": '既定防御フル。リーク口が無く届かないことの確認',
+        "marker": "NO_PWN_ALL_MITIGATIONS_X64", "desc": '既定防御フル。リーク口が無く届かないことの確認',
     },
     "Lv5": {
         "mod": "lv05_fmt_leak", "binary": "hello_fmt", "aslr": True,

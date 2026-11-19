@@ -41,7 +41,8 @@ concurrency:
 jobs:
   lint:
     name: lint (static)
-    runs-on: ubuntu-26.04
+    # GitHub リポジトリ変数 RUNNER_X64 で self-hosted や新イメージへ切り替え可能（T219 / T267）。
+    runs-on: ${{ vars.RUNNER_X64 || 'ubuntu-26.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -58,7 +59,8 @@ jobs:
 
   verify:
     name: verify (${{ matrix.arch }} native)
-    runs-on: ${{ matrix.os }}
+    # RUNNER_X64 / RUNNER_ARM64 が設定されていればそちらを優先し、未設定時は matrix.os を使う（T219 / T267）。
+    runs-on: ${{ (matrix.arch == 'x86_64' && vars.RUNNER_X64) || (matrix.arch == 'aarch64' && vars.RUNNER_ARM64) || matrix.os }}
     # ハングしたときに既定の 360 分を占有しないように上限を置く（夜間の実測は 5〜6 分）。
     # 30 分だと、**apt のダウンロードが遅い日**に「依存を入れる」で使い切って cancelled になる
     # （実測: run 42211392304 の x86_64 ジョブが 11:35:35 に始まり 12:05:51 に cancelled。
@@ -114,11 +116,11 @@ jobs:
           APT="-o Dir::Cache::archives=$HOME/aptcache -o Acquire::Retries=5 -o Acquire::http::Timeout=30"
           sudo apt-get $APT update
           sudo apt-get $APT install -y --no-install-recommends \
-            build-essential python3-pip python3-pytest python3-pwntools python3-yaml checksec qemu-user \
+            build-essential python3-pip python3-pytest python3-pytest-xdist python3-pwntools python3-yaml checksec qemu-user \
             shellcheck \
             ${{ matrix.cross_pkgs }}
-          # 保険: apt に pwntools が無いリリースでも動くようにする（通常は上の apt で入る）
-          python3 -c 'import pwn' 2>/dev/null || pip install --break-system-packages pwntools
+          # 保険: apt に pwntools が無いリリースでも動くようにする（通常は上の apt で入る。版範囲は requirements.txt で管理。T224）
+          python3 -c 'import pwn' 2>/dev/null || pip install --break-system-packages -r requirements.txt
           python3 -c 'import pwn; print("pwntools", pwn.version)'
           # **.deb キャッシュの持ち主をランナー利用者に戻す。** sudo apt が root で
           # ダウンロードするので、ここを直さないと actions/cache が保存に失敗する
@@ -135,6 +137,7 @@ jobs:
           python3 -c 'import pwn; print("pwntools", pwn.version)'
           checksec --version | head -1
           qemu-x86_64 --version | head -1 || true
+          python3 tools/check_toolchain.py
 
       - name: 静的な自己点検（shellcheck・Python の構文・README のリンク）
         timeout-minutes: 10
@@ -147,7 +150,9 @@ jobs:
         # job を failure にするので、ゲートを緩めるものではない。
         if: always()
         timeout-minutes: 15
-        run: make warncheck
+        run: |
+          make warncheck
+          make facts
 
       - name: 部品の単体テスト（fmtpayload など）
         if: always()

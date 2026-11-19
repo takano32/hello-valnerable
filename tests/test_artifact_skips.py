@@ -58,7 +58,7 @@ def test_no_skips_when_built():
                     reason="ビルド済み、または内側の make test から呼ばれた")
 def test_unbuilt_tree_is_reported():
     """未ビルドなら、`make test` が「成果物が無い」と名指しすること（黙って縮めない）。"""
-    r = subprocess.run(["make", "test"], cwd=ROOT, capture_output=True, text=True,
+    r = subprocess.run(["make", "test", "PYTEST_FLAGS="], cwd=ROOT, capture_output=True, text=True,
                        env={**os.environ, INNER_MAKE_ENV: "1",
                             "PYTEST_ADDOPTS": "-k test_unbuilt_tree_is_reported"})
     assert "成果物が無いので一部のテストが skip する" in (r.stdout + r.stderr)

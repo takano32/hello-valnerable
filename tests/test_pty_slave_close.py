@@ -86,6 +86,10 @@ def test_level_closes_slave_right_after_popen(rel: str) -> None:
     src = (ROOT / rel).read_text(encoding="utf-8")
     lines = src.splitlines()
     popen = next(i for i, ln in enumerate(lines) if "subprocess.Popen(" in ln)
+    popen_block = "\n".join(lines[popen:popen + 3])
+    assert "start_new_session=True" in popen_block, (
+        "PTY 子プロセスに start_new_session=True が無い（timeout 配下で /bin/sh が親の /dev/tty を触り SIGTTIN で停止する）"
+    )
     rest = lines[popen + 1:]
     # 閉じるのは 1 回だけ（二重 close は EBADF で落ちる）、しかも Popen のすぐ後
     closes = [i for i, ln in enumerate(rest) if re.search(r"os\.close\(slave_fd\)", ln)]

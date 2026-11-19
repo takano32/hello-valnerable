@@ -107,7 +107,7 @@ def test_artifact_paths_cover_every_logdir(wf):
         m = re.search(r"LOGDIR=\$\{LOGDIR:-([^}]+)\}", src)
         assert m, f"{script} に LOGDIR の既定値が無い"
         logdir = m.group(1)
-        sample = f"{logdir}/lv1.log"
+        sample = f"{logdir}/Lv1.log"
         assert any(fnmatch.fnmatch(sample, p) for p in paths), \
             f"{script} のログ（{logdir}）が artifact の path に入らない: {paths}"
 

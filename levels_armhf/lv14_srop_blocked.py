@@ -36,8 +36,12 @@ def run() -> bool:
         return False
     err = cp.stderr.decode(errors="replace")
 
-    hit = "errno=513" in err
-    log.info(f"qemu の rt_sigreturn: errno=513 を観測={hit}")
+    # qemu のバージョンで strace 表記が微修正されても崩れないよう、
+    # rt_sigreturn 呼び出し（513 / ERESTART）と SIGSEGV 終了の両方で判定する（T164）。
+    sigret_seen = "rt_sigreturn" in err and ("513" in err or "ERESTART" in err)
+    segv_seen = cp.returncode in (-11, 139) or "SIGSEGV" in err
+    hit = sigret_seen and segv_seen
+    log.info(f"qemu の rt_sigreturn: sigreturn={sigret_seen} segv={segv_seen} (rc={cp.returncode})")
     if hit:
         log.success(f"SROP は qemu では実演できないことを確認（{REASON}）")
         return True

@@ -54,12 +54,9 @@ def run() -> bool:
         return False
 
     for attempt in range(1, 4):
-        io = spawn(BIN)
-        io.sendline(payload)
-        io.shutdown("send")
-        out = io.recvall(timeout=8)
-        rc = io.poll()
-        io.close()
+        out, rc = send_and_collect(
+            spawn(BIN), payload, timeout=8.0, decode=False, block=False
+        )
         if MARKER in out:
             log.success(f'"NO" → "YES" に書き換えて win に到達（{attempt} 回目）')
             print(MARKER.decode())

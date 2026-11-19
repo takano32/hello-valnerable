@@ -1,3 +1,5 @@
+# GNU Make 前提（.DEFAULT_GOAL / $(if ...) / $(filter ...) / $(shell ...) を使用）。
+# *BSD や macOS で BSD make が既定の環境では `gmake` を使うこと（T266）。
 .SUFFIXES:
 CC ?= cc
 CFLAGS ?= -Wall
@@ -166,7 +168,7 @@ hello_armhf_fmt_full: hello_armhf_fmt.c gadgets_armhf.S Makefile
 hello_armhf_safe: hello_armhf_safe.c gadgets_armhf.S Makefile
 	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O0 -g -o $@ hello_armhf_safe.c gadgets_armhf.S
 hello_armhf_global: hello_armhf_global.c gadgets_armhf.S Makefile
-	$(ARMHF_CC) -Wall -fstack-protector-all -fPIE -pie -O0 -g -o $@ hello_armhf_global.c gadgets_armhf.S
+	$(ARMHF_CC) -Wall -fstack-protector-strong -fPIE -pie -O0 -g -o $@ hello_armhf_global.c gadgets_armhf.S
 # この題材だけ -marm。armhf の gcc は既定で Thumb を出すので、戻り先に置く win の
 # アドレスが Thumb ビット付き（奇数）になり、ret2win のときに扱いが紛れる。
 hello_armhf_win: hello_armhf_win.c gadgets_armhf.S Makefile
@@ -394,11 +396,13 @@ lint:
 	/usr/bin/python3 -c 'import importlib.util, pathlib; p = pathlib.Path(".github/workflows/verify.yaml"); assert p.is_file(); spec = importlib.util.find_spec("yaml"); spec and __import__("yaml").safe_load(p.read_text(encoding="utf-8"))'
 
 # README の実測値（.space / ガジェット / サイズ / svc）をバイナリと照合する。
-# ビルドが要るので lint とは別に持つ（verify.sh も clean build の直後に呼ぶ）。
+# ビルドが要るので lint とは別に持ち、--require-all で未ビルドによるスキップも許さない（T84）。
 facts:
-	/usr/bin/python3 tools/readme_facts.py
+	/usr/bin/python3 tools/readme_facts.py --require-all
 
 # fmtpayload など、段階から切り出した部品の単体テスト（要 python3-pytest）
+# python3-pytest-xdist が入っていれば -n auto で並列実行する（PYTEST_FLAGS= で直列に戻せる）。
+PYTEST_FLAGS ?= $(shell /usr/bin/python3 -c 'import xdist; print("-n auto")' 2>/dev/null)
 # 単体テスト。**ビルド成果物が無いと 12 件が skip する**（README の実測値・relro・
 # armhf の配線はバイナリを読むため）。黙って守備範囲が縮まないよう、足りない成果物を
 # ここで名指しする。ビルド込みで必ず 0 skip にしたいときは `make test-full`。
@@ -409,12 +413,12 @@ test:
 	  echo "注意: 成果物が無いので一部のテストが skip する:$$missing"; \
 	  echo "      （make aarch64 armhf x64 でビルドするか、make test-full）"; \
 	fi
-	/usr/bin/python3 -m pytest -q tests/
+	/usr/bin/python3 -m pytest -q $(PYTEST_FLAGS) tests/
 
 # ビルド込みの単体テスト（CI と同じ 0 skip）。ローカルの速いループは `make test` のまま。
 test-full:
 	$(MAKE) aarch64 armhf x64
-	/usr/bin/python3 -m pytest -q tests/
+	/usr/bin/python3 -m pytest -q $(PYTEST_FLAGS) tests/
 
 # clean build から全段階の期待結果を検証する（要 checksec / python3-pwntools）
 verify:

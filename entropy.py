@@ -116,9 +116,13 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--arch", choices=sorted(SPEC), default="aarch64")
     ap.add_argument("--n", type=int, default=200)
+    ap.add_argument("--canary-idx", type=int, default=None,
+                    help="書式文字列中の canary の位置指定インデックスを上書き（T159）")
     args = ap.parse_args(argv)
 
     spec = dict(SPEC[args.arch])
+    if args.canary_idx is not None:
+        spec["canary_idx"] = args.canary_idx
     spec["spawn"] = _spawn_with_aslr(args.arch)
     context.log_level = "error"
 

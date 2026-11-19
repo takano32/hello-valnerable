@@ -1326,7 +1326,7 @@ RESULT: Lv8 PASS
 
 ### 5.15. Lv9: グローバル変数に置くとカナリアは付かない（が、戻り先にも届かない）
 
-> **armhf の Lv9 だけ `-fstack-protector-all` でビルドしている**（`Makefile`）。だから armhf の `hello_armhf_global` は `checksec` が `canary:yes` と出る（実測: `readelf -s` に `__stack_chk_fail` が2つ）。それでも 300/4096 バイトの溢れは `.bss` に進むだけで**フレームには触れない**ので、カナリアは鳴らず exit 0 のまま —— 「カナリアはフレームを守る仕組みで、グローバルは対象外」という 5.15 の結論を、**カナリアが有る状態でも**示す例になっている。aarch64 / x64 の Lv9 はカナリア無しでビルドしてあるので、そちらは `canary:no`。
+> **3アーキとも `-fstack-protector-strong`（Ubuntu 既定）でビルドしている**（`Makefile`）。スタック上に配列やアドレス取得変数が無く `gbuf[256]` が `.bss` にあるため、`hello_aarch64_global` / `x64/hello_global` / `hello_armhf_global` のいずれも `checksec` は `canary:no` となる。300/4096 バイトの溢れは `.bss` に進むだけで**フレームには触れない**ため、「カナリアはスタックフレームを守る仕組みで、グローバル配列には付かないし対象外」という結論を3アーキ共通で確かめられる（T119）。
 
 [`hello_aarch64_global.c`](./hello_aarch64_global.c) は `buf` を `static char buf[256]`（.bss）に移しただけの版。`checksec` の実測は Canary 無し・PIE 有効。**カナリアが守るのはスタックフレームの戻り先**なので、フレームの外にある `.bss` の配列は対象外になる。
 
@@ -1593,7 +1593,7 @@ reloc_arg = 3 * (&GOT[n] - &GOT[2]) - 24
 | 番外 safe | [Lv8](#514-lv8-溢れないを長さで示す) | `hello_aarch64_safe` | 溢れない（300/4096 バイトとも 255 文字で切り詰め、exit 0） |
 | 番外 global | [Lv9](#515-lv9-グローバル変数に置くとカナリアは付かないが戻り先にも届かない) | `hello_aarch64_global` | カナリア無し・戻り先にも届かない。300〜2048 バイトは exit 0、4096 バイト以上で SIGSEGV（実測） |
 | 番外 `gets` | — | — | 未移植（C23 ではコンパイル不可。x86_64 版と同じ） |
-| Lv2 / Lv20 と同じ手順 | [Lv11](#516-lv11-rop-チェーン) | `hello_aarch64` | ROP チェーンで execve を組み立てる。x64 は Lv20（静的リンク）のチェーンが同じことを `.text` ガジェットだけで示しているので、独立した段階は作らない |
+| Lv2 / Lv20 と同じ手順 | [Lv11](#516-lv11-rop-チェーン) | `hello_aarch64_nx` | ROP チェーンで execve を組み立てる（NX 有効）。x64 は Lv20（静的リンク）のチェーンが同じことを `.text` ガジェットだけで示しているので、独立した段階は作らない |
 | [Lv12](#レベル-12-fork-サーバで-canary-を1バイトずつ総当たりaarch64-の-lv13-と対) | [Lv13](#518-lv13-fork-サーバの-canary-総当たり) | `hello_aarch64_fork` / `hello_fork` | fork サーバの canary 総当たり（700〜1300 回 / x64 は 563〜1169） |
 | SROP（x64 は[付録D.6](#d6-x64-の-srop-段階qemu-越しに通した)） | [Lv14](#519-lv14-sroprt_sigreturn) | `hello_aarch64_big` | SROP で全レジスタ復元 → execve |
 | [Lv7](#レベル-7-部分-relro-の-got-を書き換えるaarch64-の-lv15-と対) | [Lv15](#520-lv15-got-書き換え部分-relro) | `hello_aarch64_fmt_lazy` / `hello_fmt_lazy` | 部分 RELRO の `printf@got` を `system` に（両アーキで実測） |
@@ -1726,7 +1726,7 @@ aarch64 が本編、x86_64 は同じ話をなぞる移植編、armhf は ARM32 �
 | `read()` は NUL 終端しない | Lv6 | Lv6 | Lv6 |
 | ret2win（リーク不要） | Lv7 | Lv7 | Lv7（番外） |
 | 正しい書き方（`%255s`） | Lv8 | Lv8 | Lv8（番外） |
-| グローバル配列にはカナリアが付かない | Lv9 | Lv9 | Lv9（番外。ただし armhf は `-fstack-protector-all` を**わざと**付けており checksec は `canary:yes`。それでも溢れは .bss に行くのでカナリアは鳴らない） |
+| グローバル配列にはカナリアが付かない | Lv9 | Lv9 | Lv9（番外） |
 | ret2libc | Lv10 | Lv3 | Lv10 |
 | ROP チェーンで引数を積む（syscall / 関数） | Lv11 | Lv11 | Lv11 |
 | 書式文字列の**書き込み**（`%hn`） | Lv12 | Lv12 | Lv12 |
@@ -1956,6 +1956,10 @@ AArch64 版（5 章）:
 - `TASKS.md` … レビューで見つかった穴と次の作業（T1〜）。番号は `T<数字>` の形（`T.1` ではない）。終わったタスクの本文は `tasks/Txx.md` に分割保存し、`TASKS.md` には参照リンクだけを残す。
 - `lessons.py` … **3アーキ共通の講義番号**（1〜23）と各アーキの段階 ID の対応。未実装は `None` で、`gaps()` が不足を返す。`make list` と ch.6 の対応表がこれを見る（`tests/test_lessons.py` が両方向で見張る）。
 - `tools/add_stage.py` … 段階追加の雛形・チェックリスト生成と、`registry` / `Makefile` / `.gitignore` / `verify*.sh` / `README.md` 間の整合検査（`--check`）。
+- `tools/make_exercise.py` … 任意のアーキ・段階モジュールから、ペイロード・ROP 構築箇所を `TODO(exercise)` に置換した穴埋め演習スケルトンを動的生成する（`--arch aarch64 --level Lv11`）。
+- `tools/check_toolchain.py` … Ubuntu 26.04 基準スナップショット（gcc 15 / glibc 2.43 / qemu 10 / pwntools 4）と現在環境のツールチェーン版のドリフトを検知・報告する。
+- `tools/pre-commit.sh` … バイナリ・core ダンプ混入防止（`test_no_binaries.py`）・`shellcheck`・`check_readme.py` をコミット前に走らせる Git フック（`ln -sf ../../tools/pre-commit.sh .git/hooks/pre-commit` で有効化）。
+- `requirements.txt` … venv 利用時および CI の pip フォールバック用の Python 依存パッケージ定義。
 - `tools/clone_check.sh` … 一時ディレクトリに clone し直して「読者の初回体験」を通す（`make clone-check`）。手元の作業ツリーでは出ない『git に入れ忘れた』事故を捕まえる。
 - `tools/check_shell.sh` … shellcheck と POSIX sh 構文でシェルスクリプトを検査する（`make lint` の先頭）。**shellcheck が無ければ失敗する**（以前は「無いのでスキップ」と出して成功扱いだったので、入っていない環境では検査が丸ごと消えていた）。走ったときは `shellcheck: 0 件（版）` を出力に残す。
 - `tools/list_stages.py` … 段階の一覧（`make list` = 講義番号で横に揃えた表 / `make list-by-arch` = アーキごとの縦一覧）。
@@ -2158,6 +2162,25 @@ hello                                    (rc=0)
 - **`qemu-arm` は入っているが、binfmt には登録されていない。** この箱の `binfmt_misc` にあるのは `qemu-armeb`（big-endian）などで、little-endian の `qemu-arm` は登録されていない。だから `./hello_armhf` を直接叩くのではなく、`qemu-arm -L /usr/arm-linux-gnueabihf` を明示して呼ぶ
 **Lv1〜Lv23 を移植してある**（`levels_armhf/`。うち Lv14/Lv18/Lv21 は理由つき SKIP）。aarch64 と同じ並びだが、ARM32 はフレームもコードも別物なので、実測した値を残す。
 
+#### D.3.1 armhf を単独で学ぶときの 5 フェーズ学習ガイド（T153）
+
+armhf 版はすべて `qemu-arm -L /usr/arm-linux-gnueabihf` 越しに動くため、実機 AArch32 が無くても以下の 5 フェーズ順で単独学習できます（手元で穴埋め演習にしたい場合は `python3 tools/make_exercise.py --arch armhf --level Lv1` でスケルトンを出せます）:
+
+1. **フェーズ 1（基礎と緩和策の対照: Lv1〜Lv4・Lv7〜Lv9）**:
+   - `make armhf` で全バイナリを生成し、`./exploit_armhf.py --level Lv1`（オフセット 260 → `bx sp` `0x00010488` → スタック上の `exit(7)` シェルコード）から始める。
+   - 続けて `Lv2`（PIE 対照: `hello_armhf_aslr` が `SIGSEGV`）、`Lv3`（NX 対照: `hello_armhf_nx` が `SIGSEGV`）、`Lv4`（既定防御フル: `hello_armhf_prot` が第 1 壁の canary `SIGABRT` で止まる）、番外の `Lv7`（`ret2win`）・`Lv8`（`%255s` 幅制限）・`Lv9`（`.bss` グローバル配列）を順に動かして 1 フラグ差の挙動を比較する。
+2. **フェーズ 2（情報リークと書式文字列: Lv5・Lv6・Lv12・Lv15・Lv19・Lv22）**:
+   - `Lv5`（`%p` 連打の 69 番目 canary・71 番目 PIE 戻り先 → `pie_from_ret` でベース算出）と `Lv6`（`read(2)` の非 NUL 終端で 257B 送信により canary 上位 3B を漏らす）でリークの基本を掴む。
+   - 書き込み側は `Lv12`（Full RELRO 下で `.data` の `g_flag` を `%hn` 2 回で `"YES"` に書き換え）→ `Lv15`（Partial RELRO の `printf@got=0x30010` を `system` に差し替え）→ `Lv19`（`%28$s` で GOT を任意読み出し）→ `Lv22`（`-O1 -D_FORTIFY_SOURCE=2` が位置指定 `%N$` と `%n` を abort させる対照）へと進む。
+3. **フェーズ 3（NX 回避の ROP・ピボット・静的リンク: Lv10・Lv11・Lv16・Lv17・Lv20）**:
+   - ARM32 は `pop {..., pc}` で関数へ飛ぶと `lr` が更新されない制約がある。`Lv10`（libc 内 `pop {r0, r4, pc}` → `puts("/bin/sh")`）と `Lv11`（`armhf_pop_syscall` で `r0` に文字列を積んで `puts@plt`）で 1 段呼び出しを確認する。
+   - 多段チェーンは `Lv16`（`.bss` の `g_stage+0xF00` へのスタックピボット）、`Lv17`（`mprotect` でスタックを RWX 化してから `bx sp`）、`Lv20`（静的リンクの `pop {r0,r1,r2,r7,pc}` + `svc #0 ; pop {r0,r7,pc}` で `lr` に頼らず `write` → `exit(7)` を連続実行）で学ぶ。
+4. **フェーズ 4（プロセス特性と添字バグ: Lv13・Lv23）**:
+   - `Lv13` は fork サーバ相手に 32bit canary の上位 3 バイトを 1 バイトずつ総当たり（最大 3×256 回）で特定する。
+   - `Lv23` は範囲検査の無い負の添字 `grid[i]`（CWE-129）で PIE ベースを相殺し、リーク無しで未解決 `fflush@got` の下位 2 バイトを `win` に書き換える。
+5. **フェーズ 5（エミュレータ・リンカ配置の限界を測る SKIP 段階: Lv14・Lv18・Lv21）**:
+   - 「動かない」で終わらせず、`Lv14`（`qemu-arm -strace` で `rt_sigreturn` が `errno=513` になりフレームを読まない）、`Lv18`（`qemu-arm` のゲスト PIE ベース固定）、`Lv21`（`.rel.plt` と `.bss` の 130KB ギャップによる `DT_VERSYM` 範囲外参照 `SIGSEGV`）を実測コードで確認する。
+
 | 段階 | 相当 | 題材 | 実測 |
 | --- | --- | --- | --- |
 | Lv1 緩和なし | Lv1 | `hello_armhf` | 260 バイトで `lr` を奪い `bx sp` → スタック上のコード（exit 7）|
@@ -2231,7 +2254,7 @@ PASS=19 FAIL=0 SKIP=3
 - **ret2dlresolve は armhf で未移植**（aarch64 / x64 にはある）。理由と、実際に試したことを残す:
   - 偽の `Elf32_Rel` / `Elf32_Sym` / 文字列を置く場所が要る。定石はスタック。**ゲストのスタックは `maps` に名前付きでは出ない**（`[stack]` に見えるのはホストのもので、ゲストのぶんは `0x40001000-0x40801000 rw-p` の 8MB の**名前の無い**匿名領域として現れる。実測: ゲストの `sp=0x40800090` で、この領域の上端の内側）。名前が無いので他の匿名領域と区別が付かず、アドレスは上端からの差分でしか当てにできない
   - 書ける領域は `.got` のページ（`0x30000-0x31000`）だけ。そこへ書くには先に `read` を ROP で呼ぶ必要がある（`armhf_pop_syscall` / `armhf_svc_continue` で組める）
-  - そのうえで `plt0`（`0x10354`）に `r0 = reloc_arg` を渡す定石を試したが、**`r0 = reloc_arg` でも `r1 = reloc_arg` でも SIGSEGV**（glibc 2.43 / armhf、qemu 越し）。ARM の遅延解決の呼び出し規約が古典的な解説どおりには動かず、ここで止めた。**測った事実として「動かなかった」を残す**（推測で「できるはず」とは書かない）
+  - そのうえで `plt0`（`hello_armhf_pivot` の `.plt` = `0x103c4`）に `r0 = reloc_arg` を渡す定石を試したが、**`r0 = reloc_arg` でも `r1 = reloc_arg` でも SIGSEGV**（glibc 2.43 / armhf、qemu 越し）。ARM の遅延解決の呼び出し規約が古典的な解説どおりには動かず、ここで止めた。**測った事実として「動かなかった」を残す**（推測で「できるはず」とは書かない）
 
 ### D.4 qemu 越しのデバッグ
 

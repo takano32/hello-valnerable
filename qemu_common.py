@@ -260,10 +260,20 @@ def send_and_collect(
     timeout: float = 5.0,
     decode: bool = True,
     block: bool = True,
+    send_raw: bool = False,
 ) -> tuple[str | bytes, int | None]:
-    """`sendline` → `shutdown("send")` → `recvall` → `poll` → `close` の定型 IO。"""
+    """`sendline`/`send` → `shutdown("send")` → `recvall` → `poll` → `close` の定型 IO（T337）。"""
+    env_to = os.environ.get("HELLO_COLLECT_TIMEOUT", "").strip()
+    if env_to:
+        try:
+            timeout = max(timeout, float(env_to))
+        except ValueError:
+            pass
     try:
-        io.sendline(payload)
+        if send_raw:
+            io.send(payload)
+        else:
+            io.sendline(payload)
         io.shutdown("send")
         out = io.recvall(timeout=timeout)
         rc = io.poll(block=block)

@@ -42,10 +42,17 @@ LESSONS = [
 
 ARCHS = ("aarch64", "x64", "armhf")
 
+# 単一アーキのみに実験段階を追加する場合に、意図的な未実装セル `(講義見出し, arch)` を
+# 宣言する集合（既定は空＝全講義3アーキ揃いを要求。T403）。
+ALLOW_GAPS: set[tuple[str, str]] = set()
 
-def gaps():
-    """未実装の (講義, アーキ) を返す。"""
-    return [(name, arch) for name, row in LESSONS for arch in ARCHS if row.get(arch) is None]
+
+def gaps(include_allowed: bool = False):
+    """未実装の (講義, アーキ) を返す（`include_allowed=False` なら `ALLOW_GAPS` を除外）。"""
+    all_gaps = [(name, arch) for name, row in LESSONS for arch in ARCHS if row.get(arch) is None]
+    if include_allowed:
+        return all_gaps
+    return [item for item in all_gaps if item not in ALLOW_GAPS]
 
 
 if __name__ == "__main__":

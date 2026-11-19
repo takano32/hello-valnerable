@@ -25,10 +25,10 @@ def run() -> bool:
         return False
     log.info("No PIE: 固定アドレス 0x%x でコードが走った" % GADGET_JUMP_SP)
 
-    if runs_code("hello_armhf_aslr"):
-        log.failure("PIE 版でも走ってしまった")
+    if not crashes_with_segv("hello_armhf_aslr"):
+        log.failure("PIE 版が SIGSEGV (-11) で止まらなかった")
         return False
-    log.info("PIE: 同じ固定アドレスでは走らない")
+    log.info("PIE: 同じ固定アドレスでは SIGSEGV (-11) で止まる")
 
     print(MARKER.decode())
     return True

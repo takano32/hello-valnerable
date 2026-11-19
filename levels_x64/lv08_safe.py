@@ -22,24 +22,18 @@ def run() -> bool:
     ok = True
 
     for size in (300, 4096):
-        io = spawn("hello_safe", no_aslr=False)
-        io.sendline(b"A" * size)
-        io.shutdown("send")
-        out = io.recvall(timeout=8)
-        rc = io.poll()
-        io.close()
+        out, rc = send_and_collect(
+            spawn("hello_safe", no_aslr=False), b"A" * size, timeout=8.0, decode=False, block=False
+        )
         ls = _lines(out)
         longest = max((len(x) for x in ls), default=0)
         log.info(f"{size} バイト → {len(ls)} 行 / 最長 {longest} 文字 / exit {rc}")
         ok &= rc == 0 and longest <= 255 and sum(len(x) for x in ls) == size
 
     # 対照: 幅指定が無ければ同じ入力でカナリアが落ちる
-    io = spawn("hello", no_aslr=False)
-    io.sendline(b"A" * 300)
-    io.shutdown("send")
-    out = io.recvall(timeout=8)
-    rc = io.poll()
-    io.close()
+    out, rc = send_and_collect(
+        spawn("hello", no_aslr=False), b"A" * 300, timeout=8.0, decode=False, block=False
+    )
     aborted = rc == -6 and b"stack smashing" in out
     log.info(f"対照 hello（幅指定なし）300 バイト → exit {rc}、stack smashing={aborted}")
     ok &= aborted

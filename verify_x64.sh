@@ -32,6 +32,9 @@ ulimit -c 0
 
 PY=/usr/bin/python3
 CLI=exploit_x64.py
+# 1段階あたりの wall-clock 上限（秒）。最遅段階（Lv13 fork canary: 単体 6〜12s、並列負荷時 〜30s）に
+# 対して 4 倍以上の余裕度（既定 120s）を採り、STAGE_TIMEOUT=N で上書きできる（T414）。
+STAGE_TIMEOUT=${STAGE_TIMEOUT:-120}
 
 # --quick（または QUICK=1）: 確率要素のある段階の10回集計を省く（push/PR 用）。
 # 夜間は各10回。aarch64 側（verify.sh）と同じ扱いに揃えてある。
@@ -39,12 +42,14 @@ CLI=exploit_x64.py
 #   タイミング依存の取りこぼしを炙り出すためのもので、夜間は 2 を渡す。
 quick=0
 assert_skips=0
+clean_build=0
 repeat=1
-usage_msg="usage: $0 [--quick] [--assert-skips] [--repeat N]（N は 1 以上の整数）"
+usage_msg="usage: $0 [--quick] [--assert-skips] [--clean] [--repeat N]（N は 1 以上の整数）"
 while [ "$#" -gt 0 ]; do
     case "$1" in
     --quick) quick=1 ;;
     --assert-skips) assert_skips=1 ;;
+    --clean) clean_build=1 ;;
     --repeat)
         if [ "$#" -lt 2 ]; then
             echo "$usage_msg" >&2
@@ -68,10 +73,15 @@ done
 
 # `x64` は phony なので make -q では判定できない。ソースがバイナリより新しければ作り直す。
 # これをしないと、C を壊しても古い x64/ のバイナリで全段階が緑になる。
-if [ ! -x x64/hello_vuln ] ||
+if [ "$clean_build" -eq 1 ] || [ ! -x x64/hello_vuln ] ||
    [ -n "$(find . -maxdepth 1 \( -name '*.c' -o -name '*.S' -o -name 'Makefile' \) -newer x64/hello_vuln 2>/dev/null | head -1)" ]; then
     echo "== ビルド =="
-    if ! run_locked_build x64 make x64; then
+    if [ "$clean_build" -eq 1 ]; then
+        run_locked_build x64 sh -c 'rm -rf x64 && make x64' || {
+            echo "FAIL x64 のビルド（x86_64-linux-gnu-gcc は入っている？）"
+            exit 1
+        }
+    elif ! run_locked_build x64 make x64; then
         echo "FAIL x64 のビルド（x86_64-linux-gnu-gcc は入っている？）"
         exit 1
     fi
@@ -97,7 +107,7 @@ fi
 mkdir -p "$LOGDIR"
 [ -L "$LOGDIR/.owner" ] && { echo "危険な symlink の .owner は拒否" >&2; exit 2; }
 echo $$ > "$LOGDIR/.owner"
-rm -f "$LOGDIR"/timings.tsv 2>/dev/null || true
+rm -f "$LOGDIR"/Lv*.log "$LOGDIR"/timings.tsv 2>/dev/null || true
 
 # 判定マーカーは台帳（levels_x64/registry.py）が唯一の正。ここに直書きすると
 # 台帳と二重管理になり、片方だけ直したときに静かにずれる（aarch64 の verify.sh と同じ形）。
@@ -119,8 +129,15 @@ has_marker() {                    # has_marker <marker> "$2"
     grep -aoE "$MARKER_RE" "$2" | grep -qxF -- "$1"
 }
 
+# 段階ごとの Python 起動を省くため、台帳の (段階, marker, binary) を1回で書き出す（T310）。
+"$PY" -c 'from levels_x64 import LEVELS; print("\n".join(f"{k}\t{v.get("marker") or ""}\t{v.get("binary") or ""}" for k, v in LEVELS.items()))' > "$LOGDIR/.markers.tsv" 2>/dev/null || : > "$LOGDIR/.markers.tsv"
+
 marker_of() {
-    "$PY" -c "from levels_x64 import LEVELS; print(LEVELS['$1']['marker'] or '')" 2>/dev/null
+    awk -F '\t' -v k="$1" '$1 == k { print $2; exit }' "$LOGDIR/.markers.tsv"
+}
+
+binary_of() {
+    awk -F '\t' -v k="$1" '$1 == k { print $3; exit }' "$LOGDIR/.markers.tsv"
 }
 
 [ "$quick" -eq 1 ] && echo "[quick] 確率要素のある段階の10回集計は省略"
@@ -144,11 +161,11 @@ run() {
     t0=$(now_ms)
     while [ "$i" -le "$repeat" ]; do
         rc=0
-        timeout 120 "$PY" "$CLI" --level="$name" > "$log" 2>&1 || rc=$?
+        timeout "$STAGE_TIMEOUT" "$PY" "$CLI" --level="$name" > "$log" 2>&1 || rc=$?
         if [ "$rc" -eq 0 ] && has_marker "$marker" "$log"; then
             :
         else
-            [ "$rc" -eq 124 ] && printf '\n[verify] timeout 120s (rc=124)\n' >> "$log"
+            [ "$rc" -eq 124 ] && printf '\n[verify] timeout %ss (rc=124)\n' "$STAGE_TIMEOUT" >> "$log"
             ok=0
             break
         fi
@@ -166,7 +183,7 @@ run() {
         pass=$((pass + 1))
     else
         if [ "$rc" -eq 124 ]; then
-            echo "FAIL $name  ($i 回目で落ちた, timeout 120s)  ログ: $log"
+            echo "FAIL $name  ($i 回目で落ちた, timeout ${STAGE_TIMEOUT}s)  ログ: $log"
         else
             echo "FAIL $name  ($i 回目で落ちた)  ログ: $log"
         fi
@@ -192,7 +209,7 @@ t0=$(now_ms)
 if [ -z "$lv1_marker" ]; then
     echo "FAIL Lv1  (台帳から marker を取れない)"
     fail=$((fail + 1))
-elif timeout 120 "$PY" "$CLI" --level=Lv1 > "$LOGDIR/Lv1.log" 2>&1 && has_marker "$lv1_marker" "$LOGDIR/Lv1.log"; then
+elif timeout "$STAGE_TIMEOUT" "$PY" "$CLI" --level=Lv1 > "$LOGDIR/Lv1.log" 2>&1 && has_marker "$lv1_marker" "$LOGDIR/Lv1.log"; then
     echo "PASS Lv1"
     pass=$((pass + 1))
 elif [ "$(uname -m)" = "x86_64" ] || [ "$(uname -m)" = "amd64" ]; then
@@ -269,7 +286,7 @@ if [ "$quick" -eq 0 ]; then
             return
         fi
         while [ "$i" -le 10 ]; do
-            if timeout 120 "$PY" "$CLI" --level="$name" > "$LOGDIR/${name}_$i.log" 2>&1 &&
+            if timeout "$STAGE_TIMEOUT" "$PY" "$CLI" --level="$name" > "$LOGDIR/${name}_$i.log" 2>&1 &&
                has_marker "$marker" "$LOGDIR/${name}_$i.log"; then
                 ok=$((ok + 1))
                 rm -f "$LOGDIR/${name}_$i.log"   # 成功分は捨てる（残すのは失敗だけ）
@@ -325,7 +342,7 @@ done
 if [ "$assert_skips" -eq 1 ]; then
     echo "== SKIP の根拠を確認 =="
     for _lv in $expected_skips; do
-        bin=$("$PY" -c "from levels_x64 import LEVELS; print(LEVELS.get('Lv$_lv', {}).get('binary', ''))" 2>/dev/null)
+        bin=$(binary_of "Lv$_lv")
         bin_path=${bin:+x64/$bin}
         if [ -z "$bin_path" ] || [ ! -x "$bin_path" ]; then
             echo "FAIL Lv$_lv: 対象バイナリ (${bin_path:-不明}) が無い → SKIP の根拠にならない"
@@ -347,6 +364,11 @@ if [ "$assert_skips" -eq 1 ]; then
             ;;
         esac
     done
+fi
+
+if ! "$PY" tools/readme_facts.py --arch x64; then
+    echo "FAIL: README の数値がバイナリとずれている（tools/readme_facts.py --arch x64）"
+    fail=$((fail + 1))
 fi
 
 "$PY" tools/report_timings.py "$LOGDIR/timings.tsv" --warn-sec 60 || true

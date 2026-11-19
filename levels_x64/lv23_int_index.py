@@ -34,7 +34,7 @@ def run() -> bool:
 
     master_fd, slave_fd = pty.openpty()
     set_tty_canonical(slave_fd)   # ^D を EOF として使う
-    p = subprocess.Popen(argv(name), stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, close_fds=True)
+    p = subprocess.Popen(argv(name), stdin=slave_fd, stdout=slave_fd, stderr=slave_fd, close_fds=True, start_new_session=True)
     os.close(slave_fd)            # 親は slave を持たない（持ち続けると子の死が master に届かない）
 
     base = guest_base(name, p.pid)

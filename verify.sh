@@ -81,6 +81,9 @@ done
 # shellcheck disable=SC3045
 ulimit -c 0 2>/dev/null || true
 PY=/usr/bin/python3
+# 1段階あたりの wall-clock 上限（秒）。最遅段階（Lv13 fork canary: 単体 6〜12s、3アーキ並列負荷時 〜30s）に
+# 対して 4 倍以上の余裕度（既定 120s）を採り、遅いランナーでは STAGE_TIMEOUT=N で上書きできる（T414）。
+STAGE_TIMEOUT=${STAGE_TIMEOUT:-120}
 # CI の失敗時に artifact として拾えるよう、ログは固定パスに置く（mktemp だと /tmp/tmp.XXXX になり
 # `/tmp/*.log` の glob に掛からない）。
 LOGDIR=${LOGDIR:-/tmp/hello-verify-aarch64}
@@ -103,7 +106,7 @@ fi
 mkdir -p "$LOGDIR"
 [ -L "$LOGDIR/.owner" ] && { echo "危険な symlink の .owner は拒否" >&2; exit 2; }
 echo $$ > "$LOGDIR/.owner"
-rm -f "$LOGDIR"/lv*.log "$LOGDIR"/r*_*.log "$LOGDIR"/skip*.log "$LOGDIR"/timings.tsv 2>/dev/null || true
+rm -f "$LOGDIR"/Lv*.log "$LOGDIR"/lv*.log "$LOGDIR"/r*_*.log "$LOGDIR"/skip*.log "$LOGDIR"/timings.tsv 2>/dev/null || true
 fail=0
 
 # SKIP_LEVELS="2 14": この環境では実演できない段階（qemu 越しなど）を明示して飛ばす。
@@ -129,6 +132,14 @@ fi
 
 MARKER_RE=$(marker_re)
 [ -n "$MARKER_RE" ] || { echo "台帳から marker の集合を取れない" >&2; exit 1; }
+# 段階ごとの Python 起動を省くため、台帳の (段階, marker, binary) を1回で書き出す（T310）。
+"$PY" -c 'from levels_aarch64 import LEVELS; print("\n".join(f"{k}\t{v.get("marker") or ""}\t{v.get("binary") or ""}" for k, v in LEVELS.items()))' > "$LOGDIR/.markers.tsv" 2>/dev/null || : > "$LOGDIR/.markers.tsv"
+marker_of() {
+    awk -F '\t' -v k="$1" '$1 == k { print $2; exit }' "$LOGDIR/.markers.tsv"
+}
+binary_of() {
+    awk -F '\t' -v k="$1" '$1 == k { print $3; exit }' "$LOGDIR/.markers.tsv"
+}
 
 echo "== 段階ごとの検証 =="
 for lv in $(seq 1 23); do
@@ -142,7 +153,7 @@ for lv in $(seq 1 23); do
     esac
     # 期待するマーカー（台帳 registry の marker）を取り出す。exit 0 だけを信じると、
     # 失敗を検出しない段階（攻撃が失敗しても例外を出さないもの）を PASS と誤判定する。
-    marker=$("$PY" -c "from levels_aarch64 import LEVELS; print(LEVELS['Lv$lv']['marker'] or '')" 2>/dev/null)
+    marker=$(marker_of "Lv$lv")
     # marker が取れないと grep が常に偽になり、rc だけで判定したのと同じになる（台帳が壊れた／
     # import が失敗した／キー名を変えた）。黙って退化させずに FAIL にする。
     if [ -z "$marker" ]; then
@@ -156,11 +167,11 @@ for lv in $(seq 1 23); do
     t0=$(now_ms)
     while [ "$i" -le "$repeat" ]; do
         fail_rc=0
-        timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/lv$lv.log" 2>&1 || fail_rc=$?
-        if [ "$fail_rc" -eq 0 ] && has_marker "$marker" "$LOGDIR/lv$lv.log"; then
+        timeout "$STAGE_TIMEOUT" "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/Lv$lv.log" 2>&1 || fail_rc=$?
+        if [ "$fail_rc" -eq 0 ] && has_marker "$marker" "$LOGDIR/Lv$lv.log"; then
             :
         else
-            [ "$fail_rc" -eq 124 ] && printf '\n[verify] timeout 120s (rc=124)\n' >>"$LOGDIR/lv$lv.log"
+            [ "$fail_rc" -eq 124 ] && printf '\n[verify] timeout %ss (rc=124)\n' "$STAGE_TIMEOUT" >>"$LOGDIR/Lv$lv.log"
             ok=0
             break
         fi
@@ -177,11 +188,11 @@ for lv in $(seq 1 23); do
         fi
     else
         if [ "$fail_rc" -eq 124 ]; then
-            printf 'Lv%s FAIL  (%s 回目, timeout 120s, %s)\n' "$lv" "$i" "$LOGDIR/lv$lv.log"
+            printf 'Lv%s FAIL  (%s 回目, timeout %ss, %s)\n' "$lv" "$i" "$STAGE_TIMEOUT" "$LOGDIR/Lv$lv.log"
         else
-            printf 'Lv%s FAIL  (%s 回目, %s)\n' "$lv" "$i" "$LOGDIR/lv$lv.log"
+            printf 'Lv%s FAIL  (%s 回目, %s)\n' "$lv" "$i" "$LOGDIR/Lv$lv.log"
         fi
-        tail -15 "$LOGDIR/lv$lv.log" | sed 's/^/    /'
+        tail -15 "$LOGDIR/Lv$lv.log" | sed 's/^/    /'
         fail=1
     fi
 done
@@ -207,7 +218,7 @@ for lv in $_flaky; do
     case " $SKIP_LEVELS " in
     *" $lv "*) continue ;;
     esac
-    marker=$("$PY" -c "from levels_aarch64 import LEVELS; print(LEVELS['Lv$lv']['marker'] or '')" 2>/dev/null)
+    marker=$(marker_of "Lv$lv")
     # 本判定と同じく、marker が空なら判定不能。grep -qF -- "" は常に真になる。
     if [ -z "$marker" ]; then
         printf 'FAIL Lv%s (台帳から marker を取れない)\n' "$lv"
@@ -215,26 +226,26 @@ for lv in $_flaky; do
         continue
     fi
     ok=0
-    i=0
-    while [ "$i" -lt 10 ]; do
+    i=1
+    while [ "$i" -le 10 ]; do
         # 10回集計も本判定と同じ条件（rc と marker）で数える。rc だけだと、何も出力しない
         # 退行（判定を返すが marker を出さない）が 10/10 になってしまう。
         run_rc=0
-        timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/r${lv}_$i.log" 2>&1 || run_rc=$?
-        if [ "$run_rc" -eq 0 ] && has_marker "$marker" "$LOGDIR/r${lv}_$i.log"; then
+        timeout "$STAGE_TIMEOUT" "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/Lv${lv}_$i.log" 2>&1 || run_rc=$?
+        if [ "$run_rc" -eq 0 ] && has_marker "$marker" "$LOGDIR/Lv${lv}_$i.log"; then
             ok=$((ok + 1))
-            rm -f "$LOGDIR/r${lv}_$i.log"   # 成功分は捨てる（残すのは失敗だけ）
+            rm -f "$LOGDIR/Lv${lv}_$i.log"   # 成功分は捨てる（残すのは失敗だけ）
         else
-            [ "$run_rc" -eq 124 ] && printf '\n[verify] timeout 120s (rc=124)\n' >>"$LOGDIR/r${lv}_$i.log"
-            # 失敗した回のログを名前で残す（次の回で上書きされない）。T49。
-            mv "$LOGDIR/r${lv}_$i.log" "$LOGDIR/r${lv}_fail_$(date +%H%M%S)_$i.log"
+            [ "$run_rc" -eq 124 ] && printf '\n[verify] timeout %ss (rc=124)\n' "$STAGE_TIMEOUT" >>"$LOGDIR/Lv${lv}_$i.log"
+            # 失敗した回のログを名前で残す（次の回で上書きされない）。T49 / T181。
+            mv "$LOGDIR/Lv${lv}_$i.log" "$LOGDIR/Lv${lv}_fail_$(date +%H%M%S)_$i.log"
         fi
         i=$((i + 1))
     done
     printf 'Lv%s 成功率 %s/10\n' "$lv" "$ok"
     if [ "$ok" -lt "$MIN_OK" ]; then
-        echo "   失敗した回のログは $LOGDIR/r${lv}_fail_*.log に残してある"
-        for f in "$LOGDIR/r${lv}_fail_"*; do
+        echo "   失敗した回のログは $LOGDIR/Lv${lv}_fail_*.log に残してある"
+        for f in "$LOGDIR/Lv${lv}_fail_"*; do
             [ -e "$f" ] || continue
             echo "    --- $(basename "$f") の末尾:"
             tail -5 "$f" | sed 's/^/    /'
@@ -249,11 +260,11 @@ fi
 if [ "$assert_skips" -eq 1 ] && [ -n "$SKIP_LEVELS" ]; then
     echo "== SKIP の根拠を確認（通ったら SKIP を外す） =="
     for lv in $SKIP_LEVELS; do
-        bin=$("$PY" -c "from levels_aarch64 import LEVELS; print(LEVELS.get('Lv$lv', {}).get('binary', ''))" 2>/dev/null)
+        bin=$(binary_of "Lv$lv")
         if [ -z "$bin" ] || [ ! -x "$bin" ]; then
             printf 'Lv%s FAIL: 対象バイナリ (%s) が無い → SKIP の根拠にならない\n' "$lv" "${bin:-不明}"
             fail=1
-        elif timeout 120 "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/skip$lv.log" 2>&1; then
+        elif timeout "$STAGE_TIMEOUT" "$PY" exploit_aarch64.py --level "$lv" >"$LOGDIR/skip$lv.log" 2>&1; then
             printf 'Lv%s は SKIP 指定なのに通った → SKIP を外せる（理由: %s）\n' "$lv" "$SKIP_REASON"
             fail=1
         elif grep -qE 'Traceback|FileNotFoundError|No such file|ModuleNotFoundError|SyntaxError|checksec で確認できない|ビルドオプションが README とずれている' "$LOGDIR/skip$lv.log"; then
@@ -269,7 +280,7 @@ fi
 # README の実測値（.space / ガジェット / stage / win）が、いまビルドしたバイナリと
 # 合っているか。手で直すと次のビルドでまた古くなるので、正はバイナリ側に置く。
 # 段階の判定は曲げない（ここは最後に回して fail を立てるだけ）。
-if ! "$PY" tools/readme_facts.py; then
+if ! "$PY" tools/readme_facts.py --arch aarch64; then
     echo "README の数値がバイナリとずれている（tools/readme_facts.py）"
     fail=1
 fi

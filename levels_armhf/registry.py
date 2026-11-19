@@ -91,13 +91,13 @@ LEVELS = {
         "mod": "lv08_safe", "binary": "hello_armhf_safe", "aslr": True,
         "flaky": 3,
         "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": "PWNED_ARMHF_LV8",
+        "marker": "SAFE_INPUT_ARMHF_LV8",
         "desc": "番外: `%255s` なら 300/4096 バイトでも 255 文字で切り詰められて溢れない",
     },
     "Lv9": {
         "mod": "lv09_global", "binary": "hello_armhf_global", "aslr": True,
-        "expect": {"relro": "full", "canary": "yes", "nx": "yes", "pie": "yes"},
-        "marker": "PWNED_ARMHF_LV9",
+        "expect": {"relro": "full", "canary": "no", "nx": "yes", "pie": "yes"},
+        "marker": "GLOBAL_NO_CANARY_ARMHF_LV9",
         "desc": "番外: 溢れる先が .bss のグローバルなら、300/4096 バイトでも落ちない（exit 0）",
     },
     "Lv7": {

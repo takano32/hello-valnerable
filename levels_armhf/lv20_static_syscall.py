@@ -48,12 +48,9 @@ def run() -> bool:
         p32(7), p32(__NR_EXIT),                                         # exit(7)
         p32(svc),
     )
-    io = spawn("hello_armhf_static")
-    io.sendline(chain)
-    io.shutdown("send")
-    out = io.recvall(timeout=8)
-    rc = io.poll()
-    io.close()
+    out, rc = send_and_collect(
+        spawn("hello_armhf_static"), chain, timeout=8.0, decode=False, block=False
+    )
 
     if MARKER not in out or rc != 7:
         log.failure(f"write/exit が効いていない（rc={rc}）: {out[-OUT_TAIL:]!r}")

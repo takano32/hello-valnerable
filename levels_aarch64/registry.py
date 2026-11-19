@@ -62,8 +62,8 @@ LEVELS = {
         "marker": 'PWNED_LIBC_AARCH64_LV10', "desc": 'read() リークから libc に落として system(cmd)',
     },
     "Lv11": {
-        "mod": "lv11_rop_chain", "binary": "hello_aarch64", "aslr": True,
-        "expect": {"relro": "partial", "canary": "no", "nx": "no", "pie": "no"},
+        "mod": "lv11_rop_chain", "binary": "hello_aarch64_nx", "aslr": True,
+        "expect": {"relro": "partial", "canary": "no", "nx": "yes", "pie": "no"},
         "marker": 'PWNED_ROP_AARCH64_LV11', "desc": 'ROP チェーンを繋いで execve を組み立てる',
     },
     "Lv12": {

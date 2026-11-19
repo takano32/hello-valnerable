@@ -15,12 +15,9 @@ REASON = "qemu-arm はゲストの PIE ベースを固定するので、下位2�
 def run() -> bool:
     seen = []
     for _ in range(3):
-        io = spawn("hello_armhf_fmt")
-        io.sendline(b"%71$p")
-        io.shutdown("send")
         # この題材は改行を出さないので recvline では取れない（実測: 8 バイトだけ返る）
-        out = io.recvall(timeout=4).decode(errors="replace").strip()
-        io.close()
+        raw_out, _rc = send_and_collect(spawn("hello_armhf_fmt"), b"%71$p", timeout=4.0, block=False)
+        out = raw_out.strip()
         try:
             seen.append(int(out.split()[0], 16))
         except (ValueError, IndexError):

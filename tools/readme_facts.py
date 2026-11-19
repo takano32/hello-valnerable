@@ -2,15 +2,15 @@
 """README に書いた「ビルドで決まる数値」が、いまのバイナリと合っているかを見る。
 
 数値を手で直すと次のビルドでまた古くなるので、正は常にバイナリ側に置く。
-`make facts` で照合し、`verify.sh` は clean build の直後にこれを回す。
+`make facts`（`--require-all`）で 3 アーキ全項目を無条件照合し、
+`verify.sh` / `verify_x64.sh` / `verify_armhf.sh` はそれぞれのアーキ分を `--arch` で
+必須照合する（T82 / T83 / T84）。
 
-対象は nm / objdump / ソースの `.space` から引ける、このリポジトリ自身が決める値だけ。
+対象は nm / readelf / ソースの `.space` から引ける、このリポジトリ自身が決める値だけ。
 `hello_aarch64_static` のサイズや `__getpid` の位置は**リンクする libc.a 次第**で環境ごとに
 変わる（実測: 手元 701KB / `0x40b440`、CI の aarch64 ランナー 694KB / `0x40b300`）ので、
 照合の対象外にして README 側に「そのビルドでの実測」と書く。
 実行しないと出ない値（1 回のサンプル出力）はここでは扱わない。
-バイナリが無い環境（lint はビルド前、テストの一時コピーなど）では、
-その項目だけスキップして、照合できた項目だけで判定する。
 """
 
 from __future__ import annotations
@@ -34,11 +34,32 @@ def _run(*cmd: str) -> str:
 
 
 def symbol(binary: str, name: str) -> int:
+    """`nm` の出力からシンボル `name` のアドレスを整数で返す。"""
     for line in _run("nm", binary).splitlines():
         parts = line.split()
         if len(parts) == 3 and parts[2] == name:
             return int(parts[0], 16)
     raise SystemExit(f"シンボルが無い: {binary} {name}")
+
+
+def section_addr(binary: str, sect: str) -> int:
+    """`readelf -WS` の出力からセクション `sect` の先頭アドレスを整数で返す。"""
+    for line in _run("readelf", "-WS", binary).splitlines():
+        parts = line.split()
+        if sect in parts:
+            idx = parts.index(sect)
+            if idx + 2 < len(parts):
+                return int(parts[idx + 2], 16)
+    raise SystemExit(f"セクションが無い: {binary} {sect}")
+
+
+def reloc_offset(binary: str, sym_prefix: str) -> int:
+    """`readelf -Wr` の出力から `sym_prefix` の GOT スロットアドレスを整数で返す。"""
+    for line in _run("readelf", "-Wr", binary).splitlines():
+        parts = line.split()
+        if len(parts) >= 5 and (parts[4] == sym_prefix or parts[4].startswith(sym_prefix + "@")):
+            return int(parts[0], 16)
+    raise SystemExit(f"リロケーションが無い: {binary} {sym_prefix}")
 
 
 def aspace() -> int:
@@ -62,14 +83,16 @@ def _want(readme: str, problems: list[str], pattern: str, expected: tuple[str, .
         problems.append(f"{label}: README={m.groups()} バイナリ={expected}")
 
 
-def _collect_facts(readme: str) -> tuple[int, list[str], list[str]]:
-    """ビルド済みバイナリが存在する項目だけ照合し、(件数, skip一覧, 問題一覧) を返す。"""
+def _collect_facts(readme: str, target_arch: str | None = None) -> tuple[int, list[str], list[str]]:
+    """ビルド済みバイナリを照合し、(件数, skip一覧, 問題一覧) を返す。"""
     problems: list[str] = []
     skipped: list[str] = []
     groups = 0
 
-    def guarded(binaries: tuple[str, ...], label: str, fn) -> None:
+    def guarded(arch: str, binaries: tuple[str, ...], label: str, fn) -> None:
         nonlocal groups
+        if target_arch and arch != target_arch:
+            return
         groups += 1
         missing = [b for b in binaries if not (ROOT / b).exists()]
         if missing:
@@ -77,7 +100,8 @@ def _collect_facts(readme: str) -> tuple[int, list[str], list[str]]:
             return
         fn()
 
-    guarded(("hello_aarch64", "hello_aarch64_pie"), "5.8", lambda: _want(
+    # --- aarch64 ---
+    guarded("aarch64", ("hello_aarch64", "hello_aarch64_pie"), "5.8", lambda: _want(
         readme, problems,
         r"`\.space (0x[0-9a-f]+)` を挟んで、非 PIE 版 `(0x[0-9a-f]+)` / PIE 版 `(0x[0-9a-f]+)`",
         (
@@ -88,7 +112,7 @@ def _collect_facts(readme: str) -> tuple[int, list[str], list[str]]:
         ),
         "5.8 .space / gadget_exec_cmd",
     ))
-    guarded(("hello_aarch64",), "5.16", lambda: _want(
+    guarded("aarch64", ("hello_aarch64",), "5.16", lambda: _want(
         readme, problems,
         r"ガジェット ((?:0x[0-9a-f]+ ){4}0x[0-9a-f]+)",
         (" ".join(hex(symbol("hello_aarch64", n)) for n in (
@@ -96,23 +120,74 @@ def _collect_facts(readme: str) -> tuple[int, list[str], list[str]]:
         )),),
         "5.16 ガジェット列",
     ))
-    guarded(("hello_aarch64_pivot",), "5.21", lambda: _want(
+    guarded("aarch64", ("hello_aarch64_pivot",), "5.21", lambda: _want(
         readme, problems, r"stage = (0x[0-9a-f]+)",
         (hex(symbol("hello_aarch64_pivot", "stage")),), "5.21 stage",
     ))
-    guarded(("hello_aarch64_piebrute",), "5.23", lambda: _want(
+    guarded("aarch64", ("hello_aarch64_piebrute",), "5.23", lambda: _want(
         readme, problems, r"win=(0x[0-9a-f]+)（1 回目で当たり）",
         (hex(symbol("hello_aarch64_piebrute", "win")),), "5.23 win",
     ))
-    guarded(("x64/hello_srop",), "SROP", lambda: [
+
+    # --- x64 ---
+    guarded("x64", ("x64/hello_srop",), "SROP", lambda: [
         problems.append(f"SROP: {name}={addr} が README に無い")
         for name in ("gadget_pop_rax", "gadget_syscall")
         if (addr := hex(symbol("x64/hello_srop", name))) not in readme
     ])
+    guarded("x64", ("x64/hello_pivot",), "x64 Lv16 pivot", lambda: _want(
+        readme, problems,
+        r"stage=(0x[0-9a-f]+) vuln=(0x[0-9a-f]+) middle=(0x[0-9a-f]+)",
+        (
+            hex(symbol("x64/hello_pivot", "stage")),
+            hex(symbol("x64/hello_pivot", "vuln")),
+            hex(symbol("x64/hello_pivot", "middle")),
+        ),
+        "x64 Lv16 stage/vuln/middle",
+    ))
+    guarded("x64", ("x64/hello_dl",), "x64 Lv21 dlresolve", lambda: _want(
+        readme, problems,
+        r"stage=(0x[0-9a-f]+) plt0=(0x[0-9a-f]+) chain=",
+        (
+            hex(symbol("x64/hello_dl", "stage")),
+            hex(section_addr("x64/hello_dl", ".plt")),
+        ),
+        "x64 Lv21 stage/plt0",
+    ))
+
+    # --- armhf ---
+    guarded("armhf", ("hello_armhf_win",), "D.3 Lv7 win", lambda: _want(
+        readme, problems,
+        r"offset 264 に `win`（`(0x[0-9a-f]+)`）",
+        (hex(symbol("hello_armhf_win", "win")),),
+        "D.3 Lv7 win",
+    ))
+    guarded("armhf", ("hello_armhf",), "D.3 bx sp", lambda: _want(
+        readme, problems,
+        r"`bx sp` ガジェット（`-no-pie` で `(0x[0-9a-f]+)`",
+        (f"0x{symbol('hello_armhf', 'armhf_jump_sp'):08x}",),
+        "D.3 bx sp (armhf_jump_sp)",
+    ))
+    guarded("armhf", ("hello_armhf_fmt_lazy",), "D.3 Lv15 printf@got", lambda: _want(
+        readme, problems,
+        r"`printf@got`（`(0x[0-9a-f]+)`）に `system` を `%hn` 2回で書く",
+        (hex(reloc_offset("hello_armhf_fmt_lazy", "printf")),),
+        "D.3 Lv15 printf@got",
+    ))
+    guarded("armhf", ("hello_armhf_pivot",), "D.3 Lv21 .rel.plt/.bss/.plt", lambda: _want(
+        readme, problems,
+        r"`\.rel\.plt`\((0x[0-9a-f]+)\) と `\.bss`\((0x[0-9a-f]+)\) が約130KB 離れ[\s\S]*?`plt0`（`hello_armhf_pivot` の `\.plt` = `(0x[0-9a-f]+)`）",
+        (
+            hex(section_addr("hello_armhf_pivot", ".rel.plt")),
+            hex(section_addr("hello_armhf_pivot", ".bss")),
+            hex(section_addr("hello_armhf_pivot", ".plt")),
+        ),
+        "D.3 Lv21 .rel.plt/.bss/.plt",
+    ))
 
     # 5.26 ret2dlresolve の sym_index は .bss の位置で決まる実行時の値なので、
     # ここでは「記述がある」ことだけ見る。
-    if not re.search(r"sym_index=\d+ F=0x[0-9a-f]+", readme):
+    if target_arch in (None, "aarch64") and not re.search(r"sym_index=\d+ F=0x[0-9a-f]+", readme):
         problems.append("5.26 sym_index の記述が無い")
     return groups, skipped, problems
 
@@ -121,13 +196,21 @@ def main() -> int:
     """README の実測値をビルド済みバイナリと照合して終了コードを返す。"""
     ap = argparse.ArgumentParser(description="README の実測値をバイナリと照合する")
     ap.add_argument("--readme", default=str(README), help="照合する README（既定: リポジトリ直下）")
+    ap.add_argument("--arch", choices=("aarch64", "x64", "armhf"), default=None,
+                    help="指定アーキのみを対象にし、そのアーキの未ビルドはエラーにする")
+    ap.add_argument("--require-all", action="store_true",
+                    help="未ビルドによるスキップを許さず、1 件でもスキップがあれば exit 1 にする")
     args = ap.parse_args()
 
     readme = Path(args.readme).read_text(encoding="utf-8")
-    groups, skipped, problems = _collect_facts(readme)
+    groups, skipped, problems = _collect_facts(readme, target_arch=args.arch)
 
     for s in skipped:
         print(f"スキップ: {s}")
+
+    if (args.require_all or args.arch is not None) and skipped:
+        for s in skipped:
+            problems.append(f"必須バイナリが未ビルドのため照合不能: {s}")
 
     if problems:
         print("README の数値がバイナリと合わない:", file=sys.stderr)
@@ -136,9 +219,9 @@ def main() -> int:
         return 1
 
     if groups and len(skipped) == groups:
-        # 未ビルド（lint はビルド前に走る）。verify.sh は clean build の直後に
-        # 呼ぶので、CI と手元の verify では必ず照合される。
-        print("未ビルドなので README の数値照合はスキップ（make aarch64 後に再実行）")
+        # 未ビルド（lint はビルド前に走る）。verify*.sh / make facts はビルド直後に
+        # --arch / --require-all 付きで呼ぶので、CI と手元の verify では必ず照合される。
+        print("未ビルドなので README の数値照合はスキップ（make aarch64 x64 armhf 後に make facts で全照合）")
         return 0
 
     print("README のビルド依存値: すべてバイナリと一致")

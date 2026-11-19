@@ -20,9 +20,9 @@ README = ROOT / "README.md"
 BINARY = ROOT / "hello_aarch64"
 
 
-def run(readme: Path | None = None) -> subprocess.CompletedProcess[str]:
+def run(readme: Path | None = None, *extra: str) -> subprocess.CompletedProcess[str]:
     """`tools/readme_facts.py` を指定 README に対して実行し結果を返す。"""
-    cmd = [sys.executable, str(TOOL)]
+    cmd = [sys.executable, str(TOOL), *extra]
     if readme is not None:
         cmd += ["--readme", str(readme)]
     return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
@@ -30,6 +30,10 @@ def run(readme: Path | None = None) -> subprocess.CompletedProcess[str]:
 
 needs_binary = pytest.mark.skipif(
     not BINARY.exists(), reason="hello_aarch64 が未ビルド（make aarch64 が要る）"
+)
+needs_all_binaries = pytest.mark.skipif(
+    not all((ROOT / b).exists() for b in ("hello_aarch64", "hello_armhf_pivot", "x64/hello_pivot")),
+    reason="3アーキが未ビルド（make aarch64 armhf x64 が要る）",
 )
 
 
@@ -39,6 +43,36 @@ def test_current_readme_matches_binaries() -> None:
     r = run()
     assert r.returncode == 0, r.stderr
     assert "一致" in r.stdout
+
+
+@needs_all_binaries
+def test_require_all_passes_when_all_arches_built() -> None:
+    """3アーキすべてビルド済みなら `--require-all` がスキップ 0 件で PASS すること（T83/T84）。"""
+    r = run(None, "--require-all")
+    assert r.returncode == 0, r.stderr
+    assert "スキップ:" not in r.stdout
+    assert "一致" in r.stdout
+
+
+@needs_all_binaries
+def test_detects_wrong_armhf_and_x64_values(tmp_path: Path) -> None:
+    """armhf（`.plt` 0x103c4）と x64（`stage=0x4040b0`）の数値ずれを検出できること（T82/T83）。"""
+    text = README.read_text(encoding="utf-8")
+    copy_armhf = tmp_path / "README_armhf.md"
+    old_armhf = "`hello_armhf_pivot` の `.plt` = `0x103c4`"
+    assert old_armhf in text
+    copy_armhf.write_text(text.replace(old_armhf, "`hello_armhf_pivot` の `.plt` = `0x10354`"), encoding="utf-8")
+    r1 = run(copy_armhf, "--arch", "armhf")
+    assert r1.returncode == 1
+    assert "D.3 Lv21" in r1.stderr
+
+    copy_x64 = tmp_path / "README_x64.md"
+    old_x64 = "stage=0x4040b0 vuln=0x401136 middle=0x401167"
+    assert old_x64 in text
+    copy_x64.write_text(text.replace(old_x64, "stage=0x40dead vuln=0x401136 middle=0x401167"), encoding="utf-8")
+    r2 = run(copy_x64, "--arch", "x64")
+    assert r2.returncode == 1
+    assert "x64 Lv16" in r2.stderr
 
 
 @needs_binary

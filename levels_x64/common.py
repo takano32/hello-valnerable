@@ -136,8 +136,8 @@ def reap(p, timeout: float = 5.0) -> None:
         pass
 
 
-def read_for(fd, t=0.4):
-    """fd から、指定時間ぶん出力が止まるまで読む。"""
+def read_for(fd, t=0.4, stop_on: bytes | None = None):
+    """fd から、指定時間ぶん出力が止まる（または `stop_on` が現れる）まで読む。"""
     # **単調時計**を使う。time.time() は NTP の補正や夏時間の切り替えで飛ぶので、
     # 読み取りの待ち時間が伸び縮みする（過去に戻ると無限に近く待つ）。T433。
     out, end = b"", time.monotonic() + t
@@ -151,6 +151,8 @@ def read_for(fd, t=0.4):
             if not d:
                 break
             out += d
+            if stop_on is not None and stop_on in out:
+                break
             end = time.monotonic() + t
     return out
 
@@ -172,6 +174,20 @@ def preflight(binary_name: str, expect) -> bool:
     return checksec_preflight(
         path, binary_name, expect, "make x64", log, runner=subprocess.run
     )
+
+
+def run_main(fn) -> bool:
+    """段階の `main()`（`bool` または `0`/`1` または `SystemExit`）を実行し `bool` に正規化する（T338）。"""
+    try:
+        rc = fn()
+    except SystemExit as e:
+        rc = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+    if rc is None:
+        log.failure("main() が成否を返していない（run() が判定できない）")
+        return False
+    if isinstance(rc, bool):
+        return rc
+    return rc == 0
 
 
 __all__ = [
@@ -206,6 +222,7 @@ __all__ = [
     "pty",
     "read_for",
     "reap",
+    "run_main",
     "send_and_collect",
     "set_tty_canonical",
     "shellcraft",

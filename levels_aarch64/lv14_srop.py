@@ -6,32 +6,41 @@ from . import marker as stage_marker
 
 MAX_ATTEMPTS = 20
 __NR_EXECVE = 221
+# Linux arm64 UAPI (`arch/arm64/include/uapi/asm/sigcontext.h`, `sigframe_dump.c` で実測照合。T157)
+SIGCTX_REGS = 312
+SIGCTX_SP = 560
+SIGCTX_PC = 568
+SIGCTX_PSTATE = 576
+SIGCTX_RESERVED = 584
+SIGCTX_RESERVED_SIZE = 4096
+FPSIMD_OFF = 592
 FPSIMD_MAGIC = 0x46508001
 FPSIMD_SIZE = 528
 
 
 def sigframe_aarch64(pc: int, sp: int, regs: dict) -> bytes:
-    """aarch64 の rt_sigframe を組む（カーネルが実際に積むフレームをダンプして確定した配置）。
+    """aarch64 の rt_sigframe を組む（カーネル UAPI 定義と `sigframe_dump.c` 実測で確定した配置）。
 
       frame+304  sigcontext.fault_address
       frame+312  regs[0..30]（x0 が 312、x30 が 552）
       frame+560  sp
       frame+568  pc
       frame+576  pstate
-      frame+584  __reserved[4096]（先頭に fpsimd_context が要る）
+      frame+584  __reserved[4096]（先頭+8=592 に fpsimd_context が要る）
 
     ここが今回いちばん詰まったところ。ucontext の大きさを 168 と勘違いすると全体が 8 バイトずれ、
     pc は合っているのに実行すると SEGV_ACCERR になる。さらに予約域の fpsimd_context
     （magic 0x46508001, size 528）が無いと、カーネルは不正なフレームとして落とす。
     """
-    f = bytearray(584 + 4096)
+    f = bytearray(SIGCTX_RESERVED + SIGCTX_RESERVED_SIZE)
     for r, v in regs.items():
-        f[312 + 8 * r: 312 + 8 * r + 8] = p64(v)
-    f[560:568] = p64(sp)
-    f[568:576] = p64(pc)
-    f[576:584] = p64(0)                     # pstate
-    f[592:596] = p32(FPSIMD_MAGIC)          # fpsimd_context.magic
-    f[596:600] = p32(FPSIMD_SIZE)           # fpsimd_context.size
+        off = SIGCTX_REGS + 8 * r
+        f[off:off + 8] = p64(v)
+    f[SIGCTX_SP:SIGCTX_SP + 8] = p64(sp)
+    f[SIGCTX_PC:SIGCTX_PC + 8] = p64(pc)
+    f[SIGCTX_PSTATE:SIGCTX_PSTATE + 8] = p64(0)
+    f[FPSIMD_OFF:FPSIMD_OFF + 4] = p32(FPSIMD_MAGIC)
+    f[FPSIMD_OFF + 4:FPSIMD_OFF + 8] = p32(FPSIMD_SIZE)
     return bytes(f)
 
 def _stack_ranges(pid: int) -> list[tuple[int, int]]:

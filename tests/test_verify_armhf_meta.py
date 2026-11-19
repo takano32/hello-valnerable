@@ -140,3 +140,52 @@ else:
     r = run_verify("./verify_armhf.sh", work, "--quick", "--assert-skips")
     assert r.returncode == 0, f"armhf --assert-skips が FAIL:\n{r.stdout[-2000:]}"
     assert "実測で SKIP の根拠を確認済み" in r.stdout
+
+
+@requires_qemu_arm
+def test_armhf_verify_assert_skips_fails_on_pass_or_traceback_or_missing_binary(tmp_path: Path) -> None:
+    """armhf --assert-skips で SKIP 対象が PASS・Traceback・バイナリ欠落なら FAIL すること（T63）。"""
+    work = copy_repo(tmp_path)
+    markers = markers_of(work, "levels_armhf")
+    (work / "_markers.json").write_text(json.dumps(markers), encoding="utf-8")
+
+    # (1) SKIP 対象の Lv14 が Traceback を出した場合は FAIL
+    stub_script(
+        work / "exploit_armhf.py",
+        "import json, sys\n" + PARSE_LEVEL + """
+m = json.load(open("_markers.json"))
+lv = level()
+mark = m.get(lv, "")
+if lv == "Lv14":
+    print("Traceback (most recent call last):")
+    print("RESULT: Lv14 SKIP  (わざと)")
+elif mark and mark.startswith("SKIP_"):
+    print(f"RESULT: {lv} SKIP  (わざと)")
+else:
+    print(mark)
+    print(f"RESULT: {lv} PASS")
+""",
+    )
+    r_tb = run_verify("./verify_armhf.sh", work, "--quick", "--assert-skips")
+    assert r_tb.returncode != 0, f"Traceback なのに --assert-skips が PASS:\n{r_tb.stdout[-2000:]}"
+    assert "環境制約以外のエラーで落ちた" in r_tb.stdout
+
+    # (2) 実行後に SKIP 対象バイナリが欠落していたら FAIL
+    stub_script(
+        work / "exploit_armhf.py",
+        "import json, sys\nfrom pathlib import Path\n" + PARSE_LEVEL + """
+m = json.load(open("_markers.json"))
+lv = level()
+mark = m.get(lv, "")
+if lv == "Lv23":
+    Path("hello_armhf_win").unlink(missing_ok=True)
+if mark and mark.startswith("SKIP_"):
+    print(f"RESULT: {lv} SKIP  (わざと)")
+else:
+    print(mark)
+    print(f"RESULT: {lv} PASS")
+""",
+    )
+    r_bin = run_verify("./verify_armhf.sh", work, "--quick", "--assert-skips")
+    assert r_bin.returncode != 0, f"バイナリ欠落なのに --assert-skips が PASS:\n{r_bin.stdout[-2000:]}"
+    assert "対象バイナリ" in r_bin.stdout
