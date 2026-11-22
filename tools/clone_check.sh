@@ -9,18 +9,35 @@
 #   --keep を付けると、確認に使ったディレクトリを残して場所を表示する。
 set -u
 
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="${CLONE_CHECK_REPO:-git@github.com:takano32/hello-exploit.git}"
-DIR="$(mktemp -d /tmp/clone-check.XXXXXX)"
+BASE_TMP="${CLONE_CHECK_TMPDIR:-}"
+if [ -z "$BASE_TMP" ]; then
+    case "${TMPDIR:-}" in
+        ""|/tmp|/tmp/*|/var|/var/*) BASE_TMP="$REPO_ROOT/.tmp" ;;
+        *) BASE_TMP="$TMPDIR" ;;
+    esac
+fi
+mkdir -p "$BASE_TMP"
+DIR="$(mktemp -d "$BASE_TMP/clone-check.XXXXXX")"
 KEEP="${1:-}"
+
+cleanup() {
+    if [ "$KEEP" != "--keep" ] && [ -n "$DIR" ] && [ -d "$DIR" ]; then
+        cd / && rm -rf -- "$DIR"
+    fi
+}
+trap cleanup EXIT
 
 echo "== clone: $REPO → $DIR"
 if ! git clone -q "$REPO" "$DIR"; then
     echo "clone に失敗した（SSH_AUTH_SOCK を確認: ls -t ~/.ssh/agent/*.agent.*）" >&2
-    # 失敗時も一時ディレクトリを残さない（前は 146MB の clone が /tmp に残った）
-    # 変数が空のまま rm -rf に渡ると事故になるので、消す前に中身を確かめる。
-    if [ -n "$DIR" ] && [ -d "$DIR" ]; then cd / && rm -rf -- "$DIR"; fi
+    # 失敗時も一時ディレクトリを残さない（前は 146MB の clone が残った）
+    # 変数が空のまま rm -rf に渡ると事故になるので、cleanup trap に任せる。
     exit 1
 fi
+mkdir -p "$DIR/.tmp"
+export TMPDIR="$DIR/.tmp"
 cd "$DIR" || exit 1
 echo "   HEAD: $(git log --oneline -1)"
 
@@ -54,7 +71,5 @@ run "exploit_armhf --list"    /usr/bin/python3 exploit_armhf.py --list
 
 if [ "$KEEP" = "--keep" ]; then
     echo "== 残した: $DIR"
-else
-    if [ -n "$DIR" ] && [ -d "$DIR" ]; then cd / && rm -rf -- "$DIR"; fi
 fi
 exit "$fail"

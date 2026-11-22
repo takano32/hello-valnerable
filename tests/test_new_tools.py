@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 from pathlib import Path
 
 import check_readme
 import check_toolchain
 import lessons
 import make_exercise
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_check_toolchain_detects_ok_and_drift() -> None:
@@ -52,3 +56,33 @@ def test_lessons_allow_gaps_filters_intentionally_declared_gaps(monkeypatch) -> 
     monkeypatch.setattr(lessons, "ALLOW_GAPS", {("実験講義", "x64"), ("実験講義", "armhf")})
     assert lessons.gaps() == []
     assert len(lessons.gaps(include_allowed=True)) == 2
+
+
+def test_pytest_tmp_path_uses_repo_tmp(tmp_path: Path) -> None:
+    """pytest の一時複製が tmpfs (/tmp) や /var ではなく repo/.tmp 配下に作られること。"""
+    repo_tmp = (ROOT / ".tmp").resolve()
+    resolved_tmp = tmp_path.resolve()
+    assert Path("/tmp") not in resolved_tmp.parents
+    assert Path("/var") not in resolved_tmp.parents
+    if Path(os.environ.get("TMPDIR", str(repo_tmp))).resolve() == repo_tmp:
+        assert repo_tmp in resolved_tmp.parents
+
+    temp_dir = Path(tempfile.gettempdir()).resolve()
+    assert Path("/tmp") not in temp_dir.parents
+    assert Path("/var") not in temp_dir.parents
+
+
+def test_large_workdirs_use_repo_tmp_not_tmp_or_var() -> None:
+    """大きい一時領域（clone_check・Makefile PYTEST_TMPDIR・conftest）が repo/.tmp を使うこと。"""
+    clone_check = (ROOT / "tools/clone_check.sh").read_text(encoding="utf-8")
+    assert 'BASE_TMP="$REPO_ROOT/.tmp"' in clone_check
+    assert "/tmp/clone-check" not in clone_check
+    assert "/var/tmp/clone-check" not in clone_check
+
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "$(CURDIR)/.tmp" in makefile
+    assert "/var/tmp" not in makefile
+
+    conftest = (ROOT / "tests/conftest.py").read_text(encoding="utf-8")
+    assert 'ROOT / ".tmp"' in conftest
+    assert "/var/tmp" not in conftest

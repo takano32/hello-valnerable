@@ -288,7 +288,7 @@ clean: clean-verify
 	rm -f $(TARGET) $(VARIANTS) $(AARCH64_BINS) $(ARMHF_BINS)
 	rm -rf $(TOOLDIR)
 	rm -rf x64 .x64build .x64build.*
-	rm -rf .verify-all .pytest_cache .ruff_cache __pycache__ tests/__pycache__ tools/__pycache__
+	rm -rf .verify-all .tmp .pytest_cache .ruff_cache __pycache__ tests/__pycache__ tools/__pycache__
 	rm -f core *.core
 	@find levels_aarch64 levels_x64 levels_armhf -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
 
@@ -403,6 +403,8 @@ facts:
 # fmtpayload など、段階から切り出した部品の単体テスト（要 python3-pytest）
 # python3-pytest-xdist が入っていれば -n auto で並列実行する（PYTEST_FLAGS= で直列に戻せる）。
 PYTEST_FLAGS ?= $(shell /usr/bin/python3 -c 'import xdist; print("-n auto")' 2>/dev/null)
+# 大量のファイルコピーを伴う pytest 一時領域は tmpfs (/tmp) や /var ではなく repo/.tmp を使う
+PYTEST_TMPDIR := $(if $(filter /tmp /tmp/% /var /var/%,$(TMPDIR)),$(CURDIR)/.tmp,$(or $(TMPDIR),$(CURDIR)/.tmp))
 # 単体テスト。**ビルド成果物が無いと 12 件が skip する**（README の実測値・relro・
 # armhf の配線はバイナリを読むため）。黙って守備範囲が縮まないよう、足りない成果物を
 # ここで名指しする。ビルド込みで必ず 0 skip にしたいときは `make test-full`。
@@ -413,12 +415,14 @@ test:
 	  echo "注意: 成果物が無いので一部のテストが skip する:$$missing"; \
 	  echo "      （make aarch64 armhf x64 でビルドするか、make test-full）"; \
 	fi
-	/usr/bin/python3 -m pytest -q $(PYTEST_FLAGS) tests/
+	@mkdir -p "$(PYTEST_TMPDIR)"
+	TMPDIR="$(PYTEST_TMPDIR)" /usr/bin/python3 -m pytest -q $(PYTEST_FLAGS) tests/
 
 # ビルド込みの単体テスト（CI と同じ 0 skip）。ローカルの速いループは `make test` のまま。
 test-full:
 	$(MAKE) aarch64 armhf x64
-	/usr/bin/python3 -m pytest -q $(PYTEST_FLAGS) tests/
+	@mkdir -p "$(PYTEST_TMPDIR)"
+	TMPDIR="$(PYTEST_TMPDIR)" /usr/bin/python3 -m pytest -q $(PYTEST_FLAGS) tests/
 
 # clean build から全段階の期待結果を検証する（要 checksec / python3-pwntools）
 verify:

@@ -47,7 +47,8 @@ def copy_repo(dst: Path) -> Path:
         names = [n for n in cp.stdout.decode().split("\0") if n]
     else:
         skip_dirs = {
-            ".git", ".pytest_cache", ".ruff_cache", ".verify-all", ".x64build", "x64", "__pycache__"
+            ".git", ".pytest_cache", ".ruff_cache", ".tmp", ".verify-all",
+            ".x64build", "x64", "__pycache__",
         }
         names = [
             str(p.relative_to(REPO))

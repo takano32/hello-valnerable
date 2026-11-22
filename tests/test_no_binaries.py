@@ -18,7 +18,10 @@ def _tracked():
         return [p for p in cp.stdout.splitlines() if p]
     # 非 git 環境（tarball 展開等）向けのフォールバック（T191）
     out = []
-    skip_dirs = {".git", ".pytest_cache", ".ruff_cache", ".verify-all", ".x64build", "x64", "__pycache__"}
+    skip_dirs = {
+        ".git", ".pytest_cache", ".ruff_cache", ".tmp", ".verify-all",
+        ".x64build", "x64", "__pycache__",
+    }
     for cur, dirs, files in os.walk(ROOT):
         dirs[:] = [d for d in dirs if d not in skip_dirs]
         for fn in files:
