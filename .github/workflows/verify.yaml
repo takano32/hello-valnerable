@@ -96,13 +96,13 @@ jobs:
 
       # `.deb` をキャッシュする（ランナー OS + アーキで分離し、古い .deb との不整合や保存競合を防ぐ。T175 / T215）。
       - name: apt の .deb をキャッシュ
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/aptcache
           key: apt-${{ runner.os }}-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('.github/workflows/verify.yaml') }}
 
       - name: pip をキャッシュ（pwntools フォールバック用）
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/pip
           key: pip-${{ runner.os }}-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('.github/workflows/verify.yaml') }}
