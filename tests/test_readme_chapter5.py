@@ -9,19 +9,19 @@ from pathlib import Path
 
 from levels_aarch64 import LEVELS
 
-README = Path(__file__).resolve().parents[1] / "README.md"
+CHAPTER5_DOC = Path(__file__).resolve().parents[1] / "docs" / "aarch64.md"
 
 
 def _chapter5_headings(text: str) -> list:
     """第 5 章見出しブロックから `### 5.x. タイトル` の組をすべて抽出する。"""
     start = text.index("\n## 5. ")
-    end = text.index("\n## 6. ")
+    end = text.index("\n## 6. ") if "\n## 6. " in text else len(text)
     return re.findall(r"^### (5\.\d+)\. (.+)$", text[start:end], re.M)
 
 
 def test_chapter5_numbering_is_contiguous():
     """第 5 章の節番号が 1 からの連番で飛びや重複が無いこと。"""
-    nums = [int(n.split(".")[1]) for n, _ in _chapter5_headings(README.read_text())]
+    nums = [int(n.split(".")[1]) for n, _ in _chapter5_headings(CHAPTER5_DOC.read_text(encoding="utf-8"))]
     assert nums == list(range(1, len(nums) + 1)), f"第5章の節番号が飛んでいる/重複している: {nums}"
 
 
@@ -30,7 +30,7 @@ def test_every_aarch64_stage_has_a_section():
 
     Lv1 だけは例外で、5.1〜5.5（`main` 単体では取れない理由と `scanf` / 緩和策）が受け持つ。
     """
-    headings = _chapter5_headings(README.read_text(encoding="utf-8"))
+    headings = _chapter5_headings(CHAPTER5_DOC.read_text(encoding="utf-8"))
     by_lv: dict[str, list[str]] = {}
     for num, title in headings:
         m = re.match(r"^(Lv\d+)\b", title)

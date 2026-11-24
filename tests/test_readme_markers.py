@@ -14,10 +14,10 @@ import re
 import sys
 from pathlib import Path
 
+from doc_files import read_all_docs
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-
-README = ROOT / "README.md"
 
 # 「短い名前でも正しい」もの（汎用の語・説明用の飾り・歴史の引用）
 ALLOW = {
@@ -55,7 +55,7 @@ def test_readme_does_not_use_stale_short_markers():
     """README 本文に既存 marker の短縮版（旧名残骸）が残っていないこと。"""
     real = _markers()
     stale = []
-    for tok in sorted(_tokens(README.read_text(encoding="utf-8"))):
+    for tok in sorted(_tokens(read_all_docs(ROOT))):
         if tok in real or tok in ALLOW:
             continue
         if any(m.startswith(tok) and m != tok for m in real):
@@ -84,7 +84,7 @@ def _source_strings():
 def test_every_readme_stage_sample_uses_a_real_marker():
     """`..._LV<n>` の形の識別子は、実在するマーカーか、ソースに出てくる名前であること。"""
     real = _markers() | _source_strings()
-    lv_like = [t for t in _tokens(README.read_text(encoding="utf-8"))
+    lv_like = [t for t in _tokens(read_all_docs(ROOT))
                if re.search(r"_LV\d+$", t)]
     unknown = sorted(t for t in lv_like if t not in real)
     assert not unknown, f"実在しない段階マーカー: {unknown}"

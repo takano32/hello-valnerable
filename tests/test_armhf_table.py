@@ -12,12 +12,12 @@ import pytest
 from levels_armhf import LEVELS
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-README = ROOT / "README.md"
+ARMHF_DOC = ROOT / "docs" / "cross_qemu.md"
 
 
 def _table_rows():
-    """README の armhf 段階一覧表から `(段階番号, バイナリ名, 行)` を抽出する。"""
-    text = README.read_text(encoding="utf-8")
+    """付録D.3 の armhf 段階一覧表から `(段階番号, バイナリ名, 行)` を抽出する。"""
+    text = ARMHF_DOC.read_text(encoding="utf-8")
     start = text.index("| 段階 | 相当 | 題材 | 実測 |")
     rows = []
     for line in text[start:].splitlines():

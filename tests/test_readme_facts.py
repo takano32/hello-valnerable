@@ -13,10 +13,10 @@ import sys
 from pathlib import Path
 
 import pytest
+from doc_files import read_all_docs
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOL = ROOT / "tools" / "readme_facts.py"
-README = ROOT / "README.md"
 BINARY = ROOT / "hello_aarch64"
 
 
@@ -57,7 +57,7 @@ def test_require_all_passes_when_all_arches_built() -> None:
 @needs_all_binaries
 def test_detects_wrong_armhf_and_x64_values(tmp_path: Path) -> None:
     """armhf（`.plt` 0x103c4）と x64（`stage=0x4040b0`）の数値ずれを検出できること（T82/T83）。"""
-    text = README.read_text(encoding="utf-8")
+    text = read_all_docs(ROOT)
     copy_armhf = tmp_path / "README_armhf.md"
     old_armhf = "`hello_armhf_pivot` の `.plt` = `0x103c4`"
     assert old_armhf in text
@@ -79,9 +79,9 @@ def test_detects_wrong_armhf_and_x64_values(tmp_path: Path) -> None:
 def test_detects_wrong_value(tmp_path: Path) -> None:
     """README 中の数値（5.21 stage アドレス）がずれると exit 1 で検出すること。"""
     copy = tmp_path / "README.md"
-    text = README.read_text(encoding="utf-8")
+    text = read_all_docs(ROOT)
     old = "stage = 0x4204c0"
-    assert old in text, "照合対象の文字列が README に無い（記述を変えたらこのテストも直す）"
+    assert old in text, "照合対象の文字列がドキュメントに無い（記述を変えたらこのテストも直す）"
     copy.write_text(text.replace(old, "stage = 0xdeadbe"), encoding="utf-8")
     r = run(copy)
     assert r.returncode == 1
@@ -92,9 +92,9 @@ def test_detects_wrong_value(tmp_path: Path) -> None:
 def test_detects_missing_claim(tmp_path: Path) -> None:
     """README から 5.16 ガジェット列の記載が消えると exit 1 で検出すること。"""
     copy = tmp_path / "README.md"
-    text = README.read_text(encoding="utf-8")
+    text = read_all_docs(ROOT)
     old = "ガジェット 0x400790 0x4007a0 0x4007a8 0x4007b0 0x4007b8"
-    assert old in text, "照合対象の文字列が README に無い（記述を変えたらこのテストも直す）"
+    assert old in text, "照合対象の文字列がドキュメントに無い（記述を変えたらこのテストも直す）"
     copy.write_text(text.replace(old, "ガジェットは先頭から順に並ぶ"), encoding="utf-8")
     r = run(copy)
     assert r.returncode == 1

@@ -10,9 +10,9 @@ import re
 from pathlib import Path
 
 import pytest
+from doc_files import read_all_docs
 
 ROOT = Path(__file__).resolve().parent.parent
-README = ROOT / "README.md"
 
 # `0xAAA − 0xBBB = 0xCCC`（`-` も受ける。前後の語も捕まえて、ベースの行かを見る）
 PAT = re.compile(
@@ -22,8 +22,8 @@ PAT = re.compile(
 
 
 def _cases():
-    """README から `lhs = a - b = c` の 16 進数演算例をすべて抽出する。"""
-    text = README.read_text(encoding="utf-8")
+    """全ドキュメントから `lhs = a - b = c` の 16 進数演算例をすべて抽出する。"""
+    text = read_all_docs(ROOT)
     return [(m.group("lhs"), int(m.group("a"), 16), int(m.group("b"), 16), int(m.group("c"), 16))
             for m in PAT.finditer(text)]
 

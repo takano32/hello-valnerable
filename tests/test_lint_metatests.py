@@ -11,6 +11,7 @@ from pathlib import Path
 
 import check_readme
 import pytest
+from doc_files import doc_paths
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -37,11 +38,29 @@ def test_healthy_readme_passes(broken):
     assert broken() == 0
 
 
+def test_healthy_all_docs_pass():
+    """README.md と docs/*.md の横断リンク・目次検査がすべて通過すること。"""
+    assert check_readme.main(None, str(ROOT)) == 0
+
+
 def test_dead_anchor_fails(broken):
     """目次の1本を存在しないアンカーに差し替える。"""
     def break_it(text):
         """存在する章リンクを存在しないアンカーへ改変する。"""
-        return text.replace("](#5-aarch64arm64版を攻略する)", "](#存在しないアンカー)", 1)
+        return text.replace("](#3-環境を準備する)", "](#存在しないアンカー)", 1)
+
+    assert broken(break_it) == 1
+
+
+def test_broken_cross_doc_anchor_fails(broken):
+    """他ドキュメントのアンカー切れも検出すること。"""
+    def break_it(text):
+        """存在する docs/aarch64.md へのアンカーを存在しないものへ改変する。"""
+        return text.replace(
+            "](./docs/aarch64.md#5-aarch64arm64版を攻略する)",
+            "](./docs/aarch64.md#存在しないアンカー)",
+            1,
+        )
 
     assert broken(break_it) == 1
 
@@ -49,8 +68,8 @@ def test_dead_anchor_fails(broken):
 def test_missing_file_link_fails(broken):
     """ファイルリンクを存在しないパスに差し替える。"""
     def break_it(text):
-        """存在する `./Makefile` リンクを存在しないファイルパスへ改変する。"""
-        return text.replace("](./Makefile)", "](./no-such-file-here)", 1)
+        """存在する `./lessons.py` リンクを存在しないファイルパスへ改変する。"""
+        return text.replace("](./lessons.py)", "](./no-such-file-here)", 1)
 
     assert broken(break_it) == 1
 
@@ -85,7 +104,7 @@ def test_every_check_reports_where(broken, capsys):
     """壊した箇所が出力に出る（どの行を直すか分かる）。"""
     def break_it(text):
         """目次リンクの 1 つを存在しないアンカーへ改変する。"""
-        return text.replace("](#5-aarch64arm64版を攻略する)", "](#存在しないアンカー)", 1)
+        return text.replace("](#3-環境を準備する)", "](#存在しないアンカー)", 1)
 
     broken(break_it)
     out = capsys.readouterr().out
@@ -143,11 +162,12 @@ def test_slug_matches_github(heading, want):
 
 
 def test_every_heading_id_is_unique():
-    """見出しの id が重複しないこと（重複すると anchor が後勝ちで壊れる）。"""
-    src = (ROOT / "README.md").read_text(encoding="utf-8")
-    slugs = [check_readme.slug(t) for _, t in check_readme.headings_of(src)]
-    dup = {s for s in slugs if slugs.count(s) > 1}
-    assert not dup, f"id が重複: {sorted(dup)}"
+    """見出しの id が各ファイル内で重複しないこと（重複すると anchor が後勝ちで壊れる）。"""
+    for doc in doc_paths(ROOT):
+        src = doc.read_text(encoding="utf-8")
+        slugs = [check_readme.slug(t) for _, t in check_readme.headings_of(src)]
+        dup = {s for s in slugs if slugs.count(s) > 1}
+        assert not dup, f"{doc.name}: id が重複: {sorted(dup)}"
 
 
 # --- T380: フェンスの中の `#` を見出しと数えない

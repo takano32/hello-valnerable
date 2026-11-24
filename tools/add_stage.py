@@ -15,9 +15,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+TOOLS_DIR = ROOT / "tools"
+for _p in (str(ROOT), str(TOOLS_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
+from doc_files import read_all_docs  # noqa: E402
 from lessons import LESSONS  # noqa: E402
 from levels_aarch64 import LEVELS as AARCH64_LEVELS, ORDER as AARCH64_ORDER  # noqa: E402
 from levels_armhf import LEVELS as ARMHF_LEVELS, ORDER as ARMHF_ORDER  # noqa: E402
@@ -112,12 +115,12 @@ def check_registry_vs_makefile_and_gitignore(root: Path = ROOT) -> list[str]:
 
 
 def check_readme_5_27_table(root: Path = ROOT) -> list[str]:
-    """T405: README §5.27 の対応表に aarch64 全段階とバイナリ名が出ているか。"""
+    """T405: README / docs §5.27 の対応表に aarch64 全段階とバイナリ名が出ているか。"""
     errors: list[str] = []
-    text = (root / "README.md").read_text(encoding="utf-8")
+    text = read_all_docs(root)
     m = re.search(r"^### 5\.27\. .+?$([\s\S]+?)^### 5\.28\.", text, re.M)
     if not m:
-        return ["README.md に `### 5.27.` の節が見つからない"]
+        return ["docs/aarch64.md (README) に `### 5.27.` の節が見つからない"]
     rows: dict[str, str] = {}
     for line in m.group(1).splitlines():
         if not line.startswith("|") or line.startswith(("| x86_64", "| ---", "| 番外 `gets`")):
@@ -139,13 +142,13 @@ def check_readme_5_27_table(root: Path = ROOT) -> list[str]:
 
 
 def check_readme_x64_mapping(root: Path = ROOT) -> list[str]:
-    """T406: README §4 の「レベル N」見出しと §5.27 の x64 段階対応段落が台帳と一致するか。"""
+    """T406: docs/x64.md (§4) の「レベル N」見出しと §5.27 の x64 段階対応段落が台帳と一致するか。"""
     errors: list[str] = []
-    text = (root / "README.md").read_text(encoding="utf-8")
+    text = read_all_docs(root)
     chapter4_nums = [int(x) for x in re.findall(r"^### レベル (\d+):", text, re.M)]
     m_para = re.search(r"対応は、レベル1〜6 → `Lv1`〜`Lv6`([^\n]+)", text)
     if not m_para:
-        return ["README.md に x64「レベル → Lv」対応段落が無い"]
+        return ["docs/aarch64.md (README) に x64「レベル → Lv」対応段落が無い"]
     para = m_para.group(0)
     mapped: dict[int, str] = {i: f"Lv{i}" for i in range(1, 7)}
     for n_s, lv_s in re.findall(r"レベル\s*(\d+)\s*→\s*`(Lv\d+)`", para):
@@ -257,7 +260,7 @@ def render_checklist(num: int, slug: str, base_binary: str, desc: str, arches: l
         f"/hello_armhf_{base_binary.removeprefix('hello_')}\n"
         "  - Makefile: バイナリ変数・ビルドルール・AARCH64_BINS / X64BINS / ARMHF_BINS / VARIANTS\n"
         "  - verify.sh (seq) / verify_x64.sh (run) / verify_armhf.sh (LEVELS)\n"
-        "  - README.md: 第4章・第5章・5.27表 & 対応段落・6章3アーキ表・付録B・付録D.3\n"
+        "  - ドキュメント: README.md (はしご・6章3アーキ表)・docs/x64.md (第4章)・docs/aarch64.md (第5章・5.27表)・docs/appendix.md (付録B)・docs/cross_qemu.md (付録D.3)\n"
         "  - tests/test_levels_wiring.py / test_levels_x64_wiring.py / test_levels_armhf_wiring.py / test_armhf_table.py\n"
         "  - 編集後に `python3 tools/add_stage.py --check` で漏れを確認すること"
     )

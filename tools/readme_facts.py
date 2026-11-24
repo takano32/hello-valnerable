@@ -23,6 +23,13 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+TOOLS_DIR = ROOT / "tools"
+for _p in (str(ROOT), str(TOOLS_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from doc_files import read_all_docs  # noqa: E402
+
 README = ROOT / "README.md"
 
 
@@ -195,14 +202,14 @@ def _collect_facts(readme: str, target_arch: str | None = None) -> tuple[int, li
 def main() -> int:
     """README の実測値をビルド済みバイナリと照合して終了コードを返す。"""
     ap = argparse.ArgumentParser(description="README の実測値をバイナリと照合する")
-    ap.add_argument("--readme", default=str(README), help="照合する README（既定: リポジトリ直下）")
+    ap.add_argument("--readme", default=None, help="照合するドキュメント（既定: README.md + docs/*.md）")
     ap.add_argument("--arch", choices=("aarch64", "x64", "armhf"), default=None,
                     help="指定アーキのみを対象にし、そのアーキの未ビルドはエラーにする")
     ap.add_argument("--require-all", action="store_true",
                     help="未ビルドによるスキップを許さず、1 件でもスキップがあれば exit 1 にする")
     args = ap.parse_args()
 
-    readme = Path(args.readme).read_text(encoding="utf-8")
+    readme = Path(args.readme).read_text(encoding="utf-8") if args.readme else read_all_docs(ROOT)
     groups, skipped, problems = _collect_facts(readme, target_arch=args.arch)
 
     for s in skipped:

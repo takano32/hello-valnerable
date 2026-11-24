@@ -8,6 +8,7 @@ import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 README = os.path.join(ROOT, "README.md")
+X64_DOC = os.path.join(ROOT, "docs", "x64.md")
 
 
 def _ladder_rows():
@@ -19,20 +20,20 @@ def _ladder_rows():
     for line in lines[start:]:
         if line.startswith("## "):
             break
-        m = re.match(r"^\| \[(\d+)\]\(#([^)]+)\)", line)
+        m = re.match(r"^\| \[(\d+)\]\(\./docs/x64\.md#([^)]+)\)", line)
         if m:
             rows.append((int(m.group(1)), m.group(2)))
     return rows
 
 
 def test_ladder_lists_every_x64_level():
-    """はしご表が昇順で第4章の全レベル節を網羅していること。"""
+    """はしご表が昇順で第4章（docs/x64.md）の全レベル節を網羅していること。"""
     rows = _ladder_rows()
     assert rows, "難易度のはしごが見つからない"
     numbers = [n for n, _ in rows]
     assert numbers == sorted(numbers), f"レベルの並びが昇順でない: {numbers}"
     # 章の「### レベル N:」の本数を正とする（表の行数から推測すると 1 ずれる）
-    with open(README, encoding="utf-8") as fp:
+    with open(X64_DOC, encoding="utf-8") as fp:
         text = fp.read()
     chapters = [int(m.group(1)) for m in re.finditer(r"^### レベル (\d+):", text, re.M)]
     assert chapters, "「### レベル N:」の見出しが無い"
@@ -41,14 +42,11 @@ def test_ladder_lists_every_x64_level():
 
 
 def test_ladder_anchors_resolve():
-    """はしご表の全リンク先アンカーが実在の見出し slug に解決すること。"""
-    import sys
-    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    """はしご表の全リンク先アンカーが docs/x64.md の見出し slug に解決すること。"""
     import check_readme
 
-    with open(README, encoding="utf-8") as fp:
+    with open(X64_DOC, encoding="utf-8") as fp:
         src = fp.read()
-    slugs = {check_readme.slug(t) for _, t in
-             [(len(m.group(1)), m.group(2)) for m in re.finditer(r"^(#{1,4}) (.+)$", src, re.M)]}
+    slugs = {check_readme.slug(t) for _, t in check_readme.headings_of(src)}
     bad = [a for _, a in _ladder_rows() if a not in slugs]
     assert not bad, f"はしごのリンクが切れている: {bad}"

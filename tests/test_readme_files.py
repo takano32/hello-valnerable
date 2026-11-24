@@ -5,6 +5,9 @@
 """
 import glob
 import os
+from pathlib import Path
+
+from doc_files import read_all_docs
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -35,8 +38,7 @@ def _rel_paths():
 
 def test_every_entrypoint_is_documented():
     """各ファイルが単なる文字列片ではなく、コード片やリンクとして説明されていること（T399）。"""
-    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fp:
-        readme = fp.read()
+    readme = read_all_docs(Path(ROOT))
     missing = []
     for rel in _rel_paths():
         base = os.path.basename(rel)

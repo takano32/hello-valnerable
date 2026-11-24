@@ -25,10 +25,15 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if ROOT not in sys.path:
-    sys.path.insert(0, ROOT)
+TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(TOOLS_DIR)
+for _p in (ROOT, TOOLS_DIR):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+from doc_files import doc_paths  # noqa: E402
+
 README = os.path.join(ROOT, "README.md")
 
 
@@ -170,54 +175,118 @@ def check_external_urls(src: str, live: bool = False, timeout: float = 10.0) -> 
     return bad
 
 
-def _check_file_links(src: str, root: str) -> list[str]:
-    """本文中の相対パスリンクのうち、実在しないものを返す。"""
-    missing_files = []
-    for m in re.finditer(r"\]\(([^)#:]+)\)", src):
+def _slugs_for_file(path: str, cache: dict[str, set[str]]) -> set[str]:
+    """Markdown ファイルの見出し slug と明示アンカー集合をキャッシュ付きで返す。"""
+    ap = os.path.abspath(path)
+    if ap not in cache:
+        with open(ap, encoding="utf-8") as fp:
+            src = fp.read()
+        cache[ap] = {slug(t) for _, t in headings_of(src)} | explicit_anchors_of(src)
+    return cache[ap]
+
+
+def _check_doc_links(
+    src: str,
+    doc_dir: str,
+    own_slugs: set[str],
+    slug_cache: dict[str, set[str]],
+    label: str | None = None,
+) -> tuple[list[str], list[str]]:
+    """単一ドキュメント内の `#anchor`・`file.md#anchor`・相対ファイルリンクを検証する。"""
+    bad_anchors: list[str] = []
+    missing_files: list[str] = []
+    prefix = f"{label}: " if label else ""
+    for m in re.finditer(r"\]\(([^)]+)\)", src):
         target = m.group(1).strip()
-        if target.startswith(("http", "//", "mailto:")):
+        if not target or target.startswith(("http://", "https://", "//", "mailto:")):
             continue
-        path = os.path.normpath(os.path.join(root, target.split("#")[0]))
-        if not os.path.exists(path):
-            missing_files.append(target)
-    return missing_files
+        if target.startswith("#"):
+            anc = target[1:]
+            if anc not in own_slugs:
+                bad_anchors.append(f"{prefix}{anc}")
+            continue
+        if "#" in target:
+            file_part, anc = target.split("#", 1)
+            resolved = os.path.normpath(os.path.join(doc_dir, file_part))
+            if not os.path.exists(resolved):
+                missing_files.append(f"{prefix}{target}")
+            elif resolved.lower().endswith(".md") and anc not in _slugs_for_file(resolved, slug_cache):
+                bad_anchors.append(f"{prefix}{target}")
+            continue
+        resolved = os.path.normpath(os.path.join(doc_dir, target))
+        if not os.path.exists(resolved):
+            missing_files.append(f"{prefix}{target}")
+    return bad_anchors, missing_files
 
 
-def _missing_toc_chapters(src: str, headings: list[tuple[int, str]]) -> list[str]:
-    """第 2 階層の見出しのうち、`## 目次` からリンクされていないものを返す。"""
+def _missing_toc_chapters(
+    src: str,
+    headings: list[tuple[int, str]],
+    expected_doc_rels: list[str] | None = None,
+) -> list[str]:
+    """第 2 階層見出しや分割ドキュメントのうち、`## 目次` からリンクされていないものを返す。"""
     m = re.search(r"^## 目次\n(.*?)(?=^## )", src, re.M | re.S)
-    toc_links = set(re.findall(r"\]\(#([^)]+)\)", m.group(1) if m else ""))
+    toc_block = m.group(1) if m else ""
+    toc_links = set(re.findall(r"\]\((?:\./README\.md)?#([^)]+)\)", toc_block))
     chapters = [t for lv, t in headings if lv == 2 and t != "目次"]
-    return [t for t in chapters if slug(t) not in toc_links]
+    missing = [t for t in chapters if slug(t) not in toc_links]
+    if expected_doc_rels:
+        toc_files = {
+            os.path.normpath(p.split("#", 1)[0])
+            for p in re.findall(r"\]\(([^)#]+\.md(?:#[^)]*)?)\)", toc_block)
+        }
+        for rel in expected_doc_rels:
+            if os.path.normpath(rel) not in toc_files:
+                missing.append(rel)
+    return missing
 
 
-def main(readme: str | None = None, root: str | None = None, check_external: bool = False) -> int:
-    """README を検査して、問題があれば 1 を返す。
+def _validate_files(
+    targets: list[tuple[str, str]],
+    root: str,
+    check_external: bool,
+    expected_doc_rels: list[str] | None,
+) -> int:
+    """対象ドキュメント群 `(path, doc_dir)` を検証して終了コードを返す。"""
+    bad: list[str] = []
+    missing_files: list[str] = []
+    missing_toc: list[str] = []
+    ext_bad: list[str] = []
+    stage_bad: list[str] = []
+    slug_cache: dict[str, set[str]] = {}
+    contents: dict[str, str] = {}
+    multi = len(targets) > 1
+    total_slugs = 0
 
-    `readme` / `root` はテスト用に差し替えられる（メタテストが「わざと壊した
-    コピー」を渡す）。既定はこのリポジトリの README と、その置いてあるディレクトリ。
-    """
-    readme = readme or README
-    root = root or os.path.dirname(os.path.abspath(readme))
-    with open(readme, encoding="utf-8") as fp:
-        src = fp.read()
+    for path, _doc_dir in targets:
+        with open(path, encoding="utf-8") as fp:
+            src = fp.read()
+        contents[path] = src
+        headings = headings_of(src)
+        own_slugs = {slug(t) for _, t in headings} | explicit_anchors_of(src)
+        slug_cache[os.path.abspath(path)] = own_slugs
+        if os.path.basename(path) == "README.md":
+            slug_cache[os.path.abspath(os.path.join(root, "README.md"))] = own_slugs
+        total_slugs += len(own_slugs)
 
-    headings = headings_of(src)
-    slugs = {slug(t) for _, t in headings} | explicit_anchors_of(src)
-
-    # 1) 見出しアンカー / 2) 相対パスファイルリンク / 3) 目次 / 4) 外部 URL 構文（--check-external 時は疎通も）
-    bad = [m.group(1) for m in re.finditer(r"\]\(#([^)]+)\)", src)
-           if m.group(1) not in slugs]
-    missing_files = _check_file_links(src, root)
-    missing = _missing_toc_chapters(src, headings)
-    ext_bad = check_external_urls(src, live=check_external)
+    for idx, (path, doc_dir) in enumerate(targets):
+        src = contents[path]
+        own_slugs = slug_cache[os.path.abspath(path)]
+        label = os.path.relpath(path, root) if multi else None
+        b, mf = _check_doc_links(src, doc_dir, own_slugs, slug_cache, label=label)
+        bad.extend(b)
+        missing_files.extend(mf)
+        ext_bad.extend(check_external_urls(src, live=check_external))
+        stage_bad.extend(check_stage_counts(src))
+        if idx == 0:
+            missing_toc.extend(_missing_toc_chapters(src, headings_of(src), expected_doc_rels))
 
     if bad:
         print(f"見出しアンカーの切れ {len(bad)} 件:")
-        for b in bad:
-            print("  -", b)
+        for item in bad:
+            print("  -", item)
     else:
-        print(f"内部リンク: {len(slugs)} 見出しすべて解決")
+        print(f"内部リンク: {total_slugs} 見出しすべて解決")
 
     if missing_files:
         print(f"ファイルリンクの切れ {len(missing_files)} 件:")
@@ -231,16 +300,15 @@ def main(readme: str | None = None, root: str | None = None, check_external: boo
         for u in ext_bad:
             print("  -", u)
 
-    if missing:
-        print(f"目次に無い章 {len(missing)} 件:")
-        for t in missing:
+    if missing_toc:
+        print(f"目次に無い章 {len(missing_toc)} 件:")
+        for t in missing_toc:
             print("  -", t)
 
-    stage_bad = check_stage_counts(src)
     if stage_bad:
         print(f"段階数の食い違い {len(stage_bad)} 件:")
-        for b in stage_bad:
-            print("  -", b)
+        for item in stage_bad:
+            print("  -", item)
     else:
         counts = arch_counts()
         if counts:
@@ -248,7 +316,28 @@ def main(readme: str | None = None, root: str | None = None, check_external: boo
 
     # 目次の欠落も失敗にする（警告だけだと、章を1つ落としても終了コードは 0 のまま
     # になり、CI では検出できない。実測でそうなっていた）。
-    return 1 if (bad or missing_files or missing or stage_bad or ext_bad) else 0
+    return 1 if (bad or missing_files or missing_toc or stage_bad or ext_bad) else 0
+
+
+def main(readme: str | None = None, root: str | None = None, check_external: bool = False) -> int:
+    """README と分割ドキュメントを検査して、問題があれば 1 を返す。
+
+    `readme` / `root` はテスト用に差し替えられる（メタテストが「わざと壊した
+    コピー」を渡す）。既定はこのリポジトリの README.md と docs/*.md。
+    """
+    if readme is not None:
+        root_dir = root or os.path.dirname(os.path.abspath(readme))
+        abs_root = os.path.abspath(root_dir)
+        docs_subdir = os.path.abspath(os.path.join(abs_root, "docs"))
+        abs_readme = os.path.abspath(readme)
+        doc_dir = docs_subdir if os.path.dirname(abs_readme) == docs_subdir else root_dir
+        return _validate_files([(readme, doc_dir)], root_dir, check_external, expected_doc_rels=None)
+
+    root_dir = root or ROOT
+    docs = [str(p) for p in doc_paths(Path(root_dir))]
+    targets = [(p, os.path.dirname(os.path.abspath(p))) for p in docs]
+    extra_rels = [os.path.relpath(p, root_dir) for p in docs[1:]]
+    return _validate_files(targets, root_dir, check_external, expected_doc_rels=extra_rels)
 
 
 if __name__ == "__main__":

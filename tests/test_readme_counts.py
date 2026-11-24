@@ -5,17 +5,18 @@ armhf の「Lv1〜Lv3 を移植」が 15 段階になっても残っていた）
 「検出できること」自体をテストで固定する。
 """
 import os
+from pathlib import Path
 
 import check_readme
 import pytest
+from doc_files import read_all_docs
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def test_real_readme_has_no_mismatch():
-    """実 README の段階数表記と registry の一致を検証する。"""
-    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fp:
-        src = fp.read()
+    """実ドキュメント（README + docs/*.md）の段階数表記と registry の一致を検証する。"""
+    src = read_all_docs(Path(ROOT))
     assert check_readme.check_stage_counts(src) == []
 
 
